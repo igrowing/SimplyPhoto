@@ -1,7 +1,21 @@
 /// Metadata read from a photo. What the photo does not say is `null`, never a default (`PRD-4`).
 class PhotoMetadata {
   /// Creates metadata. Latitude and longitude come together or not at all.
-  const PhotoMetadata({this.taken, this.latitude, this.longitude, this.rating});
+  const PhotoMetadata({
+    this.title,
+    this.description,
+    this.taken,
+    this.latitude,
+    this.longitude,
+    this.rating,
+    this.tags,
+  });
+
+  /// Title.
+  final String? title;
+
+  /// Description.
+  final String? description;
 
   /// The original date, as the camera's clock showed it. A UTC [DateTime], as the photo names no time zone.
   final DateTime? taken;
@@ -15,12 +29,18 @@ class PhotoMetadata {
   /// Stars, 0 to 5.
   final int? rating;
 
+  /// Keywords. `null` if the photo has no field for them, which is not the same as none.
+  final List<String>? tags;
+
   /// This metadata, with what is missing taken from [other].
   PhotoMetadata orElse(PhotoMetadata other) => PhotoMetadata(
+    title: title ?? other.title,
+    description: description ?? other.description,
     taken: taken ?? other.taken,
     latitude: latitude ?? other.latitude,
     longitude: latitude == null ? other.longitude : longitude,
     rating: rating ?? other.rating,
+    tags: tags ?? other.tags,
   );
 }
 

@@ -5,9 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/gallery/gallery_view.dart';
+import 'package:simplyphoto/features/gallery/photo_grid.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
+import 'package:simplyphoto/shared/photo_stars.dart';
 
 import '../../fakes.dart';
 
@@ -15,6 +17,8 @@ void main() {
   late FakePhotos photos;
   late MemorySettings settings;
   late AppSettings appSettings;
+  late PhotoStars stars;
+  late FakeCommands commands;
   final opened = <String>[];
 
   setUp(() async {
@@ -22,6 +26,8 @@ void main() {
     settings = MemorySettings();
     appSettings = await AppSettings.load(settings);
     opened.clear();
+    stars = PhotoStars(photos);
+    commands = FakeCommands();
   });
 
   Widget gallery(GalleryController controller, {String? heading}) => GalleryView(
@@ -29,6 +35,8 @@ void main() {
     controller: controller,
     photos: photos,
     settings: appSettings,
+    stars: stars,
+    commands: commands,
     onOpen: (index) => opened.add('open $index'),
     onSlideshow: (index) => opened.add('slideshow $index'),
     onSettings: () => opened.add('settings'),
@@ -305,5 +313,94 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
     await tester.pumpAndSettle();
     expect(heading, findsNothing);
+  });
+
+  testWidgets('SEL-1 to SEL-5 a long press selects, more taps add, and the last one ends it', (tester) async {
+    final controller = await open(tester);
+    Finder photo(int id) => find.byKey(ValueKey(id));
+    await tester.longPress(photo(2));
+    await tester.pumpAndSettle();
+    expect(controller.selectedCount, 1);
+    final mark = tester.widget<Icon>(find.descendant(of: photo(2), matching: find.byIcon(Icons.check)));
+    expect(mark.size, 33);
+    final frames = tester
+        .widgetList<DecoratedBox>(find.descendant(of: photo(2), matching: find.byType(DecoratedBox)))
+        .map((box) => box.decoration)
+        .whereType<BoxDecoration>();
+    expect(frames.where((frame) => frame.border?.top.color == selectionColor), hasLength(1));
+    await tester.tap(photo(3));
+    await tester.pumpAndSettle();
+    expect(controller.selectedCount, 2);
+    expect(opened, isEmpty);
+    // Everything up to the nearest selected photo.
+    await tester.longPress(photo(7));
+    await tester.pumpAndSettle();
+    expect([for (final id in controller.selectedPhotos) id.value], [2, 3, 4, 5, 6, 7]);
+    await tester.longPress(photo(5));
+    await tester.pumpAndSettle();
+    expect(controller.selectedCount, 6);
+    expect(opened, ['open 4']);
+    tester.view.physicalSize = const Size(800, 400);
+    await tester.pumpAndSettle();
+    expect(controller.selectedCount, 6);
+    for (var i = 2; i <= 7; i++) {
+      await tester.tap(photo(i));
+      await tester.pumpAndSettle();
+    }
+    expect(controller.isSelecting, isFalse);
+  });
+
+  testWidgets('SEL-7 the toolbar has the commands, SEL-8 a done command ends the selection if set so', (tester) async {
+    final controller = await open(tester);
+    Future<void> select() async {
+      await tester.longPress(find.byKey(const ValueKey(2)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(4)));
+      await tester.pumpAndSettle();
+    }
+
+    await select();
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(commands.calls, ['share 2 4']);
+    final ends = appSettings.deselectsAfterAction;
+    expect(controller.isSelecting, !ends);
+    controller.clearSelection();
+    await appSettings.setDeselectsAfterAction(value: !ends);
+    await select();
+    await tester.tap(find.text('Fav./Tags'));
+    await tester.pumpAndSettle();
+    expect(controller.isSelecting, ends);
+    controller.clearSelection();
+    await appSettings.setDeselectsAfterAction(value: true);
+    commands.answer = false;
+    await select();
+    await tester.longPress(find.text('Fav./Tags'));
+    await tester.pumpAndSettle();
+    expect(commands.calls.last, 'tags 2 4');
+    expect(controller.isSelecting, isTrue);
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit properties'));
+    await tester.pumpAndSettle();
+    expect(commands.calls.last, 'properties 2 4');
+  });
+
+  testWidgets('GAL-11 to GAL-14 a tap on the star makes a favourite, a long press opens the tags', (tester) async {
+    final handle = tester.ensureSemantics();
+    photos.metadata[2] = const PhotoMetadata(tags: [favoriteTag]);
+    photos.metadata[3] = const PhotoMetadata(tags: ['Rome']);
+    await stars.load();
+    await open(tester);
+    Finder star(int id, String label) =>
+        find.descendant(of: find.byKey(ValueKey(id)), matching: find.bySemanticsLabel(label));
+    expect(star(2, 'favourite, on'), findsOneWidget);
+    expect(star(3, 'favourite, off, has tags'), findsOneWidget);
+    await tester.tap(star(4, 'favourite, off'));
+    await tester.longPress(star(4, 'favourite, off'));
+    await tester.pumpAndSettle();
+    expect(commands.calls, ['favourite 4', 'tags 4']);
+    expect(opened, isEmpty);
+    handle.dispose();
   });
 }

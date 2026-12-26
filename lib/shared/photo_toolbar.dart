@@ -36,10 +36,21 @@ class PhotoToolbar extends StatelessWidget {
 /// A button with an icon and a small label below it (3.6).
 class ToolbarButton extends StatelessWidget {
   /// Creates a button.
-  const ToolbarButton({required this.icon, required this.label, required this.onPressed, this.description, super.key});
+  const ToolbarButton({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.picture,
+    this.onLongPress,
+    this.description,
+    super.key,
+  });
 
   /// Picture of the button.
-  final IconData icon;
+  final IconData? icon;
+
+  /// A picture that is more than an icon, instead of [icon].
+  final Widget? picture;
 
   /// Label below the picture.
   final String label;
@@ -47,33 +58,42 @@ class ToolbarButton extends StatelessWidget {
   /// Spoken description with the state, if [label] does not say it (NFR-18).
   final String? description;
 
-  /// Called on a tap.
-  final VoidCallback onPressed;
+  /// Called on a tap. `null` greys the button out.
+  final VoidCallback? onPressed;
+
+  /// Called on a long press.
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
+    enabled: onPressed != null,
     label: description ?? label,
     excludeSemantics: true,
     onTap: onPressed,
+    onLongPress: onLongPress,
     child: InkWell(
       onTap: onPressed,
+      onLongPress: onLongPress,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelSmall,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+        child: Opacity(
+          opacity: onPressed == null ? 0.38 : 1,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              picture ?? Icon(icon),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     ),

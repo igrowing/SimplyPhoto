@@ -1,12 +1,37 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:photo_core/src/metadata/camera_data.dart';
 import 'package:photo_core/src/metadata/photo_metadata.dart';
+import 'package:photo_core/src/tags.dart';
 
-const _exifIfd = 0x8769;
-const _gpsIfd = 0x8825;
-const _dateTimeOriginal = 0x9003;
-const _rating = 0x4746;
+/// Field of the main directory that points to the photo's own directory.
+const exifIfdTag = 0x8769;
+
+/// Field of the main directory that points to the position.
+const gpsIfdTag = 0x8825;
+
+/// Original date.
+const dateTimeOriginalTag = 0x9003;
+
+/// Stars.
+const ratingTag = 0x4746;
+
+/// Description in the main directory.
+const imageDescriptionTag = 0x010E;
+
+/// Title, comment and keywords as Windows writes them, in UTF-16.
+const xpTitleTag = 0x9C9B;
+
+/// See [xpTitleTag].
+const xpCommentTag = 0x9C9C;
+
+/// See [xpTitleTag].
+const xpKeywordsTag = 0x9C9E;
+
+/// Comment of the user in the photo's own directory.
+const userCommentTag = 0x9286;
+
 const _maxEntries = 1000;
 
 /// Reads the EXIF block [tiff], which starts with its byte order mark.
@@ -15,12 +40,19 @@ const _maxEntries = 1000;
 PhotoMetadata readExif(Uint8List tiff) {
   final reader = _TiffReader(tiff);
   final main = reader.directory(reader.u32(4));
-  final exif = reader.subDirectory(main, _exifIfd);
-  final gps = reader.subDirectory(main, _gpsIfd);
-  final date = reader.text(exif[_dateTimeOriginal]);
+  final exif = reader.subDirectory(main, exifIfdTag);
+  final gps = reader.subDirectory(main, gpsIfdTag);
+  final date = reader.text(exif[dateTimeOriginalTag]);
   final position = validPosition(reader.degrees(gps[2], gps[1], 'S'), reader.degrees(gps[4], gps[3], 'W'));
-  final rating = reader.integer(main[_rating]);
+  final rating = reader.integer(main[ratingTag]);
+  final keywords = reader.wideText(main[xpKeywordsTag]);
   return PhotoMetadata(
+    title: reader.wideText(main[xpTitleTag]),
+    description:
+        reader.anyText(main[imageDescriptionTag]) ??
+        reader.wideText(main[xpCommentTag]) ??
+        reader.comment(exif[userCommentTag]),
+    tags: keywords == null ? null : distinctTags(keywords.split(';')),
     taken: date == null ? null : parsePhotoDate(date),
     latitude: position?.$1,
     longitude: position?.$2,
@@ -34,7 +66,7 @@ PhotoMetadata readExif(Uint8List tiff) {
 CameraData readExifCameraData(Uint8List tiff) {
   final reader = _TiffReader(tiff);
   final main = reader.directory(reader.u32(4));
-  final exif = reader.subDirectory(main, _exifIfd);
+  final exif = reader.subDirectory(main, exifIfdTag);
   double? positive(int tag) => switch (reader.rational(exif[tag])) {
     final value? when value > 0 => value,
     _ => null,
@@ -154,6 +186,55 @@ class _TiffReader {
     _check(entry.offset, entry.count);
     final codes = Uint8List.sublistView(_data, entry.offset, entry.offset + entry.count);
     return String.fromCharCodes(codes.takeWhile((code) => code != 0));
+  }
+
+  Uint8List? _bytes(_Entry? entry) {
+    if (entry == null || !const [1, 2, 7].contains(entry.type)) return null;
+    _check(entry.offset, entry.count);
+    return Uint8List.sublistView(_data, entry.offset, entry.offset + entry.count);
+  }
+
+  /// A text for people. EXIF asks for ASCII, but UTF-8 and Latin-1 are common.
+  String? anyText(_Entry? entry) => switch (_bytes(entry)) {
+    final bytes? => _meaningful(_decode(bytes)),
+    null => null,
+  };
+
+  /// A text in UTF-16, always little-endian.
+  String? wideText(_Entry? entry) => switch (_bytes(entry)) {
+    final bytes? => _meaningful(_decodeWide(bytes, Endian.little)),
+    null => null,
+  };
+
+  /// A text after 8 bytes that name its encoding.
+  String? comment(_Entry? entry) {
+    final bytes = _bytes(entry);
+    if (bytes == null || bytes.length <= 8) return null;
+    final text = Uint8List.sublistView(bytes, 8);
+    return switch (latin1.decode(Uint8List.sublistView(bytes, 0, 8)).replaceAll('\u0000', '')) {
+      'ASCII' => _meaningful(_decode(text)),
+      'UNICODE' => _meaningful(_decodeWide(text, _endian)),
+      _ => null,
+    };
+  }
+
+  static String? _meaningful(String text) {
+    final end = text.indexOf('\u0000');
+    final trimmed = (end < 0 ? text : text.substring(0, end)).trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static String _decode(Uint8List bytes) {
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      return latin1.decode(bytes);
+    }
+  }
+
+  static String _decodeWide(Uint8List bytes, Endian endian) {
+    final data = ByteData.sublistView(bytes);
+    return String.fromCharCodes([for (var i = 0; i + 1 < bytes.length; i += 2) data.getUint16(i, endian)]);
   }
 
   double? degrees(_Entry? entry, _Entry? reference, String negative) {

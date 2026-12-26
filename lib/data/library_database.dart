@@ -72,4 +72,26 @@ final _migrations = SqliteMigrations()
       await tx.execute('CREATE INDEX photo_unread ON photo (modified) WHERE metadata_read = 0');
       await tx.execute('CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID');
     }),
+  )
+  ..add(
+    SqliteMigration(2, (tx) async {
+      // known: 1 once the file was ever read, so that its values are more than those of the media index.
+      // taken_entered: 1 if the user entered the date and the file cannot hold it.
+      // marks: 1 favourite, 2 other tags, 3 both.
+      await tx.execute('ALTER TABLE photo ADD COLUMN title TEXT');
+      await tx.execute('ALTER TABLE photo ADD COLUMN description TEXT');
+      await tx.execute('ALTER TABLE photo ADD COLUMN known INTEGER NOT NULL DEFAULT 0');
+      await tx.execute('ALTER TABLE photo ADD COLUMN taken_entered INTEGER NOT NULL DEFAULT 0');
+      await tx.execute('ALTER TABLE photo ADD COLUMN marks INTEGER NOT NULL DEFAULT 0');
+      await tx.execute('''
+        CREATE TABLE photo_tag (
+          photo_id INTEGER NOT NULL,
+          tag TEXT NOT NULL COLLATE NOCASE,
+          PRIMARY KEY (photo_id, tag)
+        ) WITHOUT ROWID''');
+      await tx.execute('CREATE INDEX photo_tag_tag ON photo_tag (tag)');
+      await tx.execute('CREATE INDEX photo_marks ON photo (marks) WHERE marks > 0');
+      // Titles, descriptions and tags were not read before.
+      await tx.execute('UPDATE photo SET known = metadata_read, metadata_read = 0');
+    }),
   );

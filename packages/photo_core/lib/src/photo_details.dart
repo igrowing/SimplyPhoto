@@ -48,6 +48,10 @@ class PhotoDetails {
     this.modified,
     this.latitude,
     this.longitude,
+    this.title,
+    this.description,
+    this.tags = const [],
+    this.rating,
     this.camera = const CameraData(),
     this.video,
   });
@@ -78,6 +82,18 @@ class PhotoDetails {
 
   /// Degrees, east is positive.
   final double? longitude;
+
+  /// Title.
+  final String? title;
+
+  /// Description.
+  final String? description;
+
+  /// Tags, also `favorite`.
+  final List<String> tags;
+
+  /// Stars, 0 to 5.
+  final int? rating;
 
   /// How the photo was taken.
   final CameraData camera;

@@ -3,8 +3,8 @@ import 'package:photo_core/photo_core.dart';
 
 /// Hands photos to other apps and to the system. Throws a [PlatformException] if that fails.
 abstract interface class PhotoActions {
-  /// Opens the system's share list.
-  Future<void> share(PhotoAddress photo);
+  /// Opens the system's share list with one or several [photos] (SEL-7).
+  Future<void> share(List<PhotoAddress> photos);
 
   /// Lets the user choose an editor. Returns `false` if there is none (VIE-14).
   Future<bool> edit(PhotoAddress photo);
@@ -44,7 +44,10 @@ class AndroidPhotoActions implements PhotoActions {
   static Map<String, Object> _photo(PhotoAddress photo) => {'uri': photo.uri, 'mimeType': photo.mimeType};
 
   @override
-  Future<void> share(PhotoAddress photo) => _channel.invokeMethod('share', _photo(photo));
+  Future<void> share(List<PhotoAddress> photos) => _channel.invokeMethod('share', {
+    'uris': [for (final photo in photos) photo.uri],
+    'mimeType': commonMimeType([for (final photo in photos) photo.mimeType]),
+  });
 
   @override
   Future<bool> edit(PhotoAddress photo) async =>

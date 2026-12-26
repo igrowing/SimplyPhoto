@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Size
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -161,14 +162,23 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
     private fun preview(id: Long, video: Boolean, size: Int): ByteArray {
         val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val uri = ContentUris.withAppendedId(base, id)
-        val bitmap = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
-                // The system fits the longer side into the size, the grid needs the shorter one.
-                context.contentResolver.loadThumbnail(uri, Size(size * 4 / 3, size * 4 / 3), null)
+        val bitmap = systemPreview(uri, size) ?: when {
             video -> oldVideoPreview(uri)
             else -> decodeUpright(context, uri) { width, height -> min(1.0, size.toDouble() / min(width, height)) }
         }
         return encode(bitmap, 88)
+    }
+
+    /** The system's thumbnail, null if it has none. Its cache can hold damaged files, which it never repairs. */
+    private fun systemPreview(uri: Uri, size: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            // The system fits the longer side into the size, the grid needs the shorter one.
+            context.contentResolver.loadThumbnail(uri, Size(size * 4 / 3, size * 4 / 3), null)
+        } catch (e: IOException) {
+            Log.w("MediaChannel", "The system has no preview, the file is read instead", e)
+            null
+        }
     }
 
     private fun encode(bitmap: Bitmap, quality: Int): ByteArray {

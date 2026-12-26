@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
 
 /// Metadata of one file, or why there is none.
@@ -51,6 +53,156 @@ Future<CameraData> readCameraDataFile(String path) => Isolate.run(() {
     file.closeSync();
   }
 });
+
+/// The outcome of writing metadata into one file.
+sealed class WriteResult {
+  const WriteResult();
+}
+
+/// The file holds the metadata now.
+final class MetadataWritten extends WriteResult {
+  /// Creates the result.
+  const MetadataWritten(this.metadata, {required this.size, required this.isRewritten});
+
+  /// What the app knows about the photo now.
+  final PhotoMetadata metadata;
+
+  /// Bytes of the file.
+  final int size;
+
+  /// Whether the file had to be changed.
+  final bool isRewritten;
+}
+
+/// The format of the file cannot hold metadata, or the app cannot write it (EDT-14).
+final class MetadataUnsupported extends WriteResult {
+  /// Creates the result.
+  const MetadataUnsupported();
+}
+
+/// The file is as it was (EDT-16).
+final class MetadataNotWritten extends WriteResult {
+  /// Creates the result.
+  const MetadataNotWritten(this.reason, this.details);
+
+  /// Why, for the user.
+  final FailureReason reason;
+
+  /// Technical reason. Holds no path.
+  final String details;
+}
+
+/// Applies [change] to the file [path], away from the UI isolate. [known] is what the library knows.
+Future<WriteResult> writeMetadataFile(String path, MetadataChange change, PhotoMetadata known) =>
+    Isolate.run(() => _write(path, change, known));
+
+/// Which of the files [paths] cannot be replaced by a changed copy, by their number. Changes nothing.
+Future<Map<int, FailureReason>> checkWritableFiles(List<String> paths) => Isolate.run(() {
+  final folders = <String, FailureReason?>{};
+  FailureReason? check(void Function() access) {
+    try {
+      access();
+      return null;
+    } on FileSystemException catch (e) {
+      return _reasonOf(e);
+    }
+  }
+
+  return {
+    for (final (i, path) in paths.indexed)
+      i:
+          // Opening a missing file for writing would create it.
+          ?(File(path).existsSync()
+              ? check(() => File(path).openSync(mode: FileMode.append).closeSync())
+              : FailureReason.missing) ??
+          folders.putIfAbsent(p.dirname(path), () {
+            final trial = File(p.join(p.dirname(path), '.simplyphoto.tmp'));
+            return check(() => trial.createSync(exclusive: true)) ?? check(trial.deleteSync);
+          }),
+  };
+});
+
+FailureReason _reasonOf(FileSystemException e) => switch (e.osError?.errorCode) {
+  2 => FailureReason.missing,
+  1 || 13 || 30 => FailureReason.protected,
+  28 || 122 => FailureReason.full,
+  _ => FailureReason.other,
+};
+
+WriteResult _write(String path, MetadataChange change, PhotoMetadata known) {
+  final file = File(path);
+  // The dot keeps the system and other galleries from listing the copy.
+  final copy = File(p.join(p.dirname(path), '.${p.basename(path)}.tmp'));
+  try {
+    final before = file.statSync();
+    if (before.type == FileSystemEntityType.notFound) {
+      return const MetadataNotWritten(FailureReason.missing, 'The file is gone');
+    }
+    final opened = file.openSync();
+    final RewrittenPhoto? rewritten;
+    try {
+      rewritten = rewriteMetadata(_FileByteSource(opened), change, known: known);
+      if (rewritten == null) return const MetadataUnsupported();
+      final parts = rewritten.parts;
+      if (parts == null) return MetadataWritten(rewritten.metadata, size: before.size, isRewritten: false);
+      _writeParts(copy, opened, parts);
+    } finally {
+      opened.closeSync();
+    }
+    final size = copy.lengthSync();
+    final written = _read(copy.path);
+    if (size != rewritten.parts?.fold<int>(0, (sum, part) => sum + part.length) ||
+        written is! MetadataFound ||
+        !isWritten(written.metadata ?? const PhotoMetadata(), rewritten.metadata, change)) {
+      return const MetadataNotWritten(FailureReason.damaged, 'The written copy could not be read back');
+    }
+    try {
+      copy.setLastModifiedSync(before.modified);
+    } on FileSystemException catch (e) {
+      // Some memory cards refuse that. It does not make the photo worse.
+      Logger('MetadataFiles').warning('The date of a file could not be kept: ${e.osError?.message ?? e.message}');
+    }
+    final now = file.statSync();
+    if (now.size != before.size || now.modified != before.modified) {
+      return const MetadataNotWritten(FailureReason.changed, 'The file changed while it was edited');
+    }
+    copy.renameSync(path);
+    return MetadataWritten(rewritten.metadata, size: size, isRewritten: true);
+  } on FileSystemException catch (e) {
+    return MetadataNotWritten(_reasonOf(e), e.osError?.message ?? e.message);
+  } on FormatException catch (e) {
+    return MetadataNotWritten(FailureReason.damaged, e.message);
+  } on MetadataNotWritable catch (e) {
+    return MetadataNotWritten(FailureReason.damaged, e.reason);
+  } finally {
+    // It is there only if something went wrong.
+    if (copy.existsSync()) copy.deleteSync();
+  }
+}
+
+void _writeParts(File copy, RandomAccessFile old, List<FilePart> parts) {
+  const blockSize = 1024 * 1024;
+  final target = copy.openSync(mode: FileMode.write);
+  try {
+    for (final part in parts) {
+      switch (part) {
+        case NewPart(:final bytes):
+          target.writeFromSync(bytes);
+        case OldPart(:final offset, :final length):
+          old.setPositionSync(offset);
+          for (var left = length; left > 0;) {
+            final block = old.readSync(left < blockSize ? left : blockSize);
+            if (block.isEmpty) throw const FormatException('Unexpected end of file');
+            target.writeFromSync(block);
+            left -= block.length;
+          }
+      }
+    }
+    target.flushSync();
+  } finally {
+    target.closeSync();
+  }
+}
 
 MetadataResult _read(String path) {
   final RandomAccessFile file;

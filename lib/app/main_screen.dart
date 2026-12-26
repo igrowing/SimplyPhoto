@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
@@ -16,15 +17,30 @@ enum MainTab {
 /// Builds the content of a tab. `showTab` changes to another one.
 typedef MainTabBuilder = Widget Function(BuildContext context, MainTab tab, void Function(MainTab tab) showTab);
 
+/// Photos being selected in a tab.
+class Selection {
+  /// Creates it.
+  const Selection({required this.count, required this.onCancel});
+
+  /// Number of selected photos, more than 0.
+  final int count;
+
+  /// Ends selecting.
+  final VoidCallback onCancel;
+}
+
 /// The main screen: a line of tabs and below it the content of the chosen one (3.1).
 class MainScreen extends StatefulWidget {
   /// Creates the main screen. It opens on the Camera tab (TAB-4).
-  const MainScreen({required this.builder, this.onLeave, super.key});
+  const MainScreen({required this.builder, required this.selections, this.onLeave, super.key});
 
   /// Builds the content of the tabs.
   final MainTabBuilder builder;
 
-  /// Closes what is open inside a tab, such as an album. Called for Back and for a tap on the name of the current
+  /// The gallery of each tab in which photos may be selected.
+  final ValueListenable<Map<MainTab, Selection>> selections;
+
+  /// Closes what is open inside a tab, such as a selection or an album. Called for Back and for a tap on the name of the current
   /// tab (NAV-2, COL-11). Returns whether there was something to close.
   final bool Function(MainTab tab)? onLeave;
 
@@ -41,15 +57,17 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
     super.dispose();
   }
 
+  Selection? get _selection => widget.selections.value[MainTab.values[_tabs.index]];
+
   bool _leave() => widget.onLeave?.call(MainTab.values[_tabs.index]) ?? false;
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: _tabs,
+      listenable: Listenable.merge([_tabs, widget.selections]),
       builder: (context, _) => PopScope<void>(
-        canPop: _tabs.index == MainTab.camera.index,
+        canPop: _tabs.index == MainTab.camera.index && _selection == null,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && !_leave()) _tabs.animateTo(MainTab.camera.index);
         },
@@ -58,21 +76,27 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
             bottom: false,
             child: Column(
               children: [
-                TabBar(
-                  controller: _tabs,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  onTap: (_) {
-                    // Another tab would be on its way now.
-                    if (!_tabs.indexIsChanging) _leave();
-                  },
-                  tabs: [for (final tab in MainTab.values) Tab(text: _name(tab, texts))],
-                ),
+                if (_selection case final selection?)
+                  _SelectionLine(selection: selection)
+                else
+                  TabBar(
+                    controller: _tabs,
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    onTap: (_) {
+                      // Another tab would be on its way now.
+                      if (!_tabs.indexIsChanging) _leave();
+                    },
+                    tabs: [for (final tab in MainTab.values) Tab(text: _name(tab, texts))],
+                  ),
                 Expanded(
                   child: TabBarView(
                     controller: _tabs,
-                    // A swipe on the map moves the map, so there only tapping changes the tab (TAB-2).
-                    physics: _tabs.index == MainTab.map.index ? const NeverScrollableScrollPhysics() : null,
+                    // A swipe on the map moves the map, so there only tapping changes the tab (TAB-2). While
+                    // selecting the tab stays (TAB-6).
+                    physics: _tabs.index == MainTab.map.index || _selection != null
+                        ? const NeverScrollableScrollPhysics()
+                        : null,
                     children: [
                       for (final tab in MainTab.values)
                         _KeptTab(
@@ -95,6 +119,36 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
     MainTab.albums => texts.tabAlbums,
     MainTab.map => texts.tabMap,
   };
+}
+
+/// Takes the place of the tabs while photos are selected (TAB-6).
+class _SelectionLine extends StatelessWidget {
+  const _SelectionLine({required this.selection});
+
+  final Selection selection;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = AppLocalizations.of(context);
+    return SizedBox(
+      // As high as the tabs, so that the photos stay where they are.
+      height: kTextTabBarHeight,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(texts.selectedCount(selection.count), style: Theme.of(context).textTheme.titleMedium),
+              ),
+            ),
+            TextButton(onPressed: selection.onCancel, child: Text(texts.cancel)),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Keeps a tab as it was left while another one is shown (TAB-3).

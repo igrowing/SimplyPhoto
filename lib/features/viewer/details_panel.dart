@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/viewer/details_style.dart';
 import 'package:simplyphoto/features/viewer/histogram_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
@@ -36,6 +38,32 @@ class _DetailsPanelState extends State<DetailsPanel> {
     if (old.entry.id != widget.entry.id || old.entry.modified != widget.entry.modified) _details = _read();
   }
 
+  late final StreamSubscription<void> _changes;
+
+  @override
+  void initState() {
+    super.initState();
+    // Another tag or title is to be seen at once.
+    _changes = widget.photos.changes.listen((_) => unawaited(_refresh()));
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes.cancel());
+    super.dispose();
+  }
+
+  /// Keeps the old values on the screen until the new ones are there.
+  Future<void> _refresh() async {
+    final entry = widget.entry;
+    try {
+      final details = await widget.photos.details(entry.id);
+      if (mounted && widget.entry.id == entry.id) setState(() => _details = SynchronousFuture(details));
+    } on Exception catch (e, s) {
+      _log.severe('The details of a photo could not be read again', e, s);
+    }
+  }
+
   Future<PhotoDetails?> _read() async {
     try {
       return await widget.photos.details(widget.entry.id);
@@ -54,10 +82,10 @@ class _DetailsPanelState extends State<DetailsPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final ground = Theme.of(context).colorScheme.surface.withValues(alpha: 0.8);
+    final ground = Theme.of(context).colorScheme.surface.withValues(alpha: detailsOpacity);
     final safe = MediaQuery.paddingOf(context);
     final side = EdgeInsets.only(left: safe.left);
-    // The histogram is more transparent than the text (DET-9), so each part brings its own ground.
+    // The curves of the histogram bring a more transparent ground of their own (DET-9).
     return Material(
       type: MaterialType.transparency,
       child: FutureBuilder(
@@ -81,18 +109,22 @@ class _DetailsPanelState extends State<DetailsPanel> {
                   padding: EdgeInsets.zero,
                   children: [
                     ColoredBox(
+                      key: const ValueKey('details-ground'),
                       color: ground,
                       child: Padding(
-                        padding: side + const EdgeInsets.symmetric(vertical: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (hasFailed) Padding(padding: const EdgeInsets.all(16), child: Text(texts.detailsFailed)),
-                            if (details != null)
-                              for (final (label, value) in detailRows(details, texts))
-                                _Row(label: label, value: value, onCopy: () => unawaited(_copy(value))),
-                          ],
-                        ),
+                        padding: side + const EdgeInsets.all(6),
+                        child: hasFailed
+                            ? Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Text(
+                                  texts.detailsFailed,
+                                  style: detailsTextStyle(context, Theme.of(context).textTheme.bodySmall),
+                                ),
+                              )
+                            : _Table(
+                                rows: details == null ? const [] : detailRows(details, texts),
+                                onCopy: (value) => unawaited(_copy(value)),
+                              ),
                       ),
                     ),
                     if (widget.entry.kind == PhotoKind.image)
@@ -113,98 +145,207 @@ class _DetailsPanelState extends State<DetailsPanel> {
   }
 }
 
-/// The known values of [details] with their names, in the order shown (DET-4).
-List<(String, String)> detailRows(PhotoDetails details, AppLocalizations texts) {
+/// One value of the details.
+@immutable
+class DetailCell {
+  /// A value whose meaning is plain to see. [name] is for screen readers only.
+  const DetailCell(this.name, this.value) : isNamed = false;
+
+  /// A value that needs its [name] beside it.
+  const DetailCell.named(this.name, this.value) : isNamed = true;
+
+  /// What the value is.
+  final String name;
+
+  /// The value.
+  final String value;
+
+  /// Whether the name is shown.
+  final bool isNamed;
+}
+
+/// Values that stand together. The cells of a packed row may need several lines, but as few as possible.
+typedef DetailRow = ({bool isPacked, List<DetailCell> cells});
+
+/// The known values of [details] in the rows of the table in `requirements.md`, 11 (DET-4, DET-11).
+List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts) {
   final PhotoDetails(:camera, :video, :width, :height, :latitude, :longitude) = details;
   final sampleRate = video?.sampleRate;
+  final tags = [
+    for (final tag in details.tags)
+      if (!isSameTag(tag, favoriteTag)) tag,
+  ];
+  final rows = <DetailRow>[
+    (
+      isPacked: false,
+      cells: [
+        DetailCell(texts.detailFile, details.folder.isEmpty ? details.name : '${details.folder}/${details.name}'),
+      ],
+    ),
+    (
+      isPacked: false,
+      cells: [
+        if (details.size case final size?) DetailCell(texts.detailSize, formatFileSize(size)),
+        if (width != null && height != null) DetailCell(texts.detailDimensions, '$width × $height'),
+      ],
+    ),
+    (
+      isPacked: false,
+      cells: [
+        if (details.taken case final taken?) DetailCell.named(texts.detailTaken, formatDayAndTime(taken)),
+        if (details.modified case final modified?) DetailCell.named(texts.detailModified, formatDayAndTime(modified)),
+      ],
+    ),
+    (
+      isPacked: true,
+      cells: [
+        if (camera.camera case final name?) DetailCell(texts.detailCamera, name),
+        if (camera.lens case final lens?) DetailCell(texts.detailLens, lens),
+        if (camera.exposureMode case final mode?)
+          DetailCell.named(texts.detailExposureMode, switch (mode) {
+            ExposureMode.auto => texts.exposureAuto,
+            ExposureMode.manual => texts.exposureManual,
+            ExposureMode.aperturePriority => texts.exposureAperture,
+            ExposureMode.shutterPriority => texts.exposureShutter,
+            ExposureMode.bracket => texts.exposureBracket,
+          }),
+        if (camera.iso case final iso?) DetailCell.named(texts.detailIso, '$iso'),
+        if (camera.compensation case final value?) DetailCell(texts.detailCompensation, formatCompensation(value)),
+        if (camera.aperture case final value?) DetailCell(texts.detailAperture, formatAperture(value)),
+        if (camera.shutter case final value?) DetailCell(texts.detailShutter, formatShutter(value)),
+        if (camera.focalLength case final value?) DetailCell(texts.detailFocalLength, formatFocalLength(value)),
+        if (camera.flashFired case final fired?)
+          DetailCell.named(texts.detailFlash, fired ? texts.flashFired : texts.flashNotFired),
+        if (camera.isWhiteBalanceAuto case final isAuto?)
+          DetailCell.named(texts.detailWhiteBalance, isAuto ? texts.whiteBalanceAuto : texts.whiteBalanceManual),
+        if (camera.metering case final metering?)
+          DetailCell.named(texts.detailMetering, switch (metering) {
+            MeteringMode.average => texts.meteringAverage,
+            MeteringMode.centreWeighted => texts.meteringCentre,
+            MeteringMode.spot => texts.meteringSpot,
+            MeteringMode.multiSpot => texts.meteringMultiSpot,
+            MeteringMode.pattern => texts.meteringPattern,
+            MeteringMode.partial => texts.meteringPartial,
+          }),
+      ],
+    ),
+    (
+      isPacked: true,
+      cells: [
+        if (video?.duration case final duration?) DetailCell(texts.detailDuration, formatDuration(duration)),
+        if (video?.bitrate case final bitrate?) DetailCell(texts.detailBitrate, formatBitrate(bitrate)),
+        if (video?.frameRate case final rate?) DetailCell(texts.detailFrameRate, formatFrameRate(rate)),
+        if (video?.container case final container?) DetailCell(texts.detailContainer, container),
+        if (video?.video case final codec?) DetailCell.named(texts.detailVideo, codec),
+        if (video?.audio case final codec?)
+          DetailCell.named(
+            texts.detailAudio,
+            sampleRate == null
+                ? codec
+                : texts.sampleRate(codec, sampleRate % 1000 == 0 ? '${sampleRate ~/ 1000}' : '${sampleRate / 1000}'),
+          ),
+      ],
+    ),
+    (
+      isPacked: false,
+      cells: [
+        if (latitude != null && longitude != null)
+          DetailCell(texts.detailPosition, formatPosition(latitude, longitude)),
+      ],
+    ),
+    (
+      isPacked: false,
+      cells: [
+        DetailCell.named(texts.detailFavourite, hasFavorite(details.tags) ? texts.yes : texts.no),
+        if (tags.isNotEmpty) DetailCell.named(texts.fieldTags, tags.join(', ')),
+      ],
+    ),
+  ];
   return [
-    (texts.detailFile, details.folder.isEmpty ? details.name : '${details.folder}/${details.name}'),
-    if (details.size case final size?) (texts.detailSize, formatFileSize(size)),
-    if (width != null && height != null) (texts.detailDimensions, '$width × $height'),
-    if (details.taken case final taken?) (texts.detailTaken, formatDayAndTime(taken)),
-    if (details.modified case final modified?) (texts.detailModified, formatDayAndTime(modified)),
-    if (camera.camera case final name?) (texts.detailCamera, name),
-    if (camera.lens case final lens?) (texts.detailLens, lens),
-    if (camera.exposureMode case final mode?)
-      (
-        texts.detailExposureMode,
-        switch (mode) {
-          ExposureMode.auto => texts.exposureAuto,
-          ExposureMode.manual => texts.exposureManual,
-          ExposureMode.aperturePriority => texts.exposureAperture,
-          ExposureMode.shutterPriority => texts.exposureShutter,
-          ExposureMode.bracket => texts.exposureBracket,
-        },
-      ),
-    if (camera.iso case final iso?) (texts.detailIso, '$iso'),
-    if (camera.compensation case final value?) (texts.detailCompensation, formatCompensation(value)),
-    if (camera.aperture case final value?) (texts.detailAperture, formatAperture(value)),
-    if (camera.shutter case final value?) (texts.detailShutter, formatShutter(value)),
-    if (camera.focalLength case final value?) (texts.detailFocalLength, formatFocalLength(value)),
-    if (camera.flashFired case final fired?) (texts.detailFlash, fired ? texts.flashFired : texts.flashNotFired),
-    if (camera.isWhiteBalanceAuto case final isAuto?)
-      (texts.detailWhiteBalance, isAuto ? texts.whiteBalanceAuto : texts.whiteBalanceManual),
-    if (camera.metering case final metering?)
-      (
-        texts.detailMetering,
-        switch (metering) {
-          MeteringMode.average => texts.meteringAverage,
-          MeteringMode.centreWeighted => texts.meteringCentre,
-          MeteringMode.spot => texts.meteringSpot,
-          MeteringMode.multiSpot => texts.meteringMultiSpot,
-          MeteringMode.pattern => texts.meteringPattern,
-          MeteringMode.partial => texts.meteringPartial,
-        },
-      ),
-    if (video?.duration case final duration?) (texts.detailDuration, formatDuration(duration)),
-    if (video?.bitrate case final bitrate?) (texts.detailBitrate, formatBitrate(bitrate)),
-    if (video?.frameRate case final rate?) (texts.detailFrameRate, formatFrameRate(rate)),
-    if (video?.container case final container?) (texts.detailContainer, container),
-    if (video?.video case final codec?) (texts.detailVideo, codec),
-    if (video?.audio case final codec?)
-      (
-        texts.detailAudio,
-        sampleRate == null
-            ? codec
-            : texts.sampleRate(codec, sampleRate % 1000 == 0 ? '${sampleRate ~/ 1000}' : '${sampleRate / 1000}'),
-      ),
-    if (latitude != null && longitude != null) (texts.detailPosition, formatPosition(latitude, longitude)),
+    for (final row in rows)
+      if (row.cells.isNotEmpty) row,
   ];
 }
 
-class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.value, required this.onCopy});
+/// The details as a compact table (DET-11).
+class _Table extends StatelessWidget {
+  const _Table({required this.rows, required this.onCopy});
 
-  final String label;
-  final String value;
-  final VoidCallback onCopy;
+  static const _cellPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 4);
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onLongPress: onCopy,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 2,
-              child: Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ),
-            const SizedBox(width: 12),
-            // Paths, numbers and positions stay readable inside right-to-left text (NFR-16).
-            Expanded(
-              flex: 3,
-              child: Text(value, textDirection: TextDirection.ltr, textAlign: TextAlign.start),
-            ),
-          ],
+  final List<DetailRow> rows;
+  final ValueChanged<String> onCopy;
+
+  InlineSpan _span(DetailCell cell, TextStyle style, TextDirection direction) {
+    // Paths, numbers and positions stay readable inside right-to-left text (NFR-16).
+    final value = direction == TextDirection.rtl ? '\u2066${breakable(cell.value)}\u2069' : breakable(cell.value);
+    return TextSpan(
+      style: style,
+      children: [
+        if (cell.isNamed) TextSpan(text: '${cell.name} '),
+        TextSpan(
+          text: value,
+          style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-      ),
+      ],
     );
   }
+
+  double _widthOf(InlineSpan span, TextDirection direction, TextScaler scaler) {
+    final painter = TextPainter(text: span, textDirection: direction, textScaler: scaler)..layout();
+    final width = painter.width;
+    painter.dispose();
+    // One more, so that rounding does not break the line.
+    return width.ceilToDouble() + _cellPadding.horizontal + 1;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final direction = Directionality.of(context);
+      final scaler = MediaQuery.textScalerOf(context);
+      final theme = Theme.of(context);
+      final style = detailsTextStyle(context, theme.textTheme.bodySmall);
+      final line = BorderSide(color: theme.colorScheme.onSurface.withValues(alpha: 0.35), width: 0.5);
+      final column = constraints.maxWidth / tableColumns;
+      final lines = <Widget>[];
+      for (final (:isPacked, :cells) in rows) {
+        final spans = [for (final cell in cells) _span(cell, style, direction)];
+        final natural = [for (final span in spans) _widthOf(span, direction, scaler)];
+        for (final row in arrangeCells(natural, constraints.maxWidth, isPacked: isPacked)) {
+          lines.add(
+            DecoratedBox(
+              decoration: BoxDecoration(border: Border(bottom: line)),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (place, (:index, :span)) in row.indexed)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: BorderDirectional(start: place == 0 ? BorderSide.none : line),
+                        ),
+                        child: SizedBox(
+                          width: column * span,
+                          child: Semantics(
+                            label: '${cells[index].name}: ${cells[index].value}',
+                            excludeSemantics: true,
+                            onLongPress: () => onCopy(cells[index].value),
+                            child: InkWell(
+                              onLongPress: () => onCopy(cells[index].value),
+                              child: Padding(padding: _cellPadding, child: Text.rich(spans[index])),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: lines);
+    },
+  );
 }

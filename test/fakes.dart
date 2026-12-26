@@ -8,7 +8,10 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/platform/tag_file.dart';
+import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
+import 'package:simplyphoto/shared/photo_commands.dart';
 
 /// A PNG of one pixel.
 final Uint8List onePixel = base64Decode(
@@ -181,8 +184,99 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<Uint8List?> animation(PhotoId id) async => null;
 
+  /// What is known about photos, by their number.
+  final metadata = <int, PhotoMetadata>{};
+  final metadataChanges = <(List<int>, MetadataChange)>[];
+
+  /// Photos whose files cannot be written.
+  final protected = <int>{};
+
+  /// Completes before each photo is changed, if set.
+  Future<void> Function()? beforeChange;
+
+  List<String> _tagsOf(int id) => metadata[id]?.tags ?? const [];
+
   @override
-  Future<PhotoDetails?> details(PhotoId id) async => PhotoDetails(folder: 'DCIM/Camera', name: '${id.value}.jpg');
+  Future<PhotoDetails?> details(PhotoId id) async {
+    final known = metadata[id.value] ?? const PhotoMetadata();
+    return PhotoDetails(
+      folder: 'DCIM/Camera',
+      name: '${id.value}.jpg',
+      title: known.title,
+      description: known.description,
+      taken: known.taken,
+      latitude: known.latitude,
+      longitude: known.longitude,
+      rating: known.rating,
+      tags: _tagsOf(id.value),
+    );
+  }
+
+  @override
+  Future<({PhotoGroup favourites, PhotoGroup tagged})> tagContents() async => (favourites: favourites, tagged: tagged);
+  PhotoGroup favourites = PhotoGroup.empty;
+  PhotoGroup tagged = PhotoGroup.empty;
+
+  @override
+  Future<Map<PhotoId, PhotoMarks>> marks() async => {
+    for (final id in metadata.keys)
+      if (_tagsOf(id) case final tags when tags.isNotEmpty)
+        PhotoId(id): PhotoMarks(
+          isFavourite: hasFavorite(tags),
+          hasOtherTags: tags.length > (hasFavorite(tags) ? 1 : 0),
+        ),
+  };
+
+  @override
+  Future<Map<String, int>> tagCounts({List<PhotoId>? ids}) async {
+    final counts = <String, int>{};
+    for (final id in ids ?? [for (final id in metadata.keys) PhotoId(id)]) {
+      for (final tag in _tagsOf(id.value)) {
+        counts.update(tag, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    return counts;
+  }
+
+  @override
+  Future<List<PhotoId>> photosWithTag(String tag) async => [
+    for (final id in metadata.keys)
+      if (_tagsOf(id).any((other) => isSameTag(other, tag))) PhotoId(id),
+  ];
+
+  @override
+  Future<int> libraryOnlyCount(List<PhotoId> ids) async => ids.where((id) => videos.contains(id.value)).length;
+
+  @override
+  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids) async => [
+    for (final id in ids)
+      if (protected.contains(id.value)) PhotoFailure('DCIM/Camera/${id.value}.jpg', FailureReason.protected),
+  ];
+
+  @override
+  Future<ChangeReport> changeMetadata(
+    List<PhotoId> ids,
+    MetadataChange change, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    metadataChanges.add(([for (final id in ids) id.value], change));
+    var done = 0;
+    final failures = <PhotoFailure>[];
+    for (final (i, id) in ids.indexed) {
+      await beforeChange?.call();
+      if (isCancelled?.call() ?? false) break;
+      if (protected.contains(id.value)) {
+        failures.add(PhotoFailure('DCIM/Camera/${id.value}.jpg', FailureReason.protected));
+      } else {
+        metadata[id.value] = change.applyTo(metadata[id.value] ?? const PhotoMetadata());
+        done++;
+      }
+      onProgress?.call(i + 1);
+    }
+    changed.add(null);
+    return ChangeReport(done: done, total: ids.length, failures: failures);
+  }
 
   @override
   Future<PhotoAddress> address(PhotoId id) async => PhotoAddress(uri: 'test://${id.value}', mimeType: 'image/jpeg');
@@ -284,7 +378,10 @@ class FakeActions implements PhotoActions {
   PhotoPart? wallpaper;
 
   @override
-  Future<void> share(PhotoAddress photo) async => calls.add('share ${photo.uri}');
+  Future<void> share(List<PhotoAddress> photos) async {
+    if (photos.length > 100) throw PlatformException(code: 'TransactionTooLargeException');
+    calls.add('share ${photos.map((photo) => photo.uri).join(' ')}');
+  }
 
   @override
   Future<bool> edit(PhotoAddress photo) async {
@@ -320,6 +417,56 @@ class FakeActions implements PhotoActions {
 
   @override
   Future<void> keepScreenOn({required bool on}) async => calls.add('screen on $on');
+}
+
+class MemoryFile implements TextFile {
+  String? text;
+
+  @override
+  Future<String?> read() async => text;
+
+  @override
+  Future<void> write(String text) async => this.text = text;
+}
+
+class FakeCommands implements PhotoCommands {
+  final calls = <String>[];
+  bool answer = true;
+
+  Future<bool> _call(String name, List<PhotoId> ids) async {
+    calls.add('$name ${ids.map((id) => id.value).join(' ')}');
+    return answer;
+  }
+
+  @override
+  Future<bool> share(BuildContext context, List<PhotoId> ids) => _call('share', ids);
+
+  @override
+  Future<bool> toggleFavourite(BuildContext context, List<PhotoId> ids) => _call('favourite', ids);
+
+  @override
+  Future<bool> setTags(BuildContext context, List<PhotoId> ids) => _call('tags', ids);
+
+  @override
+  Future<bool> editProperties(BuildContext context, List<PhotoId> ids) => _call('properties', ids);
+}
+
+class FakeNotice implements TaskNotice {
+  final calls = <String>[];
+  final cancels = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get cancelled => cancels.stream;
+
+  @override
+  Future<void> askPermission() async => calls.add('ask');
+
+  @override
+  Future<void> show(TaskNoticeText text, {required String progress, required int done, required int total}) async =>
+      calls.add('$progress $done/$total');
+
+  @override
+  Future<void> hide() async => calls.add('hide');
 }
 
 class FakeVideo extends ChangeNotifier implements VideoPlayback {

@@ -9,8 +9,13 @@ import 'package:simplyphoto/data/library_updater.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/platform/tag_file.dart';
+import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/photo_stars.dart';
+import 'package:simplyphoto/shared/tag_list.dart';
+import 'package:simplyphoto/shared/task_queue.dart';
 
 /// The long-lived services of the app. Created once, at the start, and handed down through constructors.
 class AppServices {
@@ -23,6 +28,10 @@ class AppServices {
     required this.appSettings,
     required this.actions,
     required this.openVideo,
+    required this.stars,
+    required this.tasks,
+    required this.notice,
+    required this.tagList,
     this.accentColor,
     this.wasRebuilt = false,
   });
@@ -48,6 +57,18 @@ class AppServices {
   /// Opens videos.
   final VideoOpener openVideo;
 
+  /// The star of each photo.
+  final PhotoStars stars;
+
+  /// Long tasks.
+  final TaskQueue tasks;
+
+  /// The notification of long tasks.
+  final TaskNotice notice;
+
+  /// The tags the user can choose from.
+  final TagList tagList;
+
   /// Colour of the system, `null` if it has none (LOK-1).
   final int? accentColor;
 
@@ -68,7 +89,14 @@ class AppServices {
     void useLibraryOptions() => photos.options = settings.library;
     settings.addListener(useLibraryOptions);
     useLibraryOptions();
+    final notice = AndroidTaskNotice();
+    final stars = PhotoStars(photos);
+    unawaited(stars.load());
     return AppServices(
+      stars: stars,
+      tasks: TaskQueue(notice),
+      notice: notice,
+      tagList: TagList(photos: photos, store: store, file: TagFile(p.join(folder, 'tags.txt'))),
       photos: photos,
       settings: store,
       appSettings: settings,

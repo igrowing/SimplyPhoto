@@ -86,7 +86,7 @@ class _NameDialogState extends State<_NameDialog> {
         onSubmitted: (_) => _submit(),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(texts.close)),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(texts.cancel)),
         FilledButton(onPressed: _isBusy ? null : _submit, child: Text(widget.action)),
       ],
     );

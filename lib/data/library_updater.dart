@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/data/metadata_rows.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
@@ -222,7 +223,7 @@ class LibraryUpdater {
     while (!_disposed && _waiting == 0) {
       final (modified, id) = after ?? (1 << 62, 0);
       final rows = await _db.getAll(
-        'SELECT id, volume, path, kind, index_taken, modified FROM photo '
+        'SELECT id, volume, path, kind, index_taken, modified, known, taken_entered, $metadataColumns FROM photo '
         'WHERE metadata_read = 0 AND missing_since IS NULL AND (modified, id) < (?, ?) '
         'ORDER BY modified DESC, id DESC LIMIT $_metadataBatch',
         [modified, id],
@@ -239,10 +240,21 @@ class LibraryUpdater {
           if (row['kind'] == PhotoKind.image.index) p.posix.join(roots[row['volume']] ?? '', row['path'] as String),
       ]);
       final next = results.iterator;
-      final updates = <List<Object?>>[];
+      final updates = <(int, PhotoMetadata)>[];
       for (final row in readable) {
-        var metadata = const PhotoMetadata();
-        var taken = row['index_taken'] as int?;
+        final indexTaken = row['index_taken'] as int?;
+        // What the file does not say any more is kept (LIB-16). Before the first reading there is only the index.
+        final isKnown = row['known'] == 1;
+        final before = isKnown ? metadataOf(row) : const PhotoMetadata();
+        var metadata = row['taken_entered'] == 1
+            ? before
+            : const MetadataChange(date: SetDate(null))
+                  .applyTo(before)
+                  .orElse(
+                    PhotoMetadata(
+                      taken: indexTaken == null ? null : DateTime.fromMillisecondsSinceEpoch(indexTaken, isUtc: true),
+                    ),
+                  );
         if (row['kind'] == PhotoKind.image.index) {
           next.moveNext();
           switch (next.current) {
@@ -251,23 +263,17 @@ class LibraryUpdater {
               continue;
             case MetadataDamaged(:final reason):
               _log.info('A photo has damaged metadata: $reason');
-              taken = null;
+              metadata = before;
             case MetadataFound(metadata: final found?):
               // The photo itself decides, also that there is no date (LIB-11, LIB-12).
-              metadata = found;
-              taken = found.taken?.millisecondsSinceEpoch;
+              metadata = mergeMetadata(found, before);
             case MetadataFound():
               break;
           }
         }
-        updates.add([taken, metadata.latitude, metadata.longitude, metadata.rating, row['id'], row['modified']]);
+        updates.add((row['id'] as int, metadata));
       }
-      // A file that changed meanwhile is read again.
-      await _db.executeBatch(
-        'UPDATE photo SET taken = ?, latitude = ?, longitude = ?, rating = ?, metadata_read = 1 '
-        'WHERE id = ? AND modified = ?',
-        updates,
-      );
+      await _db.writeTransaction((tx) => saveMetadata(tx, updates));
       _changed(now: rows.length < _metadataBatch);
     }
   }

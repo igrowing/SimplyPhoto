@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/gallery/fast_scroller.dart';
@@ -10,7 +11,10 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
+import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
+import 'package:simplyphoto/shared/star_icon.dart';
 
 /// A gallery: the grid of photos with its toolbar (6). It has no app bar and no choice of folders (GAL-35, GAL-36).
 class GalleryView extends StatefulWidget {
@@ -19,6 +23,8 @@ class GalleryView extends StatefulWidget {
     required this.controller,
     required this.photos,
     required this.settings,
+    required this.stars,
+    required this.commands,
     required this.empty,
     required this.onOpen,
     required this.onSlideshow,
@@ -33,8 +39,14 @@ class GalleryView extends StatefulWidget {
   /// Where previews come from.
   final PhotoRepository photos;
 
-  /// Space between the photos.
+  /// Space between the photos, and what happens after a command.
   final AppSettings settings;
+
+  /// The star of each photo.
+  final PhotoStars stars;
+
+  /// What can be done with photos.
+  final PhotoCommands commands;
 
   /// Called with the number of the photo to open.
   final ValueChanged<int> onOpen;
@@ -172,24 +184,82 @@ class _GalleryViewState extends State<GalleryView> {
     await widget.controller.chooseOrder(chosen);
   }
 
+  /// Runs a command on the selected photos and then ends the selection, if the user wants that (SEL-8).
+  Future<void> _onSelection(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) async {
+    final isDone = await command(context, widget.controller.selectedPhotos);
+    if (isDone && mounted && widget.settings.deselectsAfterAction) widget.controller.clearSelection();
+  }
+
+  void _onTap(int index) {
+    if (widget.controller.isSelecting) return widget.controller.toggleSelected(index);
+    widget.onOpen(index);
+  }
+
+  void _onLongPress(int index) {
+    final photo = widget.controller.photos?[index];
+    // A selected photo can still be looked at (SEL-4).
+    if (photo != null && widget.controller.isSelected(photo.id)) return widget.onOpen(index);
+    unawaited(HapticFeedback.selectionClick());
+    widget.controller.selectUpTo(index);
+  }
+
   Future<void> _openMenu() async {
     final texts = AppLocalizations.of(context);
+    final commands = widget.commands;
+    Widget item(IconData icon, String title, VoidCallback action) => Builder(
+      builder: (context) =>
+          ListTile(leading: Icon(icon), title: Text(title), onTap: () => Navigator.pop(context, action)),
+    );
+
     final open = await showMenuSheet<VoidCallback>(
       context,
       children: [
-        ListTile(
-          leading: const Icon(Icons.grid_view),
-          title: Text(texts.columns),
-          onTap: () => Navigator.pop(context, () => unawaited(_chooseColumns())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.settings_outlined),
-          title: Text(texts.settings),
-          onTap: () => Navigator.pop(context, widget.onSettings),
-        ),
+        item(Icons.select_all, texts.selectAll, widget.controller.selectAll),
+        if (widget.controller.isSelecting) ...[
+          item(Icons.sell_outlined, texts.setTags, () => unawaited(_onSelection(commands.setTags))),
+          item(Icons.edit_note, texts.editProperties, () => unawaited(_onSelection(commands.editProperties))),
+        ] else
+          item(Icons.grid_view, texts.columns, () => unawaited(_chooseColumns())),
+        item(Icons.settings_outlined, texts.settings, widget.onSettings),
       ],
     );
     if (open != null && mounted) open();
+  }
+
+  List<ToolbarButton> _buildButtons(AppLocalizations texts) {
+    final more = ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu()));
+    final order = widget.controller.order;
+    if (widget.controller.isSelecting) {
+      final marks = widget.stars.ofAll(widget.controller.selectedPhotos);
+      return [
+        ToolbarButton(
+          icon: Icons.share_outlined,
+          label: texts.share,
+          onPressed: () => unawaited(_onSelection(widget.commands.share)),
+        ),
+        ToolbarButton(
+          picture: StarIcon(marks: marks),
+          label: texts.favTags,
+          description: StarIcon.describe(marks, texts),
+          onPressed: () => unawaited(_onSelection(widget.commands.toggleFavourite)),
+          onLongPress: () => unawaited(_onSelection(widget.commands.setTags)),
+        ),
+        more,
+      ];
+    }
+    final name = _name(order.field, texts);
+    return [
+      ToolbarButton(icon: Icons.play_arrow, label: texts.slideshow, onPressed: _startSlideshow),
+      // Greyed out until the search screen exists.
+      ToolbarButton(icon: Icons.search, label: texts.search, onPressed: null),
+      ToolbarButton(
+        icon: order.descending ? Icons.south : Icons.north,
+        label: name,
+        description: order.descending ? texts.sortedDescending(name) : texts.sortedAscending(name),
+        onPressed: () => unawaited(_chooseOrder()),
+      ),
+      more,
+    ];
   }
 
   Future<void> _chooseColumns() => showMenuSheet<void>(
@@ -248,8 +318,6 @@ class _GalleryViewState extends State<GalleryView> {
           ],
         );
       }
-      final order = widget.controller.order;
-      final name = _name(order.field, texts);
       final bottom = photoToolbarHeight + MediaQuery.paddingOf(context).bottom;
       return LayoutBuilder(
         builder: (context, box) {
@@ -271,7 +339,11 @@ class _GalleryViewState extends State<GalleryView> {
                     gap: _grid(context).gap,
                     headingHeight: _grid(context).top,
                     heading: _buildHeading(context, list.length),
-                    onOpen: widget.onOpen,
+                    stars: widget.stars,
+                    onTap: _onTap,
+                    onLongPress: _onLongPress,
+                    onStar: (id) => unawaited(widget.commands.toggleFavourite(context, [id])),
+                    onStarLongPress: (id) => unawaited(widget.commands.setTags(context, [id])),
                   ),
                 ),
               ),
@@ -279,17 +351,9 @@ class _GalleryViewState extends State<GalleryView> {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: PhotoToolbar(
-                  buttons: [
-                    ToolbarButton(icon: Icons.play_arrow, label: texts.slideshow, onPressed: _startSlideshow),
-                    ToolbarButton(
-                      icon: order.descending ? Icons.south : Icons.north,
-                      label: name,
-                      description: order.descending ? texts.sortedDescending(name) : texts.sortedAscending(name),
-                      onPressed: () => unawaited(_chooseOrder()),
-                    ),
-                    ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
-                  ],
+                child: ListenableBuilder(
+                  listenable: widget.stars,
+                  builder: (context, _) => PhotoToolbar(buttons: _buildButtons(texts)),
                 ),
               ),
             ],

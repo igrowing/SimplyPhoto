@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -7,11 +8,18 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/data/library_updater.dart';
+import 'package:simplyphoto/data/metadata_rows.dart';
 import 'package:simplyphoto/platform/folder_files.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
 import 'package:sqlite3/common.dart';
 import 'package:sqlite_async/sqlite_async.dart';
+
+/// Writes the metadata of a file. Replaced in tests.
+typedef MetadataFileWriter = Future<WriteResult> Function(String path, MetadataChange change, PhotoMetadata known);
+
+/// Formats whose files hold their metadata (EDT-12).
+const _writableTypes = {'image/jpeg', 'image/jpg', 'image/png', 'image/webp'};
 
 /// [PhotoRepository] on top of the local library and the system media index.
 class LibraryRepository implements PhotoRepository {
@@ -21,6 +29,8 @@ class LibraryRepository implements PhotoRepository {
     required this._index,
     required this._updater,
     this._readCameraData = readCameraDataFile,
+    this._writeFile = writeMetadataFile,
+    this._checkFiles = checkWritableFiles,
   }) {
     _updates = _updater.changes.listen(_changes.add);
   }
@@ -31,6 +41,8 @@ class LibraryRepository implements PhotoRepository {
   final MediaIndex _index;
   final LibraryUpdater _updater;
   final Future<CameraData> Function(String path) _readCameraData;
+  final MetadataFileWriter _writeFile;
+  final Future<Map<int, FailureReason>> Function(List<String> paths) _checkFiles;
   final _changes = StreamController<void>.broadcast();
   late final StreamSubscription<void> _updates;
   LibraryOptions _options = const LibraryOptions();
@@ -90,6 +102,8 @@ class LibraryRepository implements PhotoRepository {
         return _inFolders((await _allFolders()).where(_options.isInCameraTab));
       case AlbumPhotos(album: FixedAlbumId(:final album)):
         final where = switch (album) {
+          FixedAlbum.favourites => isFavouriteRow,
+          FixedAlbum.tagged => isTaggedRow,
           FixedAlbum.allPhotos => 'kind = ${PhotoKind.image.index}',
           FixedAlbum.allVideos => 'kind = ${PhotoKind.video.index}',
           FixedAlbum.everything => '1',
@@ -145,29 +159,35 @@ class LibraryRepository implements PhotoRepository {
   @override
   Future<List<PhotoFolder>> hiddenFolders() async => (await _allFolders()).where(_options.isHidden).toList();
 
-  @override
-  Future<List<FolderContent>> folderContents() async {
-    final (shown, parameters) = await _shown();
+  /// Counts the photos of each group and finds their newest ones. [by] are the columns that make a group.
+  Future<List<(Map<String, dynamic>, PhotoGroup)>> _groups(
+    String where,
+    List<Object?> parameters, {
+    required List<String> by,
+  }) async {
+    final partition = [...by, 'kind'].join(', ');
     // A photo without a date counts with the date of its file.
     final rows = await _db.getAll('''
       SELECT * FROM (
         SELECT id, volume, folder, kind, modified, duration, coalesce(taken, modified * 1000) AS time,
           row_number() OVER newest AS place,
           count(*) OVER whole AS count, coalesce(sum(size) OVER whole, 0) AS bytes
-        FROM photo WHERE $shown
-        WINDOW whole AS (PARTITION BY volume, folder, kind),
-          newest AS (PARTITION BY volume, folder, kind ORDER BY coalesce(taken, modified * 1000) DESC, id DESC)
-      ) WHERE place <= $coverSize ORDER BY volume, folder, kind, place''', parameters);
-    final contents = <FolderContent>[];
+        FROM photo WHERE $where
+        WINDOW whole AS (PARTITION BY $partition),
+          newest AS (PARTITION BY $partition ORDER BY coalesce(taken, modified * 1000) DESC, id DESC)
+      ) WHERE place <= $coverSize ORDER BY $partition, place''', parameters);
+    // Upper and lower case count as the same, as in the grouping.
+    List<String> group(Map<String, dynamic> row) => [for (final column in by) (row[column] as String).toLowerCase()];
+    final groups = <(Map<String, dynamic>, PhotoGroup)>[];
     for (var i = 0; i < rows.length;) {
-      final (volume, path) = (rows[i]['volume'] as String, rows[i]['folder'] as String);
+      final first = rows[i];
+      final names = group(first);
       final counts = [0, 0];
       var bytes = 0;
       final cover = <CoverPhoto>[];
       for (; i < rows.length; i++) {
         final row = rows[i];
-        // Upper and lower case count as the same, as in the grouping.
-        if (row['volume'] != volume || (row['folder'] as String).toLowerCase() != path.toLowerCase()) break;
+        if (group(row).indexed.any((name) => name.$2 != names[name.$1])) break;
         final kind = row['kind'] as int;
         if (row['place'] == 1) {
           counts[kind] = row['count'] as int;
@@ -187,18 +207,148 @@ class LibraryRepository implements PhotoRepository {
         );
       }
       final [images, videos] = counts;
-      contents.add(
+      groups.add((first, PhotoGroup(images: images, videos: videos, bytes: bytes, cover: cover)));
+    }
+    return groups;
+  }
+
+  @override
+  Future<List<FolderContent>> folderContents() async {
+    final (shown, parameters) = await _shown();
+    return [
+      for (final (row, PhotoGroup(:images, :videos, :bytes, :cover)) in await _groups(
+        shown,
+        parameters,
+        by: const ['volume', 'folder'],
+      ))
         FolderContent(
-          folder: PhotoFolder(volume: volume, path: path, count: images + videos),
+          folder: PhotoFolder(volume: row['volume'] as String, path: row['folder'] as String, count: images + videos),
           images: images,
           videos: videos,
           bytes: bytes,
           cover: cover,
         ),
-      );
-    }
-    return contents;
+    ];
   }
+
+  @override
+  Future<({PhotoGroup favourites, PhotoGroup tagged})> tagContents() async {
+    final (shown, parameters) = await _shown();
+    Future<PhotoGroup> group(String where) async =>
+        (await _groups('$shown AND $where', parameters, by: const [])).firstOrNull?.$2 ?? PhotoGroup.empty;
+    return (favourites: await group(isFavouriteRow), tagged: await group(isTaggedRow));
+  }
+
+  @override
+  Future<Map<PhotoId, PhotoMarks>> marks() async => {
+    for (final row in await _db.getAll('SELECT id, marks FROM photo WHERE marks > 0'))
+      PhotoId(row['id'] as int): marksOf(row['marks'] as int),
+  };
+
+  static String _idList(List<PhotoId> ids) => jsonEncode([for (final id in ids) id.value]);
+
+  @override
+  Future<Map<String, int>> tagCounts({List<PhotoId>? ids}) async {
+    final (shown, parameters) = await _shown();
+    final rows = await _db.getAll(
+      'SELECT min(tag) AS tag, count(*) AS count FROM photo_tag JOIN photo ON photo.id = photo_id '
+      'WHERE ${ids == null ? shown : 'photo_id IN (SELECT value FROM json_each(?))'} '
+      'GROUP BY tag ORDER BY tag',
+      ids == null ? parameters : [_idList(ids)],
+    );
+    return {for (final row in rows) row['tag'] as String: row['count'] as int};
+  }
+
+  @override
+  Future<List<PhotoId>> photosWithTag(String tag) async {
+    final (shown, parameters) = await _shown();
+    final rows = await _db.getAll(
+      'SELECT id FROM photo WHERE $shown AND id IN (SELECT photo_id FROM photo_tag WHERE tag = ?) ORDER BY id',
+      [...parameters, tag],
+    );
+    return [for (final row in rows) PhotoId(row['id'] as int)];
+  }
+
+  Future<Map<int, Map<String, dynamic>>> _rowsOf(List<PhotoId> ids) async => {
+    for (final row in await _db.getAll(
+      'SELECT id, volume, path, mime_type, known, taken_entered, $metadataColumns FROM photo '
+      'WHERE missing_since IS NULL AND id IN (SELECT value FROM json_each(?))',
+      [_idList(ids)],
+    ))
+      row['id'] as int: row,
+  };
+
+  static bool _holdsMetadata(Map<String, dynamic> row) => _writableTypes.contains(row['mime_type']);
+
+  @override
+  Future<int> libraryOnlyCount(List<PhotoId> ids) async =>
+      (await _rowsOf(ids)).values.where((row) => !_holdsMetadata(row)).length;
+
+  @override
+  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids) async {
+    final (rows, roots) = await (_rowsOf(ids), _index.volumes()).wait;
+    final files = [
+      for (final row in rows.values)
+        if (_holdsMetadata(row)) row,
+    ];
+    final paths = [for (final row in files) p.posix.join(roots[row['volume']] ?? '', row['path'] as String)];
+    return [
+      for (final MapEntry(key: index, value: reason) in (await _checkFiles(paths)).entries)
+        PhotoFailure(files[index]['path'] as String, reason),
+    ];
+  }
+
+  @override
+  Future<ChangeReport> changeMetadata(
+    List<PhotoId> ids,
+    MetadataChange change, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _updater.exclusive(() async {
+    final (rows, roots) = await (_rowsOf(ids), _index.volumes()).wait;
+    final failures = <PhotoFailure>[];
+    final rewritten = <String>[];
+    var (done, libraryOnly) = (0, 0);
+    for (final (i, id) in ids.indexed) {
+      if (isCancelled?.call() ?? false) break;
+      final row = rows[id.value];
+      final root = roots[row?['volume']];
+      if (row == null || root == null) {
+        failures.add(PhotoFailure(row?['path'] as String? ?? '', FailureReason.missing));
+      } else {
+        final path = p.posix.join(root, row['path'] as String);
+        // Before the first reading the date is only the one of the media index.
+        final isKnown = row['known'] == 1 || !_holdsMetadata(row);
+        final known = isKnown ? metadataOf(row) : const PhotoMetadata();
+        final result = _holdsMetadata(row) ? await _writeFile(path, change, known) : const MetadataUnsupported();
+        switch (result) {
+          case MetadataWritten(:final metadata, :final size, :final isRewritten):
+            await _db.writeTransaction((tx) async {
+              await saveMetadata(tx, [(id.value, metadata)]);
+              await tx.execute('UPDATE photo SET size = ? WHERE id = ?', [size, id.value]);
+            });
+            if (isRewritten) rewritten.add(path);
+            done++;
+          case MetadataUnsupported():
+            await _db.writeTransaction((tx) async {
+              await saveMetadata(tx, [(id.value, change.applyTo(known))]);
+              if (change.date != null) {
+                await tx.execute('UPDATE photo SET taken_entered = 1 WHERE id = ?', [id.value]);
+              }
+            });
+            done++;
+            libraryOnly++;
+          case MetadataNotWritten(:final reason, :final details):
+            _log.warning('The metadata of a photo could not be written: $details');
+            failures.add(PhotoFailure(row['path'] as String, reason));
+        }
+      }
+      onProgress?.call(i + 1);
+    }
+    if (rewritten.isNotEmpty) await _scan(changed: rewritten);
+    if (done > 0) _changes.add(null);
+    return ChangeReport(done: done, total: ids.length, failures: failures, libraryOnly: libraryOnly);
+  });
 
   @override
   Future<bool> isShown(String uri) async {
@@ -391,25 +541,34 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<PhotoDetails?> details(PhotoId id) async {
-    final row = await _db.getOptional('SELECT * FROM photo WHERE id = ?', [id.value]);
+    final row = await _db.getOptional(
+      'SELECT id, volume, path, kind, size, width, height, modified, media_id, $metadataColumns '
+      'FROM photo WHERE id = ?',
+      [id.value],
+    );
     if (row == null) return null;
+    final metadata = metadataOf(row);
     final (volume, path) = (row['volume'] as String, row['path'] as String);
     final isVideo = row['kind'] == PhotoKind.video.index;
     int? positive(String column) => switch (row[column]) {
       final int value when value > 0 => value,
       _ => null,
     };
-    final (taken, modified) = (row['taken'] as int?, positive('modified'));
+    final modified = positive('modified');
     return PhotoDetails(
       folder: p.posix.dirname(path) == '.' ? '' : p.posix.dirname(path),
       name: p.posix.basename(path),
       size: row['size'] as int?,
       width: positive('width'),
       height: positive('height'),
-      taken: taken == null ? null : DateTime.fromMillisecondsSinceEpoch(taken, isUtc: true),
+      taken: metadata.taken,
       modified: modified == null ? null : DateTime.fromMillisecondsSinceEpoch(modified * 1000),
-      latitude: row['latitude'] as double?,
-      longitude: row['longitude'] as double?,
+      latitude: metadata.latitude,
+      longitude: metadata.longitude,
+      title: metadata.title,
+      description: metadata.description,
+      tags: metadata.tags ?? const [],
+      rating: metadata.rating,
       camera: isVideo ? const CameraData() : await _cameraData(volume, path),
       video: isVideo ? await _videoData(row['media_id'] as int) : null,
     );

@@ -34,7 +34,9 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             { result.error(it.javaClass.simpleName, "The action failed", null) },
         )
         when (call.method) {
-            "share" -> answer { share(uriOf(call), call.argument<String>("mimeType")!!) }
+            "share" -> answer {
+                share(call.argument<List<String>>("uris")!!.map(Uri::parse), call.argument<String>("mimeType")!!)
+            }
             "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
             "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
             "hasScreenSaver" -> answer { dreamSettings().resolveActivity(activity.packageManager) != null }
@@ -58,10 +60,16 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
 
     private fun dreamSettings() = Intent(Settings.ACTION_DREAM_SETTINGS)
 
-    private fun share(uri: Uri, mimeType: String) {
-        val send = Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        send.clipData = ClipData.newRawUri(null, uri)
+    /** Fails with a TransactionTooLargeException if the system cannot pass on so many photos. */
+    private fun share(uris: List<Uri>, mimeType: String) {
+        val send = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        }
+        send.setType(mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uris.first())
+            .apply { for (uri in uris.drop(1)) addItem(ClipData.Item(uri)) }
         activity.startActivity(Intent.createChooser(send, null))
     }
 

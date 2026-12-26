@@ -77,7 +77,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: Text(texts.rebuild),
         content: SingleChildScrollView(child: Text(texts.rebuildText)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.close)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.cancel)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.rebuildButton)),
         ],
       ),
@@ -202,6 +202,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
+              _Group(texts.groupProcessing),
+              SwitchListTile(
+                title: Text(texts.deselectAfterAction),
+                value: _settings.deselectsAfterAction,
+                onChanged: (value) => unawaited(_settings.setDeselectsAfterAction(value: value)),
+              ),
               _Group(texts.groupMaintenance),
               ListTile(
                 title: Text(texts.rebuild),

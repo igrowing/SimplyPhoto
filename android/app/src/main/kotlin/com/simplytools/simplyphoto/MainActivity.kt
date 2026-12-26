@@ -8,6 +8,7 @@ class MainActivity : FlutterActivity() {
     private var access: AccessChannel? = null
     private var media: MediaChannel? = null
     private var actions: ActionsChannel? = null
+    private var tasks: TasksChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -15,6 +16,7 @@ class MainActivity : FlutterActivity() {
         access = AccessChannel(this, messenger)
         media = MediaChannel(applicationContext, messenger)
         actions = ActionsChannel(this, messenger)
+        tasks = TasksChannel(this, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -22,9 +24,14 @@ class MainActivity : FlutterActivity() {
         media = null
         actions?.dispose()
         actions = null
+        tasks?.dispose()
+        tasks = null
         access = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
+
+    /** Leaving with Back would end the Dart side, and with it a running task (OPS-11). */
+    override fun popSystemNavigator(): Boolean = TaskService.isRunning && moveTaskToBack(true)
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/viewer/details_panel.dart';
+import 'package:simplyphoto/features/viewer/details_style.dart';
 import 'package:simplyphoto/features/viewer/histogram_view.dart';
 import 'package:simplyphoto/features/viewer/photo_page.dart';
 import 'package:simplyphoto/features/viewer/twist_hint.dart';
@@ -13,6 +15,7 @@ import 'package:simplyphoto/features/viewer/viewer_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/photo_stars.dart';
 
 import '../../fakes.dart';
 
@@ -21,6 +24,8 @@ void main() {
   late MemorySettings store;
   late AppSettings settings;
   late FakeActions actions;
+  late FakeCommands commands;
+  late PhotoStars stars;
   late FakeVideo video;
   late bool isPlayable;
   final shown = <int>[];
@@ -34,6 +39,8 @@ void main() {
     store = MemorySettings()..values['viewer.twisted'] = 'yes';
     settings = await AppSettings.load(store);
     actions = FakeActions();
+    commands = FakeCommands();
+    stars = PhotoStars(photos);
     video = FakeVideo();
     isPlayable = true;
     shown.clear();
@@ -71,6 +78,8 @@ void main() {
                     photos: photos,
                     store: store,
                     settings: settings,
+                    stars: stars,
+                    commands: commands,
                     actions: actions,
                     openVideo: openVideo,
                     source: const CameraPhotos(),
@@ -137,6 +146,11 @@ void main() {
 
   final isOpen = find.byType(ViewerScreen);
 
+  /// A cell of the details, without the invisible signs that break its lines.
+  Finder detail(String text) => find.byWidgetPredicate(
+    (widget) => widget is Text && widget.textSpan?.toPlainText().replaceAll('\u200B', '') == text,
+  );
+
   testWidgets('VIE-6 swiping turns the page, but not beyond the ends', (tester) async {
     await open(tester);
     await drag(tester, const Offset(-90, 10));
@@ -157,7 +171,7 @@ void main() {
   testWidgets('9.2 swiping down opens the details, up closes them, up again closes the viewer', (tester) async {
     await open(tester);
     await drag(tester, const Offset(0, 100));
-    expect(find.text('DCIM/Camera/1.jpg'), findsOneWidget);
+    expect(detail('DCIM/Camera/1.jpg'), findsOneWidget);
     await tester.timedDragFrom(const Offset(200, 700), const Offset(0, -100), const Duration(milliseconds: 200));
     await settle(tester);
     expect(find.byType(DetailsPanel), findsNothing);
@@ -171,7 +185,7 @@ void main() {
     await drag(tester, const Offset(0, 100));
     expect(store.values['viewer.details'], 'yes');
     await drag(tester, const Offset(-120, 0));
-    expect(find.text('DCIM/Camera/2.jpg'), findsOneWidget);
+    expect(detail('DCIM/Camera/2.jpg'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await settle(tester);
     expect(find.byType(DetailsPanel), findsNothing);
@@ -403,7 +417,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Edit'));
     await settle(tester);
-    expect(actions.calls, ['share test://2', 'edit test://2']);
+    expect(commands.calls, ['share 2']);
+    expect(actions.calls, ['edit test://2']);
     expect(find.byType(SnackBar), findsNothing);
     actions.hasEditor = false;
     await tester.tap(find.text('Edit'));
@@ -458,7 +473,7 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await open(tester);
     await drag(tester, const Offset(0, 100));
-    await tester.longPress(find.text('DCIM/Camera/1.jpg'));
+    await tester.longPress(detail('DCIM/Camera/1.jpg'));
     await settle(tester);
     expect(copied, 'DCIM/Camera/1.jpg');
     expect(find.text('Copied'), findsOneWidget);
@@ -468,7 +483,90 @@ void main() {
     expect(store.values['viewer.histogram.hidden'], 'green');
   });
 
+  testWidgets('DET-11 the details are a table with fixed rows, and long values break after a sign', (tester) async {
+    photos.metadata[1] = PhotoMetadata(
+      taken: DateTime(2017, 4, 19, 17, 1, 16),
+      latitude: 35.5,
+      longitude: 138.75,
+      tags: const [favoriteTag, 'Places', 'a tag so long that it cannot stand beside the star'],
+    );
+    await open(tester, size: const Size(360, 800));
+    await drag(tester, const Offset(0, 100));
+    final favourite = tester.getRect(detail('Favourite yes'));
+    final tags = tester.getRect(detail('Tags Places, a tag so long that it cannot stand beside the star'));
+    expect(tags.top, favourite.top);
+    expect(tags.left, greaterThan(favourite.left));
+    expect(tags.height, greaterThan(tester.getRect(detail('DCIM/Camera/1.jpg')).height));
+    final file = tester.getRect(detail('DCIM/Camera/1.jpg'));
+    final taken = tester.getRect(detail('Taken 2017-04-19 17:01:16'));
+    final place = tester.getRect(detail('35.500000, 138.750000'));
+    expect([
+      file.top,
+      taken.top,
+      place.top,
+      tags.top,
+    ], orderedEquals([file.top, taken.top, place.top, tags.top]..sort()));
+  });
+
+  testWidgets('9.3 the toolbar shows map and delete, greyed out until they work', (tester) async {
+    final handle = tester.ensureSemantics();
+    await open(tester);
+    double left(String label) => tester.getRect(find.text(label)).left;
+    final places = [
+      for (final label in ['Share', 'Fav./Tags', 'Map', 'Edit', 'Delete', 'More']) left(label),
+    ];
+    expect(places, orderedEquals([...places]..sort()));
+    expect(tester.getSemantics(find.bySemanticsLabel('Show in map')).flagsCollection.isEnabled, Tristate.isFalse);
+    expect(tester.getSemantics(find.bySemanticsLabel('Delete')).flagsCollection.isEnabled, Tristate.isFalse);
+    handle.dispose();
+  });
+
+  testWidgets('DET-4 the rows hold only known values', (tester) async {
+    final texts = lookupAppLocalizations(const Locale('en'));
+    List<List<String>> rows(PhotoDetails details) => [
+      for (final row in detailRows(details, texts)) [for (final cell in row.cells) cell.value],
+    ];
+    expect(rows(const PhotoDetails(folder: 'DCIM', name: '1.jpg')), [
+      ['DCIM/1.jpg'],
+      ['no'],
+    ]);
+    expect(
+      rows(
+        PhotoDetails(
+          folder: 'DCIM',
+          name: '1.jpg',
+          size: 1024,
+          width: 4,
+          height: 3,
+          taken: DateTime(2020),
+          modified: DateTime(2021),
+          latitude: 1,
+          longitude: 2,
+          tags: const [favoriteTag, 'Rome'],
+        ),
+      ),
+      [
+        ['DCIM/1.jpg'],
+        ['1 KB', '4 × 3'],
+        ['2020-01-01 00:00:00', '2021-01-01 00:00:00'],
+        ['1.000000, 2.000000'],
+        ['yes', 'Rome'],
+      ],
+    );
+  });
+
   for (final brightness in Brightness.values) {
+    testWidgets('DET-12 the table has one ground and the text contrasts with it, ${brightness.name}', (tester) async {
+      await open(tester, brightness: brightness);
+      await drag(tester, const Offset(0, 100));
+      final cell = detail('Favourite no');
+      final colors = Theme.of(tester.element(cell)).colorScheme;
+      final ground = tester.widget<ColoredBox>(find.byKey(const ValueKey('details-ground')));
+      expect(ground.color, colors.surface.withValues(alpha: detailsOpacity));
+      final style = tester.widget<Text>(cell).textSpan?.style;
+      expect(style?.color, colors.onSurface);
+      expect(style?.shadows?.every((shadow) => shadow.color == colors.surface), isTrue);
+    });
     testWidgets('LOK-1 the ground of the viewer and its toolbar have the same theme, ${brightness.name}', (
       tester,
     ) async {

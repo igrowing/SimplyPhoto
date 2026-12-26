@@ -8,7 +8,9 @@ import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/photo_hero.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
+import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/pinch_recognizer.dart';
+import 'package:simplyphoto/shared/star_icon.dart';
 
 /// The grid of square cells. A pinch changes their size (6.1).
 class PhotoGrid extends StatefulWidget {
@@ -20,7 +22,11 @@ class PhotoGrid extends StatefulWidget {
     required this.scroll,
     required this.bottomPadding,
     required this.gap,
-    required this.onOpen,
+    required this.stars,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onStar,
+    required this.onStarLongPress,
     this.heading,
     this.headingHeight = 0,
     super.key,
@@ -44,8 +50,20 @@ class PhotoGrid extends StatefulWidget {
   /// Space between photos in logical pixels.
   final double gap;
 
-  /// Called with the number of the photo the user tapped (GAL-8).
-  final ValueChanged<int> onOpen;
+  /// The star of each photo.
+  final PhotoStars stars;
+
+  /// Called with the number of the photo the user tapped.
+  final ValueChanged<int> onTap;
+
+  /// Called with the number of the photo the user pressed long.
+  final ValueChanged<int> onLongPress;
+
+  /// Called with the photo whose star the user tapped (GAL-12).
+  final ValueChanged<PhotoId> onStar;
+
+  /// Called with the photo whose star the user pressed long (GAL-13).
+  final ValueChanged<PhotoId> onStarLongPress;
 
   /// Lies above the first row and scrolls away with the photos (GAL-37).
   final Widget? heading;
@@ -205,8 +223,12 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
                     itemCount: list.length,
                     itemBuilder: (context, index) => _Cell(
                       key: ValueKey(list.ids[index]),
-                      scope: widget.controller,
-                      onTap: () => widget.onOpen(index),
+                      controller: widget.controller,
+                      stars: widget.stars,
+                      onTap: () => widget.onTap(index),
+                      onLongPress: () => widget.onLongPress(index),
+                      onStar: () => widget.onStar(list[index].id),
+                      onStarLongPress: () => widget.onStarLongPress(list[index].id),
                       photos: widget.photos,
                       entry: list[index],
                       side: grid.cell,
@@ -227,8 +249,12 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
 
 class _Cell extends StatelessWidget {
   const _Cell({
-    required this.scope,
+    required this.controller,
+    required this.stars,
     required this.onTap,
+    required this.onLongPress,
+    required this.onStar,
+    required this.onStarLongPress,
     required this.photos,
     required this.entry,
     required this.side,
@@ -236,41 +262,159 @@ class _Cell extends StatelessWidget {
     super.key,
   });
 
-  final Object scope;
+  final GalleryController controller;
+  final PhotoStars stars;
   final VoidCallback onTap;
-
+  final VoidCallback onLongPress;
+  final VoidCallback onStar;
+  final VoidCallback onStarLongPress;
   final PhotoRepository photos;
   final PhotoEntry entry;
   final double side;
   final String description;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: description,
-    image: true,
-    button: true,
-    onTap: onTap,
-    child: GestureDetector(
-      onTap: onTap,
-      excludeFromSemantics: true,
-      child: ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            PhotoHero(
-              scope: scope,
-              photos: photos,
-              id: entry.id,
-              modified: entry.modified,
-              child: PhotoPreview(photos: photos, entry: entry, side: side),
+  Widget build(BuildContext context) {
+    final isSelecting = controller.isSelecting;
+    final isSelected = controller.isSelected(entry.id);
+    final isSmall = side < 72;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Semantics(
+          label: description,
+          image: true,
+          button: true,
+          selected: isSelecting ? isSelected : null,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: GestureDetector(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            excludeFromSemantics: true,
+            child: ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  PhotoHero(
+                    scope: controller,
+                    photos: photos,
+                    id: entry.id,
+                    modified: entry.modified,
+                    child: PhotoPreview(photos: photos, entry: entry, side: side),
+                  ),
+                  if (entry.kind == PhotoKind.video)
+                    PositionedDirectional(
+                      top: 6,
+                      end: 6,
+                      child: _VideoBadge(duration: isSmall ? null : entry.duration),
+                    ),
+                  if (isSelected) _SelectedMark(isSmall: isSmall),
+                ],
+              ),
             ),
-            if (entry.kind == PhotoKind.video)
-              PositionedDirectional(top: 6, end: 6, child: _VideoBadge(duration: side < 72 ? null : entry.duration)),
-          ],
+          ),
+        ),
+        PositionedDirectional(
+          start: 0,
+          bottom: 0,
+          child: _Star(
+            stars: stars,
+            id: entry.id,
+            isSmall: isSmall,
+            onTap: isSelecting ? null : onStar,
+            onLongPress: isSelecting ? null : onStarLongPress,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The star in the corner of a photo (6.2). Not active while selecting (GAL-14); the photo then gets the taps.
+class _Star extends StatelessWidget {
+  const _Star({
+    required this.stars,
+    required this.id,
+    required this.isSmall,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final PhotoStars stars;
+  final PhotoId id;
+  final bool isSmall;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: stars,
+    builder: (context, _) {
+      final marks = stars.of(id);
+      final icon = SizedBox.square(
+        dimension: isSmall ? 24 : 44,
+        child: Center(
+          child: StarIcon(
+            marks: marks,
+            size: isSmall ? 14 : 24,
+            color: Colors.white,
+            shadows: const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))],
+          ),
+        ),
+      );
+      if (onTap == null) return IgnorePointer(child: Opacity(opacity: 0.35, child: icon));
+      return Semantics(
+        label: StarIcon.describe(marks, AppLocalizations.of(context)),
+        button: true,
+        toggled: marks.isFavourite,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: icon,
+        ),
+      );
+    },
+  );
+}
+
+/// Frame and mark of a selected photo. The same in both themes, as it lies on photos (SEL-1).
+const selectionColor = Color(0xFF40C4FF);
+
+/// Marks a selected photo clearly, on light and on dark photos (SEL-1).
+class _SelectedMark extends StatelessWidget {
+  const _SelectedMark({required this.isSmall});
+
+  final bool isSmall;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: selectionColor.withValues(alpha: 0.2),
+        border: Border.all(color: selectionColor, width: isSmall ? 3 : 5),
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
+        child: Padding(
+          padding: EdgeInsets.all(isSmall ? 3 : 8),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              color: selectionColor,
+              shape: BoxShape.circle,
+              // Keeps the mark apart from a photo of the same colour.
+              boxShadow: [BoxShadow(color: Color(0x99000000), blurRadius: 3)],
+            ),
+            child: Icon(Icons.check, size: isSmall ? 21 : 33, color: Colors.black),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _VideoBadge extends StatelessWidget {

@@ -6,6 +6,8 @@ import 'package:simplyphoto/shared/photo_preview.dart';
 
 /// The name of [album] on the screen.
 String albumName(Album album, AppLocalizations texts) => switch (album.id) {
+  FixedAlbumId(album: FixedAlbum.favourites) => texts.favourites,
+  FixedAlbumId(album: FixedAlbum.tagged) => texts.tagged,
   FixedAlbumId(album: FixedAlbum.allPhotos) => texts.allPhotos,
   FixedAlbumId(album: FixedAlbum.allVideos) => texts.allVideos,
   FixedAlbumId(album: FixedAlbum.everything) => texts.everything,

@@ -18,9 +18,12 @@ import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
+import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_hero.dart';
+import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
 import 'package:simplyphoto/shared/pinch_recognizer.dart';
+import 'package:simplyphoto/shared/star_icon.dart';
 
 /// Space between two pages while turning.
 const double _pageGap = 16;
@@ -43,6 +46,8 @@ class ViewerScreen extends StatefulWidget {
     required this.photos,
     required this.store,
     required this.settings,
+    required this.stars,
+    required this.commands,
     required this.actions,
     required this.openVideo,
     required this.source,
@@ -65,7 +70,13 @@ class ViewerScreen extends StatefulWidget {
   /// Times of toolbar and slideshow.
   final AppSettings settings;
 
-  /// Share, edit, wallpaper and screen saver.
+  /// The star of each photo.
+  final PhotoStars stars;
+
+  /// Share, favourites, tags and properties.
+  final PhotoCommands commands;
+
+  /// Edit, wallpaper and screen saver.
   final PhotoActions actions;
 
   /// Opens videos.
@@ -549,6 +560,16 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
 
   final _messenger = GlobalKey<ScaffoldMessengerState>();
 
+  /// Lies below the messenger, so that commands show their messages over the photo.
+  final _screen = GlobalKey();
+
+  void _command(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) {
+    final (current, screen) = (_controller.current, _screen.currentContext);
+    if (current == null || screen == null) return;
+    unawaited(_video.stop());
+    unawaited(command(screen, [current.id]));
+  }
+
   /// Does something with the photo shown. A failure is told to the user.
   Future<void> _act(Future<void> Function(PhotoAddress photo) action) async {
     final current = _controller.current;
@@ -583,7 +604,9 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
           isChecked: _controller.isDetailsOpen,
         ),
         _menuItem(Icons.rotate_90_degrees_cw_outlined, texts.turn, () => _turnView(1), isEnabled: isImage),
+        _menuItem(Icons.sell_outlined, texts.setTags, () => _command(widget.commands.setTags)),
         _menuItem(Icons.wallpaper, texts.setAs, () => unawaited(_setAs()), isEnabled: isImage),
+        _menuItem(Icons.edit_note, texts.editProperties, () => _command(widget.commands.editProperties)),
         _menuItem(Icons.settings_outlined, texts.settings, widget.onSettings),
       ],
     );
@@ -646,7 +669,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         title: Text(texts.screenSaver),
         content: SingleChildScrollView(child: Text(texts.screenSaverText)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.close)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.cancel)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.openPage)),
         ],
       ),
@@ -666,6 +689,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       child: ScaffoldMessenger(
         key: _messenger,
         child: Scaffold(
+          key: _screen,
           backgroundColor: Colors.transparent,
           body: ListenableBuilder(
             listenable: _controller,
@@ -868,17 +892,36 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         child: AnimatedOpacity(
           opacity: isShown ? 1 : 0,
           duration: _movement,
-          child: PhotoToolbar(
-            isVertical: isVertical,
-            buttons: [
-              ToolbarButton(
-                icon: Icons.share_outlined,
-                label: texts.share,
-                onPressed: () => unawaited(_act(widget.actions.share)),
-              ),
-              ToolbarButton(icon: Icons.edit_outlined, label: texts.edit, onPressed: () => unawaited(_edit())),
-              ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
-            ],
+          child: ListenableBuilder(
+            listenable: widget.stars,
+            builder: (context, _) => PhotoToolbar(
+              isVertical: isVertical,
+              buttons: [
+                ToolbarButton(
+                  icon: Icons.share_outlined,
+                  label: texts.share,
+                  onPressed: () => _command(widget.commands.share),
+                ),
+                if (_controller.current case final current?)
+                  ToolbarButton(
+                    picture: StarIcon(marks: widget.stars.of(current.id)),
+                    label: texts.favTags,
+                    description: StarIcon.describe(widget.stars.of(current.id), texts),
+                    onPressed: () => _command(widget.commands.toggleFavourite),
+                    onLongPress: () => _command(widget.commands.setTags),
+                  ),
+                // Greyed out until the map and the recycle bin exist.
+                ToolbarButton(
+                  icon: Icons.location_on_outlined,
+                  label: texts.tabMap,
+                  description: texts.showInMap,
+                  onPressed: null,
+                ),
+                ToolbarButton(icon: Icons.edit_outlined, label: texts.edit, onPressed: () => unawaited(_edit())),
+                ToolbarButton(icon: Icons.delete_outline, label: texts.delete, onPressed: null),
+                ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
+              ],
+            ),
           ),
         ),
       ),

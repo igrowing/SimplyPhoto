@@ -25,6 +25,12 @@ sealed class AlbumId {
 
 /// Albums the app offers by itself. They cannot be moved, hidden, renamed or deleted (`COL-14`).
 enum FixedAlbum {
+  /// Photos with the tag `favorite`.
+  favourites,
+
+  /// Photos with any other tag.
+  tagged,
+
   /// All images.
   allPhotos,
 
@@ -83,19 +89,13 @@ class CoverPhoto {
   final int time;
 }
 
-/// What the library knows about the photos directly in one folder.
-class FolderContent {
+/// What the library knows about a group of photos.
+class PhotoGroup {
   /// Creates it.
-  const FolderContent({
-    required this.folder,
-    required this.images,
-    required this.videos,
-    required this.bytes,
-    required this.cover,
-  });
+  const PhotoGroup({required this.images, required this.videos, required this.bytes, required this.cover});
 
-  /// The folder.
-  final PhotoFolder folder;
+  /// No photos.
+  static const empty = PhotoGroup(images: 0, videos: 0, bytes: 0, cover: []);
 
   /// Number of images.
   final int images;
@@ -108,6 +108,21 @@ class FolderContent {
 
   /// The newest images and the newest videos, up to [coverSize] of each.
   final List<CoverPhoto> cover;
+}
+
+/// The photos directly in one folder.
+class FolderContent extends PhotoGroup {
+  /// Creates it.
+  const FolderContent({
+    required this.folder,
+    required super.images,
+    required super.videos,
+    required super.bytes,
+    required super.cover,
+  });
+
+  /// The folder.
+  final PhotoFolder folder;
 }
 
 /// An album as a tile shows it.
@@ -366,6 +381,8 @@ AlbumBoard arrangeAlbums(
   List<FolderContent> contents, {
   required LibraryOptions options,
   required AlbumChoices choices,
+  PhotoGroup favourites = PhotoGroup.empty,
+  PhotoGroup tagged = PhotoGroup.empty,
 }) {
   final messengers = <Messenger, List<FolderContent>>{};
   final folders = <String, Album>{};
@@ -390,6 +407,8 @@ AlbumBoard arrangeAlbums(
       if (messengers[messenger] case final found?) _album(MessengerAlbumId(messenger), messenger.title, found),
   ];
   final everything = _album(const FixedAlbumId(FixedAlbum.everything), '', contents);
+  final starred = _album(const FixedAlbumId(FixedAlbum.favourites), '', [favourites]);
+  final withTags = _album(const FixedAlbumId(FixedAlbum.tagged), '', [tagged]);
   final photos = _album(const FixedAlbumId(FixedAlbum.allPhotos), '', contents, kind: PhotoKind.image);
   final videos = _album(const FixedAlbumId(FixedAlbum.allVideos), '', contents, kind: PhotoKind.video);
   bool isExcluded(Album album) => choices.excluded.contains(album.id.key);
@@ -400,7 +419,9 @@ AlbumBoard arrangeAlbums(
   ]..sort(choices.order._compare);
   return AlbumBoard(
     frequent: [
+      if (starred.count > 0) starred,
       ...chats.where((album) => !isExcluded(album)),
+      if (withTags.count > 0) withTags,
       if (photos.count > 0) photos,
       if (videos.count > 0) videos,
       for (final key in choices.frequent) ?named[key],
@@ -409,7 +430,7 @@ AlbumBoard arrangeAlbums(
   );
 }
 
-Album _album(AlbumId id, String name, List<FolderContent> contents, {PhotoKind? kind}) {
+Album _album(AlbumId id, String name, List<PhotoGroup> contents, {PhotoKind? kind}) {
   final cover = [
     for (final content in contents)
       for (final photo in content.cover)

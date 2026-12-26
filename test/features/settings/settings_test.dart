@@ -163,4 +163,10 @@ void main() {
     expect(settings.library.hidesAlbums, isFalse);
     expect(find.text('No album is hidden.'), findsOneWidget);
   });
+
+  test('SEL-8 deselect after action is remembered', () async {
+    final before = settings.deselectsAfterAction;
+    await settings.setDeselectsAfterAction(value: !before);
+    expect((await AppSettings.load(store)).deselectsAfterAction, !before);
+  });
 }

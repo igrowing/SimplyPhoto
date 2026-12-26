@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/viewer/details_style.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
 enum _Curve {
@@ -72,6 +73,9 @@ class _HistogramViewState extends State<HistogramView> {
   static const _hiddenKey = 'viewer.histogram.hidden';
   static const _previewSize = 320;
 
+  /// 80 % transparent (DET-9).
+  static const _curvesOpacity = 0.2;
+
   Set<_Curve> _hidden = const {};
   late Future<Histogram> _histogram = _compute();
 
@@ -118,18 +122,23 @@ class _HistogramViewState extends State<HistogramView> {
     final texts = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final surface = theme.colorScheme.surface;
-    final style = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurface);
+    // Together with the ground of the curves as dark or light as the table above.
+    final textGround = surface.withValues(alpha: 1 - (1 - detailsOpacity) / (1 - _curvesOpacity));
+    final style = detailsTextStyle(context, theme.textTheme.labelMedium);
     return ColoredBox(
       key: const ValueKey('histogram-ground'),
-      color: surface.withValues(alpha: 0.2),
+      color: surface.withValues(alpha: _curvesOpacity),
       child: Padding(
         padding: widget.padding,
         child: FutureBuilder(
           future: _histogram,
           builder: (context, snapshot) => snapshot.hasError
-              ? Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: _TextGround(child: Text(texts.histogramFailed, style: style)),
+              ? ColoredBox(
+                  color: textGround,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(texts.histogramFailed, style: style),
+                  ),
                 )
               : Semantics(
                   label: texts.histogram,
@@ -138,7 +147,8 @@ class _HistogramViewState extends State<HistogramView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
+                      Container(
+                        color: textGround,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Wrap(
                           children: [
@@ -199,7 +209,8 @@ class _CurveBox extends StatelessWidget {
         child: Center(
           widthFactor: 1,
           heightFactor: 1,
-          child: _TextGround(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -227,25 +238,6 @@ class _CurveBox extends StatelessWidget {
           ),
         ),
       ),
-    ),
-  );
-}
-
-/// Keeps a text readable over any photo (DET-10), as the ground of the histogram hardly covers it.
-class _TextGround extends StatelessWidget {
-  const _TextGround({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 2),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: child,
     ),
   );
 }

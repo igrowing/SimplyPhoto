@@ -65,6 +65,22 @@ void main() {
     expect(board([]).other, isEmpty);
   });
 
+  test('COL-6 Favourites come first and Tagged after the messengers, both only if they hold photos', () {
+    PhotoGroup group(int images) => PhotoGroup(images: images, videos: 0, bytes: 0, cover: const []);
+    final contents = [content('Pictures/Signal', 1), content('Pictures/Pets', 3)];
+    List<String> frequent(int favourites, int tagged) => names(
+      arrangeAlbums(
+        contents,
+        options: options,
+        choices: const AlbumChoices(),
+        favourites: group(favourites),
+        tagged: group(tagged),
+      ).frequent,
+    );
+    expect(frequent(2, 3), ['fixed:favourites 2', 'Signal 1', 'fixed:tagged 3', 'fixed:allPhotos 4']);
+    expect(frequent(0, 0), ['Signal 1', 'fixed:allPhotos 4']);
+  });
+
   test('COL-3 a tile shows the 4 newest photos of all its folders', () {
     final found = board([
       content('Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images', 9, time: 100),

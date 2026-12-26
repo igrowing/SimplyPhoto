@@ -284,6 +284,17 @@ void main() {
     expect(opacity(), 1);
   });
 
+  testWidgets('3.6 the search bar lies above the albums and scrolls with them, + is at the start', (tester) async {
+    await open(tester, size: const Size(400, 500));
+    final search = tester.getRect(find.text('Search'));
+    expect(search.bottom, lessThan(tester.getRect(find.text('Frequently used')).top));
+    final (add, more) = (tester.getRect(find.byTooltip('New album')), tester.getRect(find.byTooltip('More')));
+    expect((add.left, more.right, add.top), (16, 384, more.top));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Search')).top, lessThan(search.top));
+  });
+
   testWidgets('COL-22 without any photos an album can still be created', (tester) async {
     photos.contents = [];
     await open(tester);

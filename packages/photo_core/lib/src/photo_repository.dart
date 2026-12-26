@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:photo_core/src/albums.dart';
 import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/library_options.dart';
+import 'package:photo_core/src/metadata/metadata_change.dart';
 import 'package:photo_core/src/photo.dart';
 import 'package:photo_core/src/photo_details.dart';
 import 'package:photo_core/src/sort_order.dart';
@@ -79,6 +80,34 @@ abstract interface class PhotoRepository {
   /// What the folders with photos hold, for the Albums tab.
   Future<List<FolderContent>> folderContents();
 
+  /// What the albums [FixedAlbum.favourites] and [FixedAlbum.tagged] hold.
+  Future<({PhotoGroup favourites, PhotoGroup tagged})> tagContents();
+
+  /// Which photos have tags. A photo without any is not in it.
+  Future<Map<PhotoId, PhotoMarks>> marks();
+
+  /// How many of [ids] have each tag. Without [ids], how many of all photos.
+  Future<Map<String, int>> tagCounts({List<PhotoId>? ids});
+
+  /// The photos with [tag].
+  Future<List<PhotoId>> photosWithTag(String tag);
+
+  /// How many of [ids] have a format that cannot hold metadata (`EDT-14`).
+  Future<int> libraryOnlyCount(List<PhotoId> ids);
+
+  /// Finds out which of [ids] cannot be written (`EDT-11`). Changes nothing.
+  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids);
+
+  /// Changes the metadata of [ids], in the photos whose format can hold it, and in the library (15.4).
+  ///
+  /// Calls [onProgress] with the number of photos done. Stops before the next photo when [isCancelled] says so.
+  Future<ChangeReport> changeMetadata(
+    List<PhotoId> ids,
+    MetadataChange change, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  });
+
   /// The folders with photos that the [options] hide (`COL-13`).
   Future<List<PhotoFolder>> hiddenFolders();
 
@@ -105,6 +134,83 @@ abstract interface class PhotoRepository {
   Future<void> rebuild();
 }
 
+/// What the star of a photo shows (`GAL-11`).
+class PhotoMarks {
+  /// Creates the marks.
+  const PhotoMarks({required this.isFavourite, required this.hasOtherTags});
+
+  /// Without tags.
+  static const none = PhotoMarks(isFavourite: false, hasOtherTags: false);
+
+  /// Whether it has the tag `favorite`.
+  final bool isFavourite;
+
+  /// Whether it has any other tag.
+  final bool hasOtherTags;
+
+  /// These marks for a favourite or not.
+  PhotoMarks withFavourite({required bool isFavourite}) =>
+      PhotoMarks(isFavourite: isFavourite, hasOtherTags: hasOtherTags);
+
+  @override
+  bool operator ==(Object other) =>
+      other is PhotoMarks && other.isFavourite == isFavourite && other.hasOtherTags == hasOtherTags;
+
+  @override
+  int get hashCode => Object.hash(isFavourite, hasOtherTags);
+}
+
+/// Why a photo could not be changed.
+enum FailureReason {
+  /// The file is write-protected, or the system does not allow the app to write it.
+  protected,
+
+  /// The file is gone, or its storage is.
+  missing,
+
+  /// The content of the file is damaged, or holds something the app cannot keep.
+  damaged,
+
+  /// No room for the new file.
+  full,
+
+  /// Another app changed the file at the same time.
+  changed,
+
+  /// Anything else. The reason is in the log.
+  other,
+}
+
+/// A photo that could not be changed (`OPS-14`).
+class PhotoFailure {
+  /// Creates it.
+  const PhotoFailure(this.name, this.reason);
+
+  /// Folder and name of the file.
+  final String name;
+
+  /// Why.
+  final FailureReason reason;
+}
+
+/// The result of changing several photos.
+class ChangeReport {
+  /// Creates the report.
+  const ChangeReport({required this.done, required this.total, required this.failures, this.libraryOnly = 0});
+
+  /// Number of photos that are changed now.
+  final int done;
+
+  /// Number of photos that were to be changed.
+  final int total;
+
+  /// Photos that could not be changed.
+  final List<PhotoFailure> failures;
+
+  /// Number of changed photos whose format cannot hold the metadata (`EDT-14`).
+  final int libraryOnly;
+}
+
 /// The way to a photo for the platform's adapters. Other code only passes it on.
 class PhotoAddress {
   /// Creates an address.
@@ -115,6 +221,14 @@ class PhotoAddress {
 
   /// Such as `image/jpeg`.
   final String mimeType;
+}
+
+/// A MIME type that fits all [types], such as `image/*`.
+String commonMimeType(List<String> types) {
+  final all = types.toSet();
+  if (all.length == 1) return all.first;
+  final kinds = {for (final type in all) type.split('/').first};
+  return kinds.length == 1 ? '${kinds.first}/*' : '*/*';
 }
 
 /// Small values that survive a restart, such as the sort order.

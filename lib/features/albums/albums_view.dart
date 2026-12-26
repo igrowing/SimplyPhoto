@@ -284,7 +284,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
         title: Text(title),
         content: text == null ? null : SingleChildScrollView(child: Text(text)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.close)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.cancel)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
         ],
       ),
@@ -359,6 +359,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                   child: CustomScrollView(
                     key: const PageStorageKey('albums'),
                     slivers: [
+                      const SliverToBoxAdapter(child: _SearchBar()),
                       if (board.frequent.isNotEmpty) ..._buildPart(texts.frequentlyUsed, board.frequent, width),
                       if (board.other.isNotEmpty) ..._buildPart(texts.otherAlbums, board.other, width),
                       SliverToBoxAdapter(child: SizedBox(height: bottom + _buttonRoom)),
@@ -377,8 +378,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
               child: AnimatedOpacity(
                 opacity: hasButtons ? 1 : 0,
                 duration: const Duration(milliseconds: 200),
-                child: Stack(
-                  alignment: Alignment.center,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     FloatingActionButton(
                       heroTag: null,
@@ -386,14 +387,11 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                       onPressed: () => unawaited(_create()),
                       child: const Icon(Icons.add),
                     ),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: FloatingActionButton(
-                        heroTag: null,
-                        tooltip: texts.more,
-                        onPressed: () => unawaited(_openMenu()),
-                        child: const Icon(Icons.more_vert),
-                      ),
+                    FloatingActionButton(
+                      heroTag: null,
+                      tooltip: texts.more,
+                      onPressed: () => unawaited(_openMenu()),
+                      child: const Icon(Icons.more_vert),
                     ),
                   ],
                 ),
@@ -463,4 +461,37 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
       );
     },
   );
+}
+
+/// The way to the search, above the albums and scrolling with them. Greyed out until the search screen exists.
+class _SearchBar extends StatelessWidget {
+  const _SearchBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = AppLocalizations.of(context);
+    final ThemeData(:textTheme, :colorScheme) = Theme.of(context);
+    return Semantics(
+      button: true,
+      enabled: false,
+      label: texts.search,
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(color: colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(24)),
+        child: Opacity(
+          opacity: 0.38,
+          child: Row(
+            children: [
+              const Icon(Icons.search),
+              const SizedBox(width: 12),
+              Expanded(child: Text(texts.search, style: textTheme.bodyLarge)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

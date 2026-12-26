@@ -50,6 +50,59 @@ class GalleryController extends ChangeNotifier {
   PhotoId? get lastViewed => _lastViewed;
   PhotoId? _lastViewed;
 
+  final _selected = <int>{};
+
+  /// Whether photos are being selected (7).
+  bool get isSelecting => _selected.isNotEmpty;
+
+  /// Number of selected photos.
+  int get selectedCount => _selected.length;
+
+  /// Whether [id] is selected.
+  bool isSelected(PhotoId id) => _selected.contains(id.value);
+
+  /// The selected photos in the order shown.
+  List<PhotoId> get selectedPhotos => [
+    for (final id in _list?.ids ?? const <int>[])
+      if (_selected.contains(id)) PhotoId(id),
+  ];
+
+  /// Adds the photo at [index] to the selection or takes it away (SEL-2). The last one taken away ends it (SEL-5).
+  void toggleSelected(int index) {
+    final list = _list;
+    if (list == null || index >= list.length) return;
+    final id = list.ids[index];
+    if (!_selected.remove(id)) _selected.add(id);
+    notifyListeners();
+  }
+
+  /// Selects the photo at [index] and all between it and the nearest selected one (SEL-1, SEL-3).
+  void selectUpTo(int index) {
+    final list = _list;
+    if (list == null || index >= list.length) return;
+    final (first, last) = rangeToNearest(
+      index,
+      length: list.length,
+      isSelected: (other) => _selected.contains(list.ids[other]),
+    );
+    _selected.addAll(list.ids.getRange(first, last + 1));
+    notifyListeners();
+  }
+
+  /// Selects every photo.
+  void selectAll() {
+    _selected.addAll(_list?.ids ?? const []);
+    notifyListeners();
+  }
+
+  /// Ends selecting. Returns whether photos were selected.
+  bool clearSelection() {
+    if (_selected.isEmpty) return false;
+    _selected.clear();
+    notifyListeners();
+    return true;
+  }
+
   /// The viewer shows [id] now.
   void showPhoto(PhotoId id) {
     // The album may be gone while its photo is still open in the viewer.
@@ -83,7 +136,10 @@ class GalleryController extends ChangeNotifier {
     // A later request makes this answer worthless.
     if (_disposed || request != _request) return;
     _hasFailed = found == null;
-    if (found != null) _list = found;
+    if (found != null) {
+      _list = found;
+      if (_selected.isNotEmpty) _selected.retainAll(found.ids.toSet());
+    }
     notifyListeners();
   }
 

@@ -16,6 +16,8 @@ class AlbumsController extends ChangeNotifier {
   final AppSettings _settings;
   StreamSubscription<void>? _subscription;
   List<FolderContent>? _contents;
+  PhotoGroup _favourites = PhotoGroup.empty;
+  PhotoGroup _tagged = PhotoGroup.empty;
   Set<String> _vanished = const {};
   int _request = 0;
   bool _disposed = false;
@@ -49,8 +51,9 @@ class AlbumsController extends ChangeNotifier {
     final request = ++_request;
     List<FolderContent>? contents;
     var vanished = const <String>{};
+    var tags = (favourites: PhotoGroup.empty, tagged: PhotoGroup.empty);
     try {
-      contents = await _photos.folderContents();
+      (contents, tags) = await (_photos.folderContents(), _photos.tagContents()).wait;
       vanished = await _findVanished(contents);
     } on Exception catch (e, s) {
       _log.severe('The albums could not be read', e, s);
@@ -63,6 +66,8 @@ class AlbumsController extends ChangeNotifier {
       return;
     }
     _contents = contents;
+    _favourites = tags.favourites;
+    _tagged = tags.tagged;
     _vanished = vanished;
     _arrange();
   }
@@ -92,6 +97,8 @@ class AlbumsController extends ChangeNotifier {
       ],
       options: options,
       choices: choices,
+      favourites: _favourites,
+      tagged: _tagged,
     );
     _board = board;
     if (_opened case final opened?) {
