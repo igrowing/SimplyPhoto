@@ -109,10 +109,10 @@ class LibraryOptions {
       hiddenFolders.any((hidden) => hidden.key == folder.key) ||
       hiddenMessengers.isNotEmpty && hiddenMessengers.contains(messengerOf(folder.path));
 
-  /// Options with the album [id] hidden or not. A [FixedAlbumId] cannot be hidden (`COL-14`).
+  /// Options with the album [id] hidden or not. A [FixedAlbumId] or [SavedAlbumId] cannot be hidden (`COL-14`).
   LibraryOptions withHidden(AlbumId id, {required bool isHidden}) {
     switch (id) {
-      case FixedAlbumId():
+      case FixedAlbumId() || SavedAlbumId():
         throw ArgumentError.value(id.key, 'id', 'cannot be hidden');
       case MessengerAlbumId(:final messenger):
         return _with(

@@ -7,18 +7,23 @@ import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/access_controller.dart';
 import 'package:simplyphoto/app/app_photo_commands.dart';
+import 'package:simplyphoto/app/filter_screens.dart';
 import 'package:simplyphoto/app/kept_padding.dart';
 import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/app/opened_album.dart';
+import 'package:simplyphoto/app/result_layers.dart';
 import 'package:simplyphoto/app/services.dart';
+import 'package:simplyphoto/app/tab_results.dart';
 import 'package:simplyphoto/app/task_bar.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/gallery/gallery_view.dart';
+import 'package:simplyphoto/features/search/search_screen.dart';
 import 'package:simplyphoto/features/settings/settings_screen.dart';
 import 'package:simplyphoto/features/viewer/viewer_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 
 /// Puts the features into the main screen and follows the life of the app.
@@ -45,7 +50,7 @@ class _HomeState extends State<Home> {
     photos: widget.services.photos,
     settings: widget.services.settings,
     source: const CameraPhotos(),
-    settingsKey: 'camera',
+    settingsKey: _settingsKeyOf(MainTab.camera),
   );
   late final _albums = AlbumsController(photos: widget.services.photos, settings: widget.services.appSettings);
   late final AppLifecycleListener _lifecycle;
@@ -55,7 +60,26 @@ class _HomeState extends State<Home> {
     screen: () => context,
     onSettings: _openSettings,
   );
+  late final _filters = FilterScreens(
+    services: widget.services,
+    commands: _commands,
+    askForFiles: () => _access.askForFiles(_explainAllFiles),
+    onSettings: _openSettings,
+  );
+  late final _results = TabResults(
+    createGallery: (tab, source) => GalleryController(
+      photos: widget.services.photos,
+      settings: widget.services.settings,
+      source: source,
+      settingsKey: _settingsKeyOf(tab),
+    ),
+    onGallery: _followSelections,
+  );
+  final _tabsWithResult = ValueNotifier<Set<MainTab>>(const {});
   final _selections = ValueNotifier<Map<MainTab, Selection>>(const {});
+
+  /// A result has the order and cell size of the tab it is shown in (GAL-29).
+  static String _settingsKeyOf(MainTab tab) => tab == MainTab.camera ? 'camera' : albumsSettingsKey;
 
   /// The gallery of the album that is open now.
   GalleryController? _albumGallery;
@@ -63,11 +87,23 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_access.refresh()));
+    _lifecycle = AppLifecycleListener(onResume: _resume);
     _camera.addListener(_followSelections);
+    _results.addListener(
+      () => _tabsWithResult.value = {
+        for (final tab in MainTab.values)
+          if (_results.of(tab).isNotEmpty) tab,
+      },
+    );
     unawaited(_camera.load());
     unawaited(_albums.load());
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
+  }
+
+  void _resume() {
+    unawaited(_access.refresh());
+    // Another app may have changed album files, which the system does not tell (ALB-5).
+    unawaited(_albums.refresh());
   }
 
   void _setAlbumGallery(GalleryController? gallery) {
@@ -76,10 +112,20 @@ class _HomeState extends State<Home> {
     _followSelections();
   }
 
+  /// The gallery at the bottom of [tab].
+  GalleryController? _baseGallery(MainTab tab) => switch (tab) {
+    MainTab.camera => _camera,
+    MainTab.albums => _albumGallery,
+    MainTab.map => null,
+  };
+
+  /// The gallery the user sees in [tab].
+  GalleryController? _topGallery(MainTab tab) => _results.of(tab).lastOrNull?.gallery ?? _baseGallery(tab);
+
   void _followSelections() {
     final next = {
-      for (final (tab, gallery) in [(MainTab.camera, _camera), (MainTab.albums, _albumGallery)])
-        if (gallery != null && gallery.isSelecting)
+      for (final tab in MainTab.values)
+        if (_topGallery(tab) case final gallery? when gallery.isSelecting)
           tab: Selection(count: gallery.selectedCount, onCancel: gallery.clearSelection),
     };
     final isSame =
@@ -97,11 +143,50 @@ class _HomeState extends State<Home> {
   }
 
   /// Back and a tap on the name of the tab close the top-most thing first (NAV-2).
-  bool _leave(MainTab tab) => switch (tab) {
-    MainTab.camera => _camera.clearSelection(),
-    MainTab.albums => (_albumGallery?.clearSelection() ?? false) || _albums.close(),
-    MainTab.map => false,
-  };
+  bool _leave(MainTab tab) {
+    if (_topGallery(tab)?.clearSelection() ?? false) return true;
+    if (_results.close(tab)) {
+      _followOrder(tab);
+      return true;
+    }
+    return tab == MainTab.albums && _albums.close();
+  }
+
+  /// The order may have been changed in a result that is closed now (GAL-29).
+  void _followOrder(MainTab tab) {
+    if (_results.of(tab).isEmpty) unawaited(_baseGallery(tab)?.reloadSettings() ?? Future<void>.value());
+  }
+
+  Future<SortOrder> _orderOf(MainTab tab) async =>
+      _topGallery(tab)?.order ?? await GalleryController.rememberedOrder(widget.services.settings, _settingsKeyOf(tab));
+
+  Future<void> _search(MainTab tab) async {
+    final order = await _orderOf(tab);
+    if (!mounted) return;
+    final text = await Navigator.of(context).push(
+      MaterialPageRoute<String>(
+        builder: (context) => SearchScreen(
+          photos: widget.services.photos,
+          words: widget.services.words,
+          histories: widget.services.histories,
+          order: order,
+          initial: _results.searchOf(tab),
+          onOpen: (list, index, {required source, required order, required scope}) =>
+              _showViewer(list, index, source: source, order: order, scope: scope),
+        ),
+      ),
+    );
+    if (text == null || !mounted) return;
+    _results.search(tab, text);
+    _followOrder(tab);
+  }
+
+  Future<void> _filter(MainTab tab) async {
+    final filter = await _filters.edit(context, _results.filterOf(tab), order: () => _orderOf(tab));
+    if (filter == null || !mounted) return;
+    _results.filter(tab, filter);
+    _followOrder(tab);
+  }
 
   Future<void> _start() async {
     if (widget.services.wasRebuilt) {
@@ -132,6 +217,26 @@ class _HomeState extends State<Home> {
   void _openViewer(GalleryController gallery, int index, {required bool isSlideshow}) {
     final list = gallery.photos;
     if (list == null || index >= list.length) return;
+    _showViewer(
+      list,
+      index,
+      source: gallery.source,
+      order: gallery.order,
+      scope: gallery,
+      isSlideshow: isSlideshow,
+      onShown: gallery.showPhoto,
+    );
+  }
+
+  void _showViewer(
+    PhotoList list,
+    int index, {
+    required PhotoSource source,
+    required SortOrder order,
+    required Object scope,
+    bool isSlideshow = false,
+    ValueChanged<PhotoId>? onShown,
+  }) {
     final services = widget.services;
     unawaited(
       Navigator.of(context).push(
@@ -144,13 +249,13 @@ class _HomeState extends State<Home> {
             commands: _commands,
             actions: services.actions,
             openVideo: services.openVideo,
-            source: gallery.source,
-            order: gallery.order,
+            source: source,
+            order: order,
             list: list,
             index: index,
-            heroScope: gallery,
+            heroScope: scope,
             isSlideshow: isSlideshow,
-            onShown: gallery.showPhoto,
+            onShown: onShown ?? (_) {},
             onSettings: _openSettings,
           ),
         ),
@@ -180,6 +285,8 @@ class _HomeState extends State<Home> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _results.dispose();
+    _tabsWithResult.dispose();
     _camera.dispose();
     _albums.dispose();
     _access.dispose();
@@ -194,6 +301,31 @@ class _HomeState extends State<Home> {
     onAction: () => unawaited(_access.ask(_explainAllFiles)),
   );
 
+  Widget _buildResult(MainTab tab, TabResult result, AppLocalizations texts) {
+    final TabResult(:gallery, :filter, :isSearch) = result;
+    final conditions = isSearch ? filter.words : describeFilter(filter, texts);
+    void change() => unawaited(isSearch ? _search(tab) : _filter(tab));
+    return GalleryView(
+      controller: gallery,
+      photos: widget.services.photos,
+      settings: widget.services.appSettings,
+      stars: widget.services.stars,
+      commands: _commands,
+      heading: isSearch ? texts.searchHeading(conditions) : texts.filterHeading(conditions),
+      onOpen: (index) => _openViewer(gallery, index, isSlideshow: false),
+      onSlideshow: (index) => _openViewer(gallery, index, isSlideshow: true),
+      onSearch: () => unawaited(_search(tab)),
+      onFilter: () => unawaited(_filter(tab)),
+      onSettings: _openSettings,
+      empty: MessageView(
+        icon: Icons.search_off,
+        text: texts.nothingFound(conditions),
+        action: isSearch ? texts.changeSearch : texts.changeFilter,
+        onAction: change,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
@@ -202,56 +334,71 @@ class _HomeState extends State<Home> {
         tasks: widget.services.tasks,
         child: MainScreen(
           selections: _selections,
+          results: _tabsWithResult,
           onLeave: _leave,
-          builder: (context, tab, showTab) => switch (tab) {
-            MainTab.camera => GalleryView(
-              controller: _camera,
-              photos: widget.services.photos,
-              settings: widget.services.appSettings,
-              stars: widget.services.stars,
-              commands: _commands,
-              onOpen: (index) => _openViewer(_camera, index, isSlideshow: false),
-              onSlideshow: (index) => _openViewer(_camera, index, isSlideshow: true),
-              onSettings: _openSettings,
-              empty: ListenableBuilder(
-                listenable: _access,
-                builder: (context, _) => switch (_access.level) {
-                  AccessLevel.none => _buildNoAccess(texts),
-                  _ => MessageView(
-                    icon: Icons.photo_camera_outlined,
-                    text: texts.noCameraPhotos,
-                    action: texts.cameraFolders,
-                    onAction: _openSettings,
-                    other: texts.showAlbums,
-                    onOther: () => showTab(MainTab.albums),
-                  ),
-                },
-              ),
+          builder: (context, tab, showTab) => ListenableBuilder(
+            listenable: _results,
+            builder: (context, content) => ResultLayers(
+              results: _results.of(tab),
+              builder: (result) => _buildResult(tab, result, texts),
+              child: content ?? const SizedBox.shrink(),
             ),
-            MainTab.albums => AlbumsView(
-              controller: _albums,
-              photos: widget.services.photos,
-              askForFiles: () => _access.askForFiles(_explainAllFiles),
-              onHidden: () => unawaited(_checkScreenSaver()),
-              onSettings: _openSettings,
-              openedBuilder: (context, album) => OpenedAlbum(
-                key: ValueKey(album.id.key),
-                album: album,
-                services: widget.services,
+            child: switch (tab) {
+              MainTab.camera => GalleryView(
+                controller: _camera,
+                photos: widget.services.photos,
+                settings: widget.services.appSettings,
+                stars: widget.services.stars,
                 commands: _commands,
-                onGallery: _setAlbumGallery,
-                onOpen: _openViewer,
+                onOpen: (index) => _openViewer(_camera, index, isSlideshow: false),
+                onSlideshow: (index) => _openViewer(_camera, index, isSlideshow: true),
+                onSearch: () => unawaited(_search(tab)),
+                onFilter: () => unawaited(_filter(tab)),
                 onSettings: _openSettings,
+                empty: ListenableBuilder(
+                  listenable: _access,
+                  builder: (context, _) => switch (_access.level) {
+                    AccessLevel.none => _buildNoAccess(texts),
+                    _ => MessageView(
+                      icon: Icons.photo_camera_outlined,
+                      text: texts.noCameraPhotos,
+                      action: texts.cameraFolders,
+                      onAction: _openSettings,
+                      other: texts.showAlbums,
+                      onOther: () => showTab(MainTab.albums),
+                    ),
+                  },
+                ),
               ),
-              empty: ListenableBuilder(
-                listenable: _access,
-                builder: (context, _) => _access.level == AccessLevel.none
-                    ? _buildNoAccess(texts)
-                    : MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
+              MainTab.albums => AlbumsView(
+                controller: _albums,
+                photos: widget.services.photos,
+                askForFiles: () => _access.askForFiles(_explainAllFiles),
+                onHidden: () => unawaited(_checkScreenSaver()),
+                onSearch: () => unawaited(_search(tab)),
+                onSettings: _openSettings,
+                openedBuilder: (context, album) => OpenedAlbum(
+                  // A saved album may be replaced by another one of the same name.
+                  key: ValueKey((album.id.key, album.saved?.filter, album.saved?.order)),
+                  album: album,
+                  services: widget.services,
+                  commands: _commands,
+                  onGallery: _setAlbumGallery,
+                  onOpen: _openViewer,
+                  onSearch: () => unawaited(_search(tab)),
+                  onFilter: () => unawaited(_filter(tab)),
+                  onSettings: _openSettings,
+                ),
+                empty: ListenableBuilder(
+                  listenable: _access,
+                  builder: (context, _) => _access.level == AccessLevel.none
+                      ? _buildNoAccess(texts)
+                      : MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
+                ),
               ),
-            ),
-            MainTab.map => MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
-          },
+              MainTab.map => MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
+            },
+          ),
         ),
       ),
     );

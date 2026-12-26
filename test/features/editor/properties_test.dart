@@ -6,6 +6,9 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/editor/properties_controller.dart';
 import 'package:simplyphoto/features/editor/properties_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/input_histories.dart';
+
+import '../../fakes.dart';
 
 void main() {
   final first = PhotoDetails(
@@ -81,6 +84,7 @@ void main() {
 
   group('screen', () {
     Object? result;
+    final histories = InputHistories(MemorySettings());
 
     Future<void> open(WidgetTester tester, {int count = 1}) async {
       tester.view
@@ -102,6 +106,7 @@ void main() {
                           first: first,
                           count: count,
                           example: example,
+                          histories: histories,
                           pickTag: (_) async => 'Lake Como',
                           pickTags: (_, _) async => (added: ['Milan'], removed: ['Rome']),
                           onSettings: () {},
@@ -120,6 +125,23 @@ void main() {
     }
 
     Finder field(String text) => find.widgetWithText(TextField, text);
+
+    testWidgets('HIS-1 the fields offer the values entered before', (tester) async {
+      await open(tester);
+      await tester.enterText(field('Title'), 'Two cats');
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await open(tester);
+      await tester.tap(field('Title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Earlier entries'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Two cats'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field('Title')).controller?.text, 'Two cats');
+      expect((await histories.of('properties.latitude')).values, isEmpty);
+    });
 
     testWidgets('EDT-5 Cancel asks before changes are lost', (tester) async {
       await open(tester);

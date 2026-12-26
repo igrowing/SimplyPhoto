@@ -2,18 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
-
-/// The name of [album] on the screen.
-String albumName(Album album, AppLocalizations texts) => switch (album.id) {
-  FixedAlbumId(album: FixedAlbum.favourites) => texts.favourites,
-  FixedAlbumId(album: FixedAlbum.tagged) => texts.tagged,
-  FixedAlbumId(album: FixedAlbum.allPhotos) => texts.allPhotos,
-  FixedAlbumId(album: FixedAlbum.allVideos) => texts.allVideos,
-  FixedAlbumId(album: FixedAlbum.everything) => texts.everything,
-  FolderAlbumId(folder: PhotoFolder(path: '', isInternal: true)) => texts.internalStorage,
-  MessengerAlbumId() || FolderAlbumId() => album.name,
-};
 
 /// The square picture of an album with its name and number (COL-3, COL-4).
 class AlbumTile extends StatelessWidget {

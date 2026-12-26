@@ -9,15 +9,35 @@ const double initialCellWidth = 200;
 
 /// State of one gallery: its photos, their order and the size of the cells.
 class GalleryController extends ChangeNotifier {
-  /// Creates the state of a gallery of [source]. Its order and cell size are remembered under [settingsKey].
-  GalleryController({required this._photos, required this._settings, required this.source, required String settingsKey})
-    : _orderKey = 'gallery.$settingsKey.order',
-      _cellWidthKey = 'gallery.$settingsKey.cellWidth';
+  /// Creates the state of a gallery of [source]. Its order and cell size are remembered under [settingsKey]. A
+  /// [startOrder] takes the place of the remembered one, and is not remembered (TAB-3).
+  GalleryController({
+    required this._photos,
+    required this._settings,
+    required this.source,
+    required this._settingsKey,
+    this.startOrder,
+  }) : _orderKey = _orderKeyOf(_settingsKey),
+       _cellWidthKey = 'gallery.$_settingsKey.cellWidth';
 
   static final _log = Logger('GalleryController');
 
+  static String _orderKeyOf(String settingsKey) => 'gallery.$settingsKey.order';
+
+  /// The order remembered under [settingsKey].
+  static Future<SortOrder> rememberedOrder(SettingsStore settings, String settingsKey) async {
+    try {
+      final text = await settings.read(_orderKeyOf(settingsKey));
+      if (text != null) return SortOrder.decode(text);
+    } on FormatException catch (e, s) {
+      _log.warning('The remembered order of a gallery is damaged and is not used', e, s);
+    }
+    return SortOrder.initial;
+  }
+
   final PhotoRepository _photos;
   final SettingsStore _settings;
+  final String _settingsKey;
   final String _orderKey;
   final String _cellWidthKey;
   StreamSubscription<void>? _subscription;
@@ -26,6 +46,9 @@ class GalleryController extends ChangeNotifier {
 
   /// Which photos are shown.
   final PhotoSource source;
+
+  /// The order it opens in, `null` for the remembered one.
+  final SortOrder? startOrder;
 
   /// The photos in the order shown, `null` until they are known.
   PhotoList? get photos => _list;
@@ -40,7 +63,7 @@ class GalleryController extends ChangeNotifier {
 
   /// The sort order.
   SortOrder get order => _order;
-  SortOrder _order = SortOrder.initial;
+  late SortOrder _order = startOrder ?? SortOrder.initial;
 
   /// The width of a cell the user chose. It is kept after rotation (GAL-4).
   double get cellWidth => _cellWidth;
@@ -113,16 +136,29 @@ class GalleryController extends ChangeNotifier {
 
   /// Reads the remembered settings and the photos, and follows changes from then on.
   Future<void> load() async {
-    try {
-      final (order, width) = await (_settings.read(_orderKey), _settings.read(_cellWidthKey)).wait;
-      if (order != null) _order = SortOrder.decode(order);
-      if (width != null) _cellWidth = double.parse(width);
-    } on FormatException catch (e, s) {
-      _log.warning('Remembered settings of a gallery are damaged and are not used', e, s);
-    }
+    await _readSettings();
     if (_disposed) return;
     _subscription = _photos.changes.listen((_) => unawaited(_read()));
     await _read();
+  }
+
+  Future<void> _readSettings() async {
+    if (startOrder == null) _order = await rememberedOrder(_settings, _settingsKey);
+    try {
+      final width = await _settings.read(_cellWidthKey);
+      if (width != null) _cellWidth = double.parse(width);
+    } on FormatException catch (e, s) {
+      _log.warning('The remembered cell size of a gallery is damaged and is not used', e, s);
+    }
+  }
+
+  /// Follows another gallery that has the same settings, such as that of a search (GAL-29).
+  Future<void> reloadSettings() async {
+    final before = _order;
+    await _readSettings();
+    if (_disposed) return;
+    notifyListeners();
+    if (_order != before) await _read();
   }
 
   Future<void> _read() async {
@@ -147,7 +183,7 @@ class GalleryController extends ChangeNotifier {
   Future<void> chooseOrder(SortField field) async {
     _order = _order.choose(field);
     notifyListeners();
-    await (_settings.write(_orderKey, _order.encode()), _read()).wait;
+    await (startOrder == null ? _settings.write(_orderKey, _order.encode()) : Future<void>.value(), _read()).wait;
   }
 
   /// The user chose another cell size.

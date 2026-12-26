@@ -10,9 +10,9 @@ abstract interface class TextFile {
 }
 
 /// [TextFile] on the disk.
-class TagFile implements TextFile {
+class DiskTextFile implements TextFile {
   /// Creates the access to the file at [path].
-  const TagFile(this.path);
+  const DiskTextFile(this.path);
 
   /// Where it is.
   final String path;

@@ -81,6 +81,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
             "scan" -> run(scanThread, result) {
                 scan(call.argument<List<String>>("changed")!!, call.argument<List<String>>("gone")!!)
             }
+            "files" -> run(scanThread, result) { filesNamed(call.argument<String>("extension")!!) }
             "libraryFolder" -> result.success(context.noBackupFilesDir.path)
             "accent" -> result.success(
                 if (Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_500) else null,
@@ -325,6 +326,25 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         val open = CountDownLatch(paths.size)
         MediaScannerConnection.scanFile(context, paths.toTypedArray(), null) { _, _ -> open.countDown() }
         open.await(20, TimeUnit.SECONDS)
+    }
+
+    /** Volume, path and modification time of all files whose name ends with [extension]. */
+    private fun filesNamed(extension: String): List<List<Any>> {
+        val roots = volumes()
+        @Suppress("DEPRECATION") // The only column that gives the path on every version.
+        val data = MediaStore.Files.FileColumns.DATA
+        val found = ArrayList<List<Any>>()
+        context.contentResolver.query(
+            files, arrayOf(data, MediaStore.Files.FileColumns.DATE_MODIFIED), "$data LIKE ?", arrayOf("%$extension"), null,
+        )?.use {
+            while (it.moveToNext()) {
+                val path = it.getString(0)
+                val (volume, root) = roots.entries.firstOrNull { path.startsWith(it.value + "/") } ?: continue
+                // The index may still know a file that is gone.
+                if (File(path).isFile) found += listOf(volume, path.substring(root.length + 1), it.getLong(1))
+            }
+        } ?: throw IOException("The media index gave no answer")
+        return found
     }
 
     private fun forget(path: String) {

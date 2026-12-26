@@ -16,5 +16,7 @@
         <item name="android:windowBackground">?android:colorBackground</item>
         <!-- Photos also use the area beside a camera cut-out. -->
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <!-- Flutter shows itself what has the focus. Without this a frame surrounds the whole app. -->
+        <item name="android:defaultFocusHighlightEnabled">false</item>
     </style>
 </resources>

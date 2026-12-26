@@ -5,6 +5,7 @@ import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/messengers.dart';
 import 'package:photo_core/src/photo.dart';
+import 'package:photo_core/src/photo_filter.dart';
 
 /// How many photos the picture of an album shows (`COL-3`).
 const coverSize = 4;
@@ -77,6 +78,24 @@ final class FolderAlbumId extends AlbumId {
   String get key => 'folder:${folder.key}';
 }
 
+/// A filter the user saved in a file (`ALB-1`).
+final class SavedAlbumId extends AlbumId {
+  /// Creates the id of the album in the file at [path] on [volume].
+  const SavedAlbumId({required this.volume, required this.path});
+
+  /// Name of the storage volume.
+  final String volume;
+
+  /// Path of the file on the volume.
+  final String path;
+
+  /// Name of the file without its extension.
+  String get name => p.posix.basenameWithoutExtension(path);
+
+  @override
+  String get key => 'saved:$volume:$path'.toLowerCase();
+}
+
 /// A photo for the picture of an album.
 class CoverPhoto {
   /// Creates it.
@@ -135,6 +154,7 @@ class Album {
     required this.bytes,
     required this.newest,
     required this.cover,
+    this.saved,
   });
 
   /// Identity.
@@ -154,6 +174,9 @@ class Album {
 
   /// Its newest photos, at most [coverSize].
   final List<PhotoEntry> cover;
+
+  /// The filter behind it, `null` if it is not a saved album.
+  final SavedAlbum? saved;
 }
 
 /// What "Other albums" is ordered by (`COL-19`).
@@ -303,7 +326,7 @@ class AlbumChoices {
         return this;
       case MessengerAlbumId(:final key):
         return _with(excluded: isFrequent ? ({...excluded}..remove(key)) : {...excluded, key});
-      case FolderAlbumId(:final key):
+      case FolderAlbumId(:final key) || SavedAlbumId(:final key):
         final others = frequent.where((other) => other != key);
         return _with(frequent: [...others, if (isFrequent) key]);
     }
@@ -327,6 +350,14 @@ class AlbumChoices {
       for (final other in hiddenFromAll)
         if (other.key != folder.key) other,
       if (isHidden) folder,
+    ],
+  );
+
+  /// Choices after the saved album [from] became [to], or was deleted. It stays where it is.
+  AlbumChoices savedMoved(SavedAlbumId from, SavedAlbumId? to) => _with(
+    frequent: [
+      for (final key in frequent)
+        if (key != from.key) key else ?to?.key,
     ],
   );
 
@@ -383,6 +414,7 @@ AlbumBoard arrangeAlbums(
   required AlbumChoices choices,
   PhotoGroup favourites = PhotoGroup.empty,
   PhotoGroup tagged = PhotoGroup.empty,
+  List<(SavedAlbum, PhotoGroup)> saved = const [],
 }) {
   final messengers = <Messenger, List<FolderContent>>{};
   final folders = <String, Album>{};
@@ -401,7 +433,10 @@ AlbumBoard arrangeAlbums(
     if (isHidden || options.isInCameraTab(folder) || messengerOf(folder.path) != null) continue;
     folders.putIfAbsent(id.key, () => Album(id: id, name: '', count: 0, bytes: 0, newest: time, cover: const []));
   }
-  final named = _named(folders.values);
+  final named = {
+    ..._named(folders.values),
+    for (final (album, content) in saved) album.id.key: _album(album.id, album.id.name, [content], saved: album),
+  };
   final chats = [
     for (final messenger in Messenger.values)
       if (messengers[messenger] case final found?) _album(MessengerAlbumId(messenger), messenger.title, found),
@@ -430,7 +465,7 @@ AlbumBoard arrangeAlbums(
   );
 }
 
-Album _album(AlbumId id, String name, List<PhotoGroup> contents, {PhotoKind? kind}) {
+Album _album(AlbumId id, String name, List<PhotoGroup> contents, {PhotoKind? kind, SavedAlbum? saved}) {
   final cover = [
     for (final content in contents)
       for (final photo in content.cover)
@@ -450,8 +485,9 @@ Album _album(AlbumId id, String name, List<PhotoGroup> contents, {PhotoKind? kin
     name: name,
     count: count,
     bytes: bytes,
-    newest: cover.firstOrNull?.time ?? 0,
+    newest: cover.firstOrNull?.time ?? saved?.created ?? 0,
     cover: [for (final photo in cover.take(coverSize)) photo.entry],
+    saved: saved,
   );
 }
 

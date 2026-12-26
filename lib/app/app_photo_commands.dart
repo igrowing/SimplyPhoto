@@ -148,11 +148,8 @@ class AppPhotoCommands implements PhotoCommands {
         example: example,
         note: _noteFor(others, ids.length, texts),
         onSettings: onSettings,
-        pickTag: (context) => _open<String>(
-          context,
-          (context) =>
-              TagPickerScreen.single(photos: _photos, list: services.tagList, changeEverywhere: _changeTagEverywhere),
-        ),
+        histories: services.histories,
+        pickTag: pickTag,
         pickTags: (context, tags) => _open<TagChoice>(
           context,
           (context) => TagPickerScreen.forText(
@@ -167,6 +164,13 @@ class AppPhotoCommands implements PhotoCommands {
     if (change == null || !context.mounted) return false;
     return _begin(context, ids, change);
   }
+
+  /// Lets the user choose one tag (TAG-17).
+  Future<String?> pickTag(BuildContext context) => _open<String>(
+    context,
+    (context) =>
+        TagPickerScreen.single(photos: _photos, list: services.tagList, changeEverywhere: _changeTagEverywhere),
+  );
 
   /// Says that the change of [others] among [total] photos stays in the library (EDT-14).
   static String? _noteFor(int others, int total, AppLocalizations texts) => switch (others) {

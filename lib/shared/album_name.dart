@@ -1,0 +1,18 @@
+import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/l10n/app_localizations.dart';
+
+/// The name of a built-in album on the screen.
+String fixedAlbumName(FixedAlbum album, AppLocalizations texts) => switch (album) {
+  FixedAlbum.favourites => texts.favourites,
+  FixedAlbum.tagged => texts.tagged,
+  FixedAlbum.allPhotos => texts.allPhotos,
+  FixedAlbum.allVideos => texts.allVideos,
+  FixedAlbum.everything => texts.everything,
+};
+
+/// The name of [album] on the screen.
+String albumName(Album album, AppLocalizations texts) => switch (album.id) {
+  FixedAlbumId(album: final fixed) => fixedAlbumName(fixed, texts),
+  FolderAlbumId(folder: PhotoFolder(path: '', isInternal: true)) => texts.internalStorage,
+  MessengerAlbumId() || FolderAlbumId() || SavedAlbumId() => album.name,
+};

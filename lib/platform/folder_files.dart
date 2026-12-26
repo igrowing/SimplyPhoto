@@ -41,3 +41,12 @@ Future<void> setNoMedia(String folder, {required bool isHidden}) async {
     await file.delete();
   }
 }
+
+/// Gives the file [from] the name [to]. The caller makes sure that nothing is at [to].
+Future<void> renameFile(String from, String to) => File(from).rename(to);
+
+/// Deletes the file at [path], if it is there.
+Future<void> deleteFile(String path) async {
+  final file = File(path);
+  if (file.existsSync()) await file.delete();
+}

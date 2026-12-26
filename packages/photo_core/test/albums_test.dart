@@ -271,4 +271,22 @@ void main() {
     expect(grid.indexAt(x: 0, y: 10, count: 4), 0);
     expect(grid.indexAt(x: 60, y: 85, count: 4), 3);
   });
+
+  test('COL-8, ALB-3 a saved album is sorted among the folders and can move to "Frequently used"', () {
+    const id = SavedAlbumId(volume: 'primary', path: 'DCIM/Camera/Best.spalbum');
+    const saved = SavedAlbum(id: id, filter: PhotoFilter(minRating: 5), order: SortOrder.initial, created: 7);
+    AlbumBoard arrange(AlbumChoices choices) => arrangeAlbums(
+      const [],
+      options: const LibraryOptions(),
+      choices: choices,
+      saved: const [(saved, PhotoGroup.empty)],
+    );
+    final album = arrange(const AlbumChoices()).other.single;
+    expect((album.name, album.count, album.newest, album.saved), ('Best', 0, 7, saved));
+    final moved = const AlbumChoices().withFrequent(id, isFrequent: true);
+    expect(arrange(moved).frequent.single.id, id);
+    const renamed = SavedAlbumId(volume: 'primary', path: 'DCIM/Camera/Top.spalbum');
+    expect(moved.savedMoved(id, renamed).frequent, [renamed.key]);
+    expect(moved.savedMoved(id, null).frequent, isEmpty);
+  });
 }

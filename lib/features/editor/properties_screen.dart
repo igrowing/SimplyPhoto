@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/editor/properties_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/history_field.dart';
+import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 
 /// Changes title, description, date, tags, position and stars of one or several photos (15.1).
@@ -14,6 +16,7 @@ class PropertiesScreen extends StatefulWidget {
   const PropertiesScreen({
     required this.first,
     required this.count,
+    required this.histories,
     required this.pickTag,
     required this.pickTags,
     required this.onSettings,
@@ -34,6 +37,9 @@ class PropertiesScreen extends StatefulWidget {
   /// A line for the user about these photos (EDT-14).
   final String? note;
 
+  /// Values entered before.
+  final InputHistories histories;
+
   /// Lets the user choose one tag.
   final Future<String?> Function(BuildContext context) pickTag;
 
@@ -51,7 +57,22 @@ class PropertiesScreen extends StatefulWidget {
 class _PropertiesScreenState extends State<PropertiesScreen> {
   late final _controller = PropertiesController(first: widget.first, count: widget.count, example: widget.example);
   final _oldTexts = <TextEditingController, String>{};
+  late final _fields = {
+    'title': _controller.title.field,
+    'description': _controller.description.field,
+    'date': _controller.date,
+    'tags': _controller.tags,
+    'latitude': _controller.latitude,
+    'longitude': _controller.longitude,
+  };
+  late final Map<String, String> _firstTexts;
   bool _isPicking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _firstTexts = {for (final MapEntry(:key, :value) in _fields.entries) key: value.text};
+  }
 
   @override
   void dispose() {
@@ -61,8 +82,15 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
 
   void _finish() {
     final change = _controller.change();
-    if (change != null) Navigator.pop(context, change.isEmpty ? null : change);
+    if (change == null) return;
+    // Only what the user entered, not what the photo had before.
+    for (final MapEntry(key: name, value: field) in _fields.entries) {
+      if (field.text != _firstTexts[name]) unawaited(widget.histories.add(_historyOf(name), field.text));
+    }
+    Navigator.pop(context, change.isEmpty ? null : change);
   }
+
+  static String _historyOf(String name) => 'properties.$name';
 
   /// Leaves, after a question if something would be lost (EDT-5).
   Future<void> _leave() async {
@@ -206,41 +234,43 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(note, style: small),
           ),
-        ..._buildText(texts.fieldTitle, _controller.title, texts),
-        ..._buildText(texts.fieldDescription, _controller.description, texts, maxLines: 5),
+        ..._buildText('title', texts.fieldTitle, _controller.title, texts),
+        ..._buildText('description', texts.fieldDescription, _controller.description, texts, maxLines: 5),
         const SizedBox(height: 8),
-        TextField(
+        HistoryField(
+          histories: widget.histories,
+          name: _historyOf('date'),
           controller: _controller.date,
           keyboardType: TextInputType.datetime,
           textDirection: TextDirection.ltr,
-          decoration: InputDecoration(
-            labelText: texts.fieldDate,
-            hintText: texts.fieldDateHint,
-            errorText: errors.contains(PropertyError.date) ? texts.dateNotReadable : null,
-            errorMaxLines: 3,
-            suffixIcon: IconButton(
+          label: texts.fieldDate,
+          hint: texts.fieldDateHint,
+          error: errors.contains(PropertyError.date) ? texts.dateNotReadable : null,
+          actions: [
+            IconButton(
               icon: const Icon(Icons.calendar_month_outlined),
               tooltip: texts.pickDate,
               onPressed: () => unawaited(_pickDate()),
             ),
-          ),
+          ],
         ),
         if (_controller.asksDateMeaning) _buildDateMeaning(context, texts),
         const SizedBox(height: 8),
-        TextField(
+        HistoryField(
+          histories: widget.histories,
+          name: _historyOf('tags'),
           controller: _controller.tags,
           maxLines: null,
-          decoration: InputDecoration(
-            labelText: texts.fieldTags,
-            hintText: texts.fieldTagsHint,
-            errorText: errors.contains(PropertyError.tags) ? texts.tagNotAllowed : null,
-            errorMaxLines: 3,
-            suffixIcon: IconButton(
+          label: texts.fieldTags,
+          hint: texts.fieldTagsHint,
+          error: errors.contains(PropertyError.tags) ? texts.tagNotAllowed : null,
+          actions: [
+            IconButton(
               icon: const Icon(Icons.sell_outlined),
               tooltip: texts.setTags,
               onPressed: () => unawaited(_pickTags()),
             ),
-          ),
+          ],
         ),
         const SizedBox(height: 8),
         Row(
@@ -248,6 +278,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
           children: [
             Expanded(
               child: _buildDegrees(
+                'latitude',
                 _controller.latitude,
                 texts.fieldLatitude,
                 errors.contains(PropertyError.latitude) ? texts.latitudeNotReadable : null,
@@ -256,6 +287,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
             const SizedBox(width: 16),
             Expanded(
               child: _buildDegrees(
+                'longitude',
                 _controller.longitude,
                 texts.fieldLongitude,
                 errors.contains(PropertyError.longitude) ? texts.longitudeNotReadable : null,
@@ -282,27 +314,31 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
     );
   }
 
-  Widget _buildDegrees(TextEditingController field, String label, String? error) => TextField(
+  Widget _buildDegrees(String name, TextEditingController field, String label, String? error) => HistoryField(
+    histories: widget.histories,
+    name: _historyOf(name),
     controller: field,
     // Digits, a point, a sign and the letters of the directions.
     keyboardType: TextInputType.text,
     textDirection: TextDirection.ltr,
     autocorrect: false,
-    decoration: InputDecoration(labelText: label, errorText: error, errorMaxLines: 4),
+    label: label,
+    error: error,
     onChanged: _controller.splitPastedPosition,
   );
 
-  List<Widget> _buildText(String label, AppendableText text, AppLocalizations texts, {int maxLines = 1}) {
+  List<Widget> _buildText(String name, String label, AppendableText text, AppLocalizations texts, {int maxLines = 1}) {
     _oldTexts.putIfAbsent(text.field, () => text.field.text);
     final hasOld = widget.count > 1 || text.initial.isNotEmpty;
     return [
       const SizedBox(height: 8),
-      TextField(
+      HistoryField(
+        histories: widget.histories,
+        name: _historyOf(name),
         controller: text.field,
-        minLines: 1,
         maxLines: maxLines,
         textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(labelText: label),
+        label: label,
         onChanged: (_) => unawaited(_onTextTyped(text.field)),
       ),
       if (hasOld && text.isChanged && text.field.text.trim().isNotEmpty)

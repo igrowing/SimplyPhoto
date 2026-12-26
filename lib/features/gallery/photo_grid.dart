@@ -11,6 +11,7 @@ import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/pinch_recognizer.dart';
 import 'package:simplyphoto/shared/star_icon.dart';
+import 'package:simplyphoto/shared/video_badge.dart';
 
 /// The grid of square cells. A pinch changes their size (6.1).
 class PhotoGrid extends StatefulWidget {
@@ -304,11 +305,7 @@ class _Cell extends StatelessWidget {
                     child: PhotoPreview(photos: photos, entry: entry, side: side),
                   ),
                   if (entry.kind == PhotoKind.video)
-                    PositionedDirectional(
-                      top: 6,
-                      end: 6,
-                      child: _VideoBadge(duration: isSmall ? null : entry.duration),
-                    ),
+                    PositionedDirectional(top: 6, end: 6, child: VideoBadge(duration: isSmall ? null : entry.duration)),
                   if (isSelected) _SelectedMark(isSmall: isSmall),
                 ],
               ),
@@ -410,41 +407,6 @@ class _SelectedMark extends StatelessWidget {
               boxShadow: [BoxShadow(color: Color(0x99000000), blurRadius: 3)],
             ),
             child: Icon(Icons.check, size: isSmall ? 21 : 33, color: Colors.black),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _VideoBadge extends StatelessWidget {
-  const _VideoBadge({required this.duration});
-
-  final Duration? duration;
-
-  @override
-  Widget build(BuildContext context) {
-    final duration = this.duration;
-    final colors = Theme.of(context).colorScheme;
-    return ExcludeSemantics(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.surface.withValues(alpha: 0.8),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.play_arrow, size: 14, color: colors.onSurface),
-              if (duration != null)
-                Text(
-                  formatDuration(duration),
-                  textScaler: TextScaler.noScaling,
-                  style: TextStyle(color: colors.onSurface, fontSize: 11),
-                ),
-            ],
           ),
         ),
       ),

@@ -28,6 +28,8 @@ class GalleryView extends StatefulWidget {
     required this.empty,
     required this.onOpen,
     required this.onSlideshow,
+    required this.onSearch,
+    required this.onFilter,
     required this.onSettings,
     this.heading,
     super.key,
@@ -53,6 +55,12 @@ class GalleryView extends StatefulWidget {
 
   /// Called with the number of the photo a slideshow starts with.
   final ValueChanged<int> onSlideshow;
+
+  /// Opens the search.
+  final VoidCallback onSearch;
+
+  /// Opens the filter.
+  final VoidCallback onFilter;
 
   /// Opens the settings.
   final VoidCallback onSettings;
@@ -126,11 +134,10 @@ class _GalleryViewState extends State<GalleryView> {
         height: _headingHeight(context),
         padding: const EdgeInsets.symmetric(horizontal: 16),
         alignment: AlignmentDirectional.centerStart,
-        child: Text(
-          AppLocalizations.of(context).albumHeading(heading, number),
-          style: Theme.of(context).textTheme.titleLarge,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        child: _HeadingText(
+          name: heading,
+          number: number,
+          style: Theme.of(context).textTheme.titleLarge ?? const TextStyle(),
         ),
       ),
     );
@@ -214,6 +221,7 @@ class _GalleryViewState extends State<GalleryView> {
     final open = await showMenuSheet<VoidCallback>(
       context,
       children: [
+        if (!widget.controller.isSelecting) item(Icons.filter_alt_outlined, texts.filter, widget.onFilter),
         item(Icons.select_all, texts.selectAll, widget.controller.selectAll),
         if (widget.controller.isSelecting) ...[
           item(Icons.sell_outlined, texts.setTags, () => unawaited(_onSelection(commands.setTags))),
@@ -250,8 +258,7 @@ class _GalleryViewState extends State<GalleryView> {
     final name = _name(order.field, texts);
     return [
       ToolbarButton(icon: Icons.play_arrow, label: texts.slideshow, onPressed: _startSlideshow),
-      // Greyed out until the search screen exists.
-      ToolbarButton(icon: Icons.search, label: texts.search, onPressed: null),
+      ToolbarButton(icon: Icons.search, label: texts.search, onPressed: widget.onSearch),
       ToolbarButton(
         icon: order.descending ? Icons.south : Icons.north,
         label: name,
@@ -362,6 +369,41 @@ class _GalleryViewState extends State<GalleryView> {
       );
     },
   );
+}
+
+/// Name and number of what is shown. A long name is shortened, the number never.
+class _HeadingText extends StatelessWidget {
+  const _HeadingText({required this.name, required this.number, required this.style});
+
+  final String name;
+  final String number;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final whole = AppLocalizations.of(context).albumHeading(name, number);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final painter = TextPainter(
+          text: TextSpan(text: whole, style: style),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: box.maxWidth);
+        final isLong = painter.didExceedMaxLines;
+        painter.dispose();
+        if (!isLong) return Text(whole, style: style, maxLines: 1);
+        return Row(
+          children: [
+            Flexible(
+              child: Text(name, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            Text(' ($number)', style: style, maxLines: 1),
+          ],
+        );
+      },
+    );
+  }
 }
 
 /// Shown on first start until the first photos are known (STA-2).

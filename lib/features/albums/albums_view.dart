@@ -8,6 +8,7 @@ import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/name_dialog.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 
@@ -33,6 +34,7 @@ class AlbumsView extends StatefulWidget {
     required this.openedBuilder,
     required this.askForFiles,
     required this.onHidden,
+    required this.onSearch,
     required this.onSettings,
     super.key,
   });
@@ -54,6 +56,9 @@ class AlbumsView extends StatefulWidget {
 
   /// Called after an album was hidden in the app.
   final VoidCallback onHidden;
+
+  /// Opens the search.
+  final VoidCallback onSearch;
 
   /// Opens the settings.
   final VoidCallback onSettings;
@@ -188,6 +193,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     final id = album.id;
     if (id is FixedAlbumId) return _tell(texts.albumBelongsToApp);
     final folder = id is FolderAlbumId ? id.folder : null;
+    final saved = id is SavedAlbumId ? id : null;
     final isFrequent = _controller.board?.frequent.any((other) => other.id == id) ?? false;
     await _run(
       await showMenuSheet<AsyncCallback>(
@@ -199,9 +205,9 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
             isFrequent ? texts.excludeFromFrequent : texts.moveToFrequent,
             () => _controller.setFrequent(album, isFrequent: !isFrequent),
           ),
-          _item(Icons.visibility_off_outlined, texts.hide, () => _hide(album)),
+          if (saved == null) _item(Icons.visibility_off_outlined, texts.hide, () => _hide(album)),
           // Greyed out for a messenger (COL-14), and not there where Android ignores it (COL-23).
-          if (folder == null || canHideFromAllApps(folder))
+          if (saved == null && (folder == null || canHideFromAllApps(folder)))
             _item(
               Icons.phonelink_erase_outlined,
               texts.hideFromAll,
@@ -210,10 +216,15 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
           _item(
             Icons.drive_file_rename_outline,
             texts.rename,
-            folder == null || !canRenameFolder(folder) ? null : () => _rename(folder),
+            saved != null
+                ? () => _askName(saved.name, (name) => _controller.renameSaved(saved, name))
+                : folder == null || !canRenameFolder(folder)
+                ? null
+                : () => _rename(folder),
           ),
           if (folder != null && album.count == 0)
             _item(Icons.delete_outline, texts.delete, () => _delete(album, folder)),
+          if (saved != null) _item(Icons.delete_outline, texts.delete, () => _deleteSaved(saved)),
         ],
       ),
     );
@@ -249,16 +260,23 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     return showNameDialog(context, title: texts.newAlbum, action: texts.create, submit: _controller.create);
   }
 
-  Future<void> _rename(PhotoFolder folder) async {
+  Future<void> _rename(PhotoFolder folder) =>
+      _askName(folder.path.substring(folder.path.lastIndexOf('/') + 1), (name) => _controller.rename(folder, name));
+
+  Future<void> _askName(String initial, Future<void> Function(String name) submit) async {
     if (!await _mayChangeFiles() || !mounted) return;
     final texts = AppLocalizations.of(context);
-    await showNameDialog(
-      context,
-      title: texts.rename,
-      action: texts.rename,
-      initial: folder.path.substring(folder.path.lastIndexOf('/') + 1),
-      submit: (text) => _controller.rename(folder, text),
+    await showNameDialog(context, title: texts.rename, action: texts.rename, initial: initial, submit: submit);
+  }
+
+  Future<void> _deleteSaved(SavedAlbumId album) async {
+    final texts = AppLocalizations.of(context);
+    final agreed = await _ask(
+      title: texts.deleteSavedAlbum(album.name),
+      action: texts.delete,
+      text: texts.deleteSavedAlbumText,
     );
+    if (agreed && await _mayChangeFiles()) await _controller.deleteSaved(album);
   }
 
   Future<void> _hide(Album album) async {
@@ -359,7 +377,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                   child: CustomScrollView(
                     key: const PageStorageKey('albums'),
                     slivers: [
-                      const SliverToBoxAdapter(child: _SearchBar()),
+                      SliverToBoxAdapter(child: _SearchBar(onTap: widget.onSearch)),
                       if (board.frequent.isNotEmpty) ..._buildPart(texts.frequentlyUsed, board.frequent, width),
                       if (board.other.isNotEmpty) ..._buildPart(texts.otherAlbums, board.other, width),
                       SliverToBoxAdapter(child: SizedBox(height: bottom + _buttonRoom)),
@@ -463,32 +481,36 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
   );
 }
 
-/// The way to the search, above the albums and scrolling with them. Greyed out until the search screen exists.
+/// The way to the search, above the albums and scrolling with them.
 class _SearchBar extends StatelessWidget {
-  const _SearchBar();
+  const _SearchBar({required this.onTap});
+
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final texts = AppLocalizations.of(context);
     final ThemeData(:textTheme, :colorScheme) = Theme.of(context);
     return Semantics(
       button: true,
-      enabled: false,
-      label: texts.search,
-      excludeSemantics: true,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(color: colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(24)),
-        child: Opacity(
-          opacity: 0.38,
-          child: Row(
-            children: [
-              const Icon(Icons.search),
-              const SizedBox(width: 12),
-              Expanded(child: Text(texts.search, style: textTheme.bodyLarge)),
-            ],
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Material(
+          color: colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(24),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: onTap,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  const Icon(Icons.search),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(AppLocalizations.of(context).search, style: textTheme.bodyLarge)),
+                ],
+              ),
+            ),
           ),
         ),
       ),

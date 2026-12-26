@@ -18,6 +18,7 @@ class AlbumsController extends ChangeNotifier {
   List<FolderContent>? _contents;
   PhotoGroup _favourites = PhotoGroup.empty;
   PhotoGroup _tagged = PhotoGroup.empty;
+  List<(SavedAlbum, PhotoGroup)> _saved = const [];
   Set<String> _vanished = const {};
   int _request = 0;
   bool _disposed = false;
@@ -47,13 +48,17 @@ class AlbumsController extends ChangeNotifier {
     await _read();
   }
 
+  /// Looks again whether albums were changed by other apps (ALB-5).
+  Future<void> refresh() => _read();
+
   Future<void> _read() async {
     final request = ++_request;
     List<FolderContent>? contents;
     var vanished = const <String>{};
     var tags = (favourites: PhotoGroup.empty, tagged: PhotoGroup.empty);
+    var saved = const <(SavedAlbum, PhotoGroup)>[];
     try {
-      (contents, tags) = await (_photos.folderContents(), _photos.tagContents()).wait;
+      (contents, tags, saved) = await (_photos.folderContents(), _photos.tagContents(), _photos.savedAlbums()).wait;
       vanished = await _findVanished(contents);
     } on Exception catch (e, s) {
       _log.severe('The albums could not be read', e, s);
@@ -68,6 +73,7 @@ class AlbumsController extends ChangeNotifier {
     _contents = contents;
     _favourites = tags.favourites;
     _tagged = tags.tagged;
+    _saved = saved;
     _vanished = vanished;
     _arrange();
   }
@@ -99,6 +105,7 @@ class AlbumsController extends ChangeNotifier {
       choices: choices,
       favourites: _favourites,
       tagged: _tagged,
+      saved: _saved,
     );
     _board = board;
     if (_opened case final opened?) {
@@ -151,6 +158,18 @@ class AlbumsController extends ChangeNotifier {
       _settings.setLibrary(_settings.library.renamed(folder, renamed)),
       _settings.setAlbums(_settings.albums.renamed(folder, renamed)),
     ).wait;
+  }
+
+  /// Gives a saved album another name. Throws a [FolderException].
+  Future<void> renameSaved(SavedAlbumId id, String name) async {
+    final renamed = await _photos.renameSavedAlbum(id, name);
+    await _settings.setAlbums(_settings.albums.savedMoved(id, renamed));
+  }
+
+  /// Deletes a saved album, not its photos (ALB-10). Throws a [FolderException].
+  Future<void> deleteSaved(SavedAlbumId id) async {
+    await _photos.deleteSavedAlbum(id);
+    await _settings.setAlbums(_settings.albums.savedMoved(id, null));
   }
 
   /// Hides [album] in this app only (COL-13).

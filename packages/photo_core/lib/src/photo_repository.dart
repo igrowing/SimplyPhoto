@@ -6,6 +6,8 @@ import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/metadata/metadata_change.dart';
 import 'package:photo_core/src/photo.dart';
 import 'package:photo_core/src/photo_details.dart';
+import 'package:photo_core/src/photo_filter.dart';
+import 'package:photo_core/src/search_words.dart';
 import 'package:photo_core/src/sort_order.dart';
 import 'package:photo_core/src/view_geometry.dart';
 
@@ -29,6 +31,15 @@ final class AlbumPhotos extends PhotoSource {
   final AlbumId album;
 }
 
+/// The photos of the whole library that fit a filter or a search.
+final class FilteredPhotos extends PhotoSource {
+  /// Creates the source.
+  const FilteredPhotos(this.filter);
+
+  /// Which photos.
+  final PhotoFilter filter;
+}
+
 /// The only way to read and change photos.
 abstract interface class PhotoRepository {
   /// Fires after photos were added, changed or removed.
@@ -42,6 +53,32 @@ abstract interface class PhotoRepository {
 
   /// The photos of [source] in [order].
   Future<PhotoList> photos(PhotoSource source, SortOrder order);
+
+  /// How many photos fit [filter] (`FIL-7`).
+  Future<int> countOf(PhotoFilter filter);
+
+  /// The words that occur in the library (8.1).
+  Future<List<SearchWord>> searchWords();
+
+  /// The days on which photos were taken, or on which their files were modified, with the number of photos (`FOL-13`).
+  Future<Map<DateTime, int>> days({required bool byTaken});
+
+  /// The saved albums with what they hold now. A file that cannot be read is left out.
+  Future<List<(SavedAlbum, PhotoGroup)>> savedAlbums();
+
+  /// Whether [folder] has a saved album called [name].
+  Future<bool> hasSavedAlbum(PhotoFolder folder, String name);
+
+  /// Saves a filter as the album [name] in [folder] (`ALB-1`). One of the same name is replaced.
+  ///
+  /// Throws a [FolderException].
+  Future<SavedAlbumId> saveAlbum(PhotoFolder folder, String name, PhotoFilter filter, SortOrder order);
+
+  /// Gives a saved album another name. Throws a [FolderException].
+  Future<SavedAlbumId> renameSavedAlbum(SavedAlbumId album, String name);
+
+  /// Deletes the file of a saved album, no photos (`ALB-10`). Throws a [FolderException].
+  Future<void> deleteSavedAlbum(SavedAlbumId album);
 
   /// The value by which [id] is sorted, or `null` if it has none.
   Future<SortValue?> sortValue(PhotoId id, SortField field);

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
-import 'package:simplyphoto/platform/tag_file.dart';
+import 'package:simplyphoto/platform/text_file.dart';
 
 /// The list of tags the user can choose from, and which of them are bookmarked (12.2).
 class TagList extends ChangeNotifier {

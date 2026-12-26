@@ -32,13 +32,16 @@ class Selection {
 /// The main screen: a line of tabs and below it the content of the chosen one (3.1).
 class MainScreen extends StatefulWidget {
   /// Creates the main screen. It opens on the Camera tab (TAB-4).
-  const MainScreen({required this.builder, required this.selections, this.onLeave, super.key});
+  const MainScreen({required this.builder, required this.selections, required this.results, this.onLeave, super.key});
 
   /// Builds the content of the tabs.
   final MainTabBuilder builder;
 
   /// The gallery of each tab in which photos may be selected.
   final ValueListenable<Map<MainTab, Selection>> selections;
+
+  /// The tabs that show the result of a search or filter, which Back ends first (NAV-2).
+  final ValueListenable<Set<MainTab>> results;
 
   /// Closes what is open inside a tab, such as a selection or an album. Called for Back and for a tap on the name of the current
   /// tab (NAV-2, COL-11). Returns whether there was something to close.
@@ -65,9 +68,10 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([_tabs, widget.selections]),
+      listenable: Listenable.merge([_tabs, widget.selections, widget.results]),
       builder: (context, _) => PopScope<void>(
-        canPop: _tabs.index == MainTab.camera.index && _selection == null,
+        canPop:
+            _tabs.index == MainTab.camera.index && _selection == null && !widget.results.value.contains(MainTab.camera),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && !_leave()) _tabs.animateTo(MainTab.camera.index);
         },

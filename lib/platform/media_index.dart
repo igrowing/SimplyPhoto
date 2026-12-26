@@ -116,6 +116,9 @@ abstract interface class MediaIndex {
   /// Technical values of a video.
   Future<VideoData> videoData(String uri);
 
+  /// The files whose name ends with [extension]: storage volume, path on it, and modification time in seconds.
+  Future<List<({String volume, String path, int modified})>> filesNamed(String extension);
+
   /// Makes the system look at folders again. What it knows below [gone] is forgotten, if the files are not there.
   Future<void> scan({List<String> changed, List<String> gone});
 }
@@ -177,6 +180,16 @@ class AndroidMediaIndex implements MediaIndex {
 
   @override
   Future<Uint8List?> animation(String uri) => _channel.invokeMethod<Uint8List>('animation', {'uri': uri});
+
+  @override
+  Future<List<({String volume, String path, int modified})>> filesNamed(String extension) async => [
+    for (final row
+        in await _channel.invokeListMethod<List<Object?>>('files', {'extension': extension}) ?? const <List<Object?>>[])
+      if (row case [final String volume, final String path, final int modified])
+        (volume: volume, path: path, modified: modified)
+      else
+        throw FormatException('Not a file', row.length),
+  ];
 
   @override
   Future<void> scan({List<String> changed = const [], List<String> gone = const []}) =>

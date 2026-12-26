@@ -39,6 +39,8 @@ void main() {
     commands: commands,
     onOpen: (index) => opened.add('open $index'),
     onSlideshow: (index) => opened.add('slideshow $index'),
+    onSearch: () => opened.add('search'),
+    onFilter: () => opened.add('filter'),
     onSettings: () => opened.add('settings'),
     empty: const Text('empty'),
   );

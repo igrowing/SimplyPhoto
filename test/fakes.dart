@@ -8,8 +8,8 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
-import 'package:simplyphoto/platform/tag_file.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
+import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 
@@ -89,6 +89,15 @@ class FakeIndex implements MediaIndex {
 
   @override
   Future<VideoData> videoData(String uri) async => const VideoData(bitrate: 1000000);
+
+  /// Album files: path, and modification time in seconds.
+  Map<String, int> albumFiles = {};
+
+  @override
+  Future<List<({String volume, String path, int modified})>> filesNamed(String extension) async => [
+    for (final MapEntry(key: path, value: modified) in albumFiles.entries)
+      if (path.endsWith(extension)) (volume: 'primary', path: path, modified: modified),
+  ];
 
   final scans = <String>[];
   void Function()? onScan;
@@ -281,7 +290,78 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<PhotoAddress> address(PhotoId id) async => PhotoAddress(uri: 'test://${id.value}', mimeType: 'image/jpeg');
 
+  /// What each filter was asked for, and the photos that fit any filter.
+  final filters = <PhotoFilter>[];
+  List<int> filtered = [2, 3];
+  List<SearchWord> words = const [];
+  List<(SavedAlbum, PhotoGroup)> saved = [];
+
+  @override
+  Future<int> countOf(PhotoFilter filter) async {
+    filters.add(filter);
+    return filtered.length;
+  }
+
+  @override
+  Future<List<SearchWord>> searchWords() async => words;
+
+  @override
+  Future<Map<DateTime, int>> days({required bool byTaken}) async => {
+    DateTime.utc(2024, 5, 17): 3,
+    DateTime.utc(2024, 5, 18): 1,
+    DateTime.utc(2023, 1): byTaken ? 5 : 6,
+  };
+
+  @override
+  Future<List<(SavedAlbum, PhotoGroup)>> savedAlbums() async => saved;
+
+  @override
+  Future<bool> hasSavedAlbum(PhotoFolder folder, String name) async =>
+      saved.any((album) => album.$1.id == SavedAlbumId(volume: folder.volume, path: '${folder.path}/$name.spalbum'));
+
+  @override
+  Future<SavedAlbumId> saveAlbum(PhotoFolder folder, String name, PhotoFilter filter, SortOrder order) async {
+    _command('save $name in ${folder.path}');
+    final id = SavedAlbumId(volume: folder.volume, path: '${folder.path}/$name.spalbum');
+    saved = [
+      for (final album in saved)
+        if (album.$1.id != id) album,
+      (SavedAlbum(id: id, filter: filter, order: order, created: 1), PhotoGroup.empty),
+    ];
+    changed.add(null);
+    return id;
+  }
+
+  @override
+  Future<SavedAlbumId> renameSavedAlbum(SavedAlbumId album, String name) async {
+    _command('rename ${album.name} to $name');
+    final renamed = SavedAlbumId(volume: album.volume, path: album.path.replaceFirst(album.name, name));
+    saved = [
+      for (final (other, photos) in saved)
+        if (other.id == album)
+          (SavedAlbum(id: renamed, filter: other.filter, order: other.order, created: other.created), photos)
+        else
+          (other, photos),
+    ];
+    changed.add(null);
+    return renamed;
+  }
+
+  @override
+  Future<void> deleteSavedAlbum(SavedAlbumId album) async {
+    _command('delete ${album.name}');
+    saved = [
+      for (final other in saved)
+        if (other.$1.id != album) other,
+    ];
+    changed.add(null);
+  }
+
   List<FolderContent> contents = [];
+  List<PhotoFolder> allFolders = const [
+    PhotoFolder(volume: 'primary', path: 'Pictures', count: 9),
+    PhotoFolder(volume: 'primary', path: 'DCIM/Camera', count: 1),
+  ];
   List<PhotoFolder> hidden = [];
 
   /// Folders that exist without photos.
@@ -335,10 +415,7 @@ class FakePhotos implements PhotoRepository {
       _command('${isHidden ? 'hide' : 'show'} ${folder.path}');
 
   @override
-  Future<List<PhotoFolder>> folders() async => const [
-    PhotoFolder(volume: 'primary', path: 'Pictures', count: 9),
-    PhotoFolder(volume: 'primary', path: 'DCIM/Camera', count: 1),
-  ];
+  Future<List<PhotoFolder>> folders() async => allFolders;
 
   @override
   Future<void> rebuild() {
@@ -356,6 +433,7 @@ class FakePhotos implements PhotoRepository {
   Future<PhotoList> photos(PhotoSource source, SortOrder order) async {
     orders.add(order);
     sources.add(source);
+    final ids = source is FilteredPhotos ? filtered : this.ids;
     return PhotoList(
       ids: Int64List.fromList(ids),
       kinds: Uint8List.fromList([for (final id in ids) videos.contains(id) ? 1 : 0]),

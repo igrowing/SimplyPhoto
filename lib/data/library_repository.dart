@@ -7,11 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/data/filter_condition.dart';
 import 'package:simplyphoto/data/library_updater.dart';
 import 'package:simplyphoto/data/metadata_rows.dart';
 import 'package:simplyphoto/platform/folder_files.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
+import 'package:simplyphoto/platform/text_file.dart';
 import 'package:sqlite3/common.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
@@ -96,10 +98,14 @@ class LibraryRepository implements PhotoRepository {
     );
   };
 
-  Future<(String, List<Object?>)> _condition(PhotoSource source) async {
+  Future<Condition> _condition(PhotoSource source) async {
     switch (source) {
+      case FilteredPhotos(:final filter):
+        return _filterCondition(filter);
+      case AlbumPhotos(album: SavedAlbumId(:final key)):
+        throw ArgumentError.value(key, 'source', 'a saved album is shown by its filter');
       case CameraPhotos():
-        return _inFolders((await _allFolders()).where(_options.isInCameraTab));
+        return inFolders((await _allFolders()).where(_options.isInCameraTab));
       case AlbumPhotos(album: FixedAlbumId(:final album)):
         final where = switch (album) {
           FixedAlbum.favourites => isFavouriteRow,
@@ -110,30 +116,166 @@ class LibraryRepository implements PhotoRepository {
         };
         return (where, const <Object?>[]);
       case AlbumPhotos(album: MessengerAlbumId(:final messenger)):
-        return _inFolders((await _allFolders()).where((folder) => messengerOf(folder.path) == messenger));
+        return inFolders((await _allFolders()).where((folder) => messengerOf(folder.path) == messenger));
       case AlbumPhotos(album: FolderAlbumId(:final folder)):
-        return _inFolders([folder]);
+        return inFolders([folder]);
     }
   }
 
-  static (String, List<Object?>) _inFolders(Iterable<PhotoFolder> folders) => folders.isEmpty
-      ? ('0', const <Object?>[])
-      : (
-          '(volume, folder) IN (VALUES ${List.filled(folders.length, '(?, ?)').join(', ')})',
-          [
-            for (final folder in folders) ...[folder.volume, folder.path],
-          ],
-        );
+  Future<Condition> _filterCondition(PhotoFilter filter) async {
+    final (where, parameters) = filterCondition(filter);
+    final conditions = [(where, parameters)];
+    var place = filter.place;
+    if (filter.album case final album?) {
+      conditions.add(await _condition(AlbumPhotos(album)));
+      place = '';
+    } else if (place.trim().isNotEmpty) {
+      final named = foldersNamed(place, await _allFolders());
+      if (named.isNotEmpty) {
+        conditions.add(inFolders(named));
+        place = '';
+      }
+    }
+    if (place.trim().isNotEmpty || filter.words.trim().isNotEmpty) {
+      final ids = await _db.readLock((tx) => tx.computeWithDatabase(idsWithText(place: place, words: filter.words)));
+      conditions.add(('id IN (SELECT value FROM json_each(?))', [jsonEncode(ids)]));
+    }
+    return (
+      conditions.map((condition) => condition.$1).join(' AND '),
+      [for (final (_, values) in conditions) ...values],
+    );
+  }
 
   /// The condition for photos that are there and that the user wants to see (VID-7, COL-13).
-  Future<(String, List<Object?>)> _shown() async {
+  Future<Condition> _shown() async {
     final shown = _options.showVideos
         ? 'missing_since IS NULL'
         : 'missing_since IS NULL AND kind != ${PhotoKind.video.index}';
     if (!_options.hidesAlbums) return (shown, const <Object?>[]);
-    final (hidden, parameters) = _inFolders((await _allFolders()).where(_options.isHidden));
+    final (hidden, parameters) = inFolders((await _allFolders()).where(_options.isHidden));
     return ('$shown AND NOT $hidden', parameters);
   }
+
+  @override
+  Future<int> countOf(PhotoFilter filter) async {
+    final (shown, hidden) = await _shown();
+    final (where, chosen) = await _condition(FilteredPhotos(filter));
+    final row = await _db.get('SELECT count(*) AS count FROM photo WHERE $shown AND $where', [...hidden, ...chosen]);
+    return row['count'] as int;
+  }
+
+  @override
+  Future<List<SearchWord>> searchWords() async {
+    final (shown, parameters) = await _shown();
+    final sql =
+        'SELECT folder, path, CASE WHEN marks > 0 THEN '
+        '(SELECT group_concat(tag, char(31)) FROM photo_tag WHERE photo_id = photo.id) END '
+        'FROM photo WHERE $shown';
+    return _db.readLock((tx) => tx.computeWithDatabase(_collectWords(sql, parameters)));
+  }
+
+  static Future<List<SearchWord>> Function(CommonDatabase) _collectWords(String sql, List<Object?> parameters) =>
+      (db) async {
+        final collector = WordCollector();
+        for (final row in db.select(sql, parameters).rows) {
+          collector.add(
+            folder: row[0]! as String,
+            name: p.posix.basename(row[1]! as String),
+            tags: (row[2] as String?)?.split('\u001F') ?? const [],
+          );
+        }
+        return collector.words;
+      };
+
+  @override
+  Future<Map<DateTime, int>> days({required bool byTaken}) async {
+    final (shown, parameters) = await _shown();
+    final (day, known) = byTaken
+        ? ("date(taken / 1000.0, 'unixepoch')", 'taken IS NOT NULL')
+        : ("date(modified, 'unixepoch', 'localtime')", 'modified > 0');
+    final rows = await _db.getAll(
+      'SELECT $day AS day, count(*) AS count FROM photo WHERE $shown AND $known GROUP BY day ORDER BY day',
+      parameters,
+    );
+    return {for (final row in rows) ?parseDay(row['day'] as String? ?? ''): row['count'] as int};
+  }
+
+  @override
+  Future<List<(SavedAlbum, PhotoGroup)>> savedAlbums() async {
+    final (files, roots) = await (_index.filesNamed(savedAlbumExtension), _index.volumes()).wait;
+    final (shown, hidden) = await _shown();
+    final albums = <(SavedAlbum, PhotoGroup)>[];
+    for (final (:volume, :path, :modified) in files) {
+      final String? text;
+      try {
+        text = await DiskTextFile(p.posix.join(roots[volume] ?? '', path)).read();
+        if (text == null) continue;
+        final (filter, order) = decodeSavedAlbum(text);
+        final (where, chosen) = await _condition(FilteredPhotos(filter));
+        final groups = await _groups('$shown AND $where', [...hidden, ...chosen], by: const []);
+        albums.add((
+          SavedAlbum(
+            id: SavedAlbumId(volume: volume, path: path),
+            filter: filter,
+            order: order,
+            created: modified * 1000,
+          ),
+          groups.firstOrNull?.$2 ?? PhotoGroup.empty,
+        ));
+      } on FormatException catch (e) {
+        _log.warning('An album file is damaged or of a newer version: ${e.message}');
+      } on FileSystemException catch (e, s) {
+        _log.warning('An album file could not be read: ${e.osError?.message ?? e.message}', e, s);
+      }
+    }
+    return albums;
+  }
+
+  SavedAlbumId _savedAlbumIn(String volume, String folder, String name) {
+    final file = '${name.trim()}$savedAlbumExtension';
+    if (!isAllowedFolderName(name.trim()) || !isAllowedFolderName(file)) {
+      throw const FolderException(FolderProblem.name);
+    }
+    return SavedAlbumId(volume: volume, path: folder.isEmpty ? file : '$folder/$file');
+  }
+
+  Future<String> _fileOf(SavedAlbumId album) => _pathOf(PhotoFolder(volume: album.volume, path: album.path, count: 0));
+
+  @override
+  Future<bool> hasSavedAlbum(PhotoFolder folder, String name) =>
+      _change(() async => isTaken(await _fileOf(_savedAlbumIn(folder.volume, folder.path, name))));
+
+  @override
+  Future<SavedAlbumId> saveAlbum(PhotoFolder folder, String name, PhotoFilter filter, SortOrder order) =>
+      _change(() async {
+        final album = _savedAlbumIn(folder.volume, folder.path, name);
+        final path = await _fileOf(album);
+        await DiskTextFile(path).write(encodeSavedAlbum(filter, order));
+        await _scan(changed: [path]);
+        _changes.add(null);
+        return album;
+      });
+
+  @override
+  Future<SavedAlbumId> renameSavedAlbum(SavedAlbumId album, String name) => _change(() async {
+    final folder = p.posix.dirname(album.path);
+    final renamed = _savedAlbumIn(album.volume, folder == '.' ? '' : folder, name);
+    if (renamed.path == album.path) return album;
+    final (from, to) = (await _fileOf(album), await _fileOf(renamed));
+    if (renamed.key != album.key && await isTaken(to)) throw const FolderException(FolderProblem.exists);
+    await renameFile(from, to);
+    await _scan(changed: [to], gone: [from]);
+    _changes.add(null);
+    return renamed;
+  });
+
+  @override
+  Future<void> deleteSavedAlbum(SavedAlbumId album) => _change(() async {
+    final path = await _fileOf(album);
+    await deleteFile(path);
+    await _scan(gone: [path]);
+    _changes.add(null);
+  });
 
   /// All folders with photos, the hidden ones too.
   Future<List<PhotoFolder>> _allFolders() => _readFolders('missing_since IS NULL', const []);

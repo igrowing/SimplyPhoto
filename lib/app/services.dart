@@ -9,13 +9,15 @@ import 'package:simplyphoto/data/library_updater.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
-import 'package:simplyphoto/platform/tag_file.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
+import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/tag_list.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
+import 'package:simplyphoto/shared/word_list.dart';
 
 /// The long-lived services of the app. Created once, at the start, and handed down through constructors.
 class AppServices {
@@ -32,6 +34,8 @@ class AppServices {
     required this.tasks,
     required this.notice,
     required this.tagList,
+    required this.words,
+    required this.histories,
     this.accentColor,
     this.wasRebuilt = false,
   });
@@ -69,6 +73,12 @@ class AppServices {
   /// The tags the user can choose from.
   final TagList tagList;
 
+  /// The words of the library for the search.
+  final WordList words;
+
+  /// What was typed into text fields.
+  final InputHistories histories;
+
   /// Colour of the system, `null` if it has none (LOK-1).
   final int? accentColor;
 
@@ -96,7 +106,9 @@ class AppServices {
       stars: stars,
       tasks: TaskQueue(notice),
       notice: notice,
-      tagList: TagList(photos: photos, store: store, file: TagFile(p.join(folder, 'tags.txt'))),
+      tagList: TagList(photos: photos, store: store, file: DiskTextFile(p.join(folder, 'tags.txt'))),
+      words: WordList(photos),
+      histories: InputHistories(store),
       photos: photos,
       settings: store,
       appSettings: settings,

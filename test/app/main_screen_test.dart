@@ -8,9 +8,11 @@ import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/tag_list.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
+import 'package:simplyphoto/shared/word_list.dart';
 
 import '../fakes.dart';
 
@@ -30,6 +32,8 @@ void main() {
       tasks: TaskQueue(notice),
       notice: notice,
       tagList: TagList(photos: library, store: store, file: MemoryFile()),
+      words: WordList(library),
+      histories: InputHistories(store),
       settings: store,
       access: access ?? FakeAccess(fullAccess),
       updateLibrary: () async {},
@@ -160,6 +164,171 @@ void main() {
     await tester.tap(find.text('Show albums'));
     await tester.pumpAndSettle();
     expect(currentTab(tester), MainTab.albums.index);
+  });
+
+  group('search and filter', () {
+    Future<void> search(WidgetTester tester, String text) async {
+      await tester.tap(find.text('Search').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, text.isEmpty ? 'Search all words' : 'Search all words (2)'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> filter(WidgetTester tester, String words) async {
+      await tester.tap(find.text('More').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Filter'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Find'), words);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    bool canLeaveApp(WidgetTester tester) => tester.widget<PopScope<void>>(find.byType(PopScope<void>)).canPop;
+
+    testWidgets('SEA-16, GAL-30, GAL-31 Back ends the search, then the filter, then nothing is left', (tester) async {
+      await start(tester);
+      await filter(tester, 'cat');
+      expect(find.text('Filter: cat (2)'), findsOneWidget);
+      await search(tester, 'dog');
+      expect(find.text('Search: dog (2)'), findsOneWidget);
+      expect(find.text('Filter: cat (2)'), findsNothing);
+      expect(canLeaveApp(tester), isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Filter: cat (2)'), findsOneWidget);
+      // NAV-5: so does a tap on the name of the tab.
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filter: cat (2)'), findsNothing);
+      expect(canLeaveApp(tester), isTrue);
+    });
+
+    testWidgets('SEA-17 an empty text ends the search, FIL-11 the filter shows its conditions again', (tester) async {
+      await start(tester);
+      await search(tester, 'dog');
+      await search(tester, '');
+      expect(find.textContaining('Search: '), findsNothing);
+      await filter(tester, 'cat');
+      await tester.tap(find.text('More').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('cat'), findsOneWidget);
+      await tester.tap(find.text('Clear'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Filter: '), findsNothing);
+    });
+
+    testWidgets('SEA-1, NAV-2 the search from the Albums tab leaves the open album as it was', (tester) async {
+      await start(tester, photos: FakePhotos(40)..contents = [folderContent('Pictures/Pets', images: 40)]);
+      await tester.tap(find.text('Albums'));
+      await tester.pumpAndSettle();
+      await search(tester, 'dog');
+      expect(find.text('Search: dog (2)'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
+      await tester.pumpAndSettle();
+      await search(tester, 'dog');
+      await tester.longPress(find.byKey(const ValueKey(2)).hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Search: dog (2)'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Pets (40)'), findsOneWidget);
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      expect(canLeaveApp(tester), isTrue);
+    });
+
+    testWidgets('GAL-29 an order chosen in a result is that of the tab below', (tester) async {
+      final photos = FakePhotos(40);
+      await start(tester, photos: photos);
+      await search(tester, 'dog');
+      await tester.tap(find.text('Date').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Size'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Size').hitTestable(), findsOneWidget);
+      expect(photos.sources.last, isA<CameraPhotos>());
+    });
+
+    testWidgets('SEA-18 a result that became empty offers to change it', (tester) async {
+      final photos = FakePhotos(40);
+      await start(tester, photos: photos);
+      await filter(tester, 'cat');
+      photos
+        ..filtered = []
+        ..changed.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing was found for “cat”.'), findsOneWidget);
+      await tester.tap(find.text('Change filter'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'cat'), findsOneWidget);
+    });
+
+    testWidgets('ALB-1 to ALB-3 conditions are saved as an album and open with their order', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(500, 1600);
+      addTearDown(tester.view.reset);
+      final photos = FakePhotos(40)
+        ..contents = [folderContent('DCIM/Camera', images: 40), folderContent('Pictures/Pets', images: 4)];
+      await start(tester, photos: photos);
+      Future<void> saveAs(String offered) async {
+        await tester.tap(find.byTooltip('More').hitTestable());
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save as album'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(TextField, offered), findsOneWidget);
+      }
+
+      await tester.tap(find.text('More').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Filter'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Find'), 'cat');
+      await tester.pump(const Duration(milliseconds: 400));
+      await saveAs('cat');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, ['save cat in DCIM/Camera']);
+      // The suggested name is not in use, and one in use is not simply overwritten.
+      await saveAs('cat 2');
+      await tester.enterText(find.widgetWithText(TextField, 'cat 2'), 'cat');
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, hasLength(1));
+      expect(find.text('Save as album'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Replace'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, hasLength(2));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Albums'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AlbumTile, 'cat'));
+      await tester.pumpAndSettle();
+      expect(find.text('cat (2)'), findsOneWidget);
+      expect((photos.sources.last as FilteredPhotos).filter.words, 'cat');
+    });
   });
 
   group('commands', () {

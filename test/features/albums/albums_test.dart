@@ -5,6 +5,7 @@ import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 
 import '../../fakes.dart';
@@ -15,10 +16,12 @@ void main() {
   late AlbumsController controller;
   var mayChangeFiles = true;
   var hidden = 0;
+  var searches = 0;
 
   setUp(() async {
     mayChangeFiles = true;
     hidden = 0;
+    searches = 0;
     photos = FakePhotos(4)
       ..contents = [
         folderContent('Pictures/Friends', images: 3, time: 3000),
@@ -55,6 +58,7 @@ void main() {
             openedBuilder: (context, album) => Text('photos of ${albumName(album, AppLocalizations.of(context))}'),
             askForFiles: () async => mayChangeFiles,
             onHidden: () => hidden++,
+            onSearch: () => searches++,
             onSettings: () {},
           ),
         ),
@@ -254,7 +258,7 @@ void main() {
     photos.changed.add(null);
     await tester.pumpAndSettle();
     expect(find.text('photos of Pets'), findsNothing);
-    expect(find.text('The album has no more photos.'), findsOneWidget);
+    expect(find.text('The album is gone or has no more photos.'), findsOneWidget);
     expect(find.text('Friends'), findsOneWidget);
   });
 
@@ -300,5 +304,42 @@ void main() {
     await open(tester);
     expect(find.text('no albums'), findsOneWidget);
     expect(find.byTooltip('New album'), findsOneWidget);
+  });
+
+  testWidgets('ALB-3, ALB-10, COL-13 a saved album can be renamed and deleted, but not hidden', (tester) async {
+    const id = SavedAlbumId(volume: 'primary', path: 'Pictures/Cats.spalbum');
+    photos.saved = [
+      (
+        const SavedAlbum(
+          id: id,
+          filter: PhotoFilter(words: 'cat'),
+          order: SortOrder.initial,
+          created: 1,
+        ),
+        PhotoGroup.empty,
+      ),
+    ];
+    await open(tester);
+    await tester.longPress(tileOf('Cats'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hide'), findsNothing);
+    expect(find.text('Hide from all apps'), findsNothing);
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Dogs');
+    await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+    await tester.pumpAndSettle();
+    await choose(tester, 'Dogs', 'Delete');
+    expect(find.textContaining('photos'), findsWidgets);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(photos.commands, ['rename Cats to Dogs', 'delete Dogs']);
+    expect(tileOf('Dogs'), findsNothing);
+  });
+
+  testWidgets('SEA-16 the search bar opens the search', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Search'));
+    expect(searches, 1);
   });
 }
