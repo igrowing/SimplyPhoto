@@ -20,7 +20,7 @@ class PhotoDream : DreamService() {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         setContentView(view)
-        val uri = preferences(this).getString(KEY, null)?.let(Uri::parse) ?: return
+        val uri = chosen(this)?.let(Uri::parse) ?: return
         val screen = resources.displayMetrics
         thread {
             // A photo that is gone leaves the screen black (VIE-29).
@@ -38,7 +38,10 @@ class PhotoDream : DreamService() {
 
         private fun preferences(context: Context) = context.getSharedPreferences("screen_saver", Context.MODE_PRIVATE)
 
-        /** Remembers the photo to show. */
-        fun choose(context: Context, uri: Uri) = preferences(context).edit().putString(KEY, uri.toString()).apply()
+        /** Remembers the photo to show, null for none. */
+        fun choose(context: Context, uri: Uri?) = preferences(context).edit().putString(KEY, uri?.toString()).apply()
+
+        /** Address of the photo to show. */
+        fun chosen(context: Context): String? = preferences(context).getString(KEY, null)
     }
 }

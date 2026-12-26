@@ -315,6 +315,216 @@ void main() {
     expect(await shown(), ['a.jpg']);
   });
 
+  group('albums:', () {
+    late Directory storage;
+
+    PhotoFolder at(String path) => PhotoFolder(volume: 'primary', path: path, count: 0);
+
+    /// Creates a file for each path and tells the index.
+    Future<void> fill(List<String> paths) async {
+      for (final path in paths) {
+        await File(p.join(storage.path, path)).create(recursive: true);
+      }
+      index.rows = [
+        for (final (i, path) in paths.indexed) mediaRow(i + 1, path, modified: 1000 + i, isVideo: path.endsWith('mp4')),
+      ];
+      await updater.update();
+    }
+
+    /// The index sees what the disk holds, as after a scan.
+    void followDisk() => index.onScan = () {
+      final files = [
+        for (final file in storage.listSync(recursive: true).whereType<File>())
+          p.posix.joinAll(p.split(p.relative(file.path, from: storage.path))),
+      ];
+      // Moving a folder does not change the date of its files.
+      final dates = {for (final row in index.rows) p.posix.basename(row.path): row.modified};
+      index.rows = [
+        for (final (i, path) in files.indexed) mediaRow(100 + i, path, modified: dates[p.posix.basename(path)]),
+      ];
+    };
+
+    Future<List<String>> namesOf(AlbumId album) async {
+      final list = await photos.photos(AlbumPhotos(album), const SortOrder(SortField.name, descending: false));
+      return [for (var i = 0; i < list.length; i++) (await photos.details(list[i].id))?.name ?? '?'];
+    }
+
+    Matcher refuses(FolderProblem problem) =>
+        throwsA(isA<FolderException>().having((e) => e.problem, 'problem', problem));
+
+    setUp(() async {
+      storage = await Directory(p.join(folder.path, 'storage')).create();
+      index.roots = {'primary': storage.path};
+    });
+
+    test('COL-7, COL-9 an album shows its own photos only, a messenger all its folders', () async {
+      await fill([
+        'Pictures/Pets/a.jpg',
+        'Pictures/Pets/Birds/b.jpg',
+        'Pictures/Pets/c.mp4',
+        'WhatsApp/Media/WhatsApp Images/d.jpg',
+        'WhatsApp/Media/WhatsApp Images/Sent/e.jpg',
+        'DCIM/Camera/f.jpg',
+      ]);
+      expect(await namesOf(FolderAlbumId(at('Pictures/Pets'))), ['a.jpg', 'c.mp4']);
+      expect(await namesOf(const MessengerAlbumId(Messenger.whatsApp)), unorderedEquals(['d.jpg', 'e.jpg']));
+      expect(await namesOf(const FixedAlbumId(FixedAlbum.allPhotos)), hasLength(5));
+      expect(await namesOf(const FixedAlbumId(FixedAlbum.allVideos)), ['c.mp4']);
+      expect(await namesOf(const FixedAlbumId(FixedAlbum.everything)), hasLength(6));
+    });
+
+    test('COL-3 a folder counts its photos and videos and knows the newest', () async {
+      await fill([for (var i = 0; i < 6; i++) 'Pictures/Pets/$i.jpg', 'Pictures/Pets/v.mp4', 'Pictures/x.jpg']);
+      final contents = {for (final content in await photos.folderContents()) content.folder.path: content};
+      final pets = contents['Pictures/Pets'] ?? (throw StateError('no pets'));
+      expect((pets.images, pets.videos, pets.bytes, pets.folder.count), (6, 1, 70, 7));
+      final names = [for (final photo in pets.cover) (await photos.details(photo.entry.id))?.name];
+      expect(names, ['5.jpg', '4.jpg', '3.jpg', '2.jpg', 'v.mp4']);
+      expect(contents['Pictures']?.images, 1);
+    });
+
+    test('COL-13 a hidden album is hidden everywhere, its subfolders are not', () async {
+      await fill(['Pictures/Pets/a.jpg', 'Pictures/Pets/Birds/b.jpg', 'Viber/media/Viber Images/c.jpg']);
+      photos.options = const LibraryOptions()
+          .withHidden(FolderAlbumId(at('pictures/pets')), isHidden: true)
+          .withHidden(const MessengerAlbumId(Messenger.viber), isHidden: true);
+      expect(await namesOf(const FixedAlbumId(FixedAlbum.everything)), ['b.jpg']);
+      expect(await namesOf(FolderAlbumId(at('Pictures/Pets'))), isEmpty);
+      expect([for (final folder in await photos.folders()) folder.path], ['Pictures/Pets/Birds']);
+      expect([for (final content in await photos.folderContents()) content.folder.path], ['Pictures/Pets/Birds']);
+      expect([
+        for (final folder in await photos.hiddenFolders()) (folder.path, folder.count),
+      ], unorderedEquals([('Pictures/Pets', 1), ('Viber/media/Viber Images', 1)]));
+      photos.options = const LibraryOptions();
+      expect(await namesOf(const FixedAlbumId(FixedAlbum.everything)), hasLength(3));
+    });
+
+    test('VIE-29 tells whether a photo may still be shown', () async {
+      await fill(['Pictures/Pets/a.jpg']);
+      expect(await photos.isShown('content://media/external/images/media/1'), isTrue);
+      expect(await photos.isShown('content://media/external/images/media/2'), isFalse);
+      photos.options = const LibraryOptions().withHidden(FolderAlbumId(at('Pictures/Pets')), isHidden: true);
+      expect(await photos.isShown('content://media/external/images/media/1'), isFalse);
+    });
+
+    test('LIB-17 photos of a renamed folder and of its subfolders stay the same photos', () async {
+      await fill(['Pictures/Pets/a.jpg', 'Pictures/Pets/Birds/b.jpg', 'Pictures/Pets2/c.jpg']);
+      await db.execute('UPDATE photo SET rating = 4');
+      final before = {for (final row in await db.getAll('SELECT id, path FROM photo')) row['path']: row['id']};
+      followDisk();
+      final renamed = await photos.renameFolder(at('Pictures/Pets'), 'Animals');
+      expect(renamed.path, 'Pictures/Animals');
+      await updater.update();
+      final after = {
+        for (final row in await db.getAll('SELECT id, path, rating FROM photo WHERE missing_since IS NULL'))
+          row['path']: (row['id'], row['rating']),
+      };
+      expect(after, {
+        'Pictures/Animals/a.jpg': (before['Pictures/Pets/a.jpg'], 4),
+        'Pictures/Animals/Birds/b.jpg': (before['Pictures/Pets/Birds/b.jpg'], 4),
+        'Pictures/Pets2/c.jpg': (before['Pictures/Pets2/c.jpg'], 4),
+      });
+      expect(File(p.join(storage.path, 'Pictures/Animals/Birds/b.jpg')).existsSync(), isTrue);
+      expect(index.scans, hasLength(1));
+    });
+
+    test('13.2 a folder can get another case or a path', () async {
+      await fill(['Pictures/pets/a.jpg']);
+      followDisk();
+      await photos.renameFolder(at('Pictures/pets'), 'Pets');
+      expect(Directory(p.join(storage.path, 'Pictures')).listSync().map((f) => p.basename(f.path)), ['Pets']);
+      final moved = await photos.renameFolder(at('Pictures/Pets'), 'Family/2024/Pets');
+      expect(await namesOf(FolderAlbumId(moved)), ['a.jpg']);
+      expect(File(p.join(storage.path, 'Family/2024/Pets/a.jpg')).existsSync(), isTrue);
+    });
+
+    test('13.2 a rename that fails changes nothing', () async {
+      await fill(['Pictures/Pets/a.jpg', 'Pictures/Friends/b.jpg']);
+      final pets = at('Pictures/Pets');
+      await expectLater(photos.renameFolder(pets, 'friends'), refuses(FolderProblem.exists));
+      await expectLater(photos.renameFolder(pets, 'a:b'), refuses(FolderProblem.name));
+      await expectLater(photos.renameFolder(at('Pictures/Gone'), 'New'), refuses(FolderProblem.failed));
+      // The library refuses the new names.
+      await db.execute(
+        "CREATE TRIGGER refuse BEFORE UPDATE OF path ON photo BEGIN SELECT raise(ABORT, 'refused'); END",
+      );
+      await expectLater(photos.renameFolder(pets, 'Animals'), throwsA(anything));
+      await db.execute('DROP TRIGGER refuse');
+      expect(File(p.join(storage.path, 'Pictures/Pets/a.jpg')).existsSync(), isTrue);
+      expect(await namesOf(FolderAlbumId(pets)), ['a.jpg']);
+    });
+
+    test('COL-22 creates a real folder in Pictures, but none that exists or may not be named so', () async {
+      final folder = await photos.createFolder('Holiday');
+      expect(folder.path, 'Pictures/Holiday');
+      expect(await photos.folderExists(folder), isTrue);
+      await expectLater(photos.createFolder('Holiday'), refuses(FolderProblem.exists));
+      await expectLater(photos.createFolder('.hidden'), refuses(FolderProblem.name));
+      await expectLater(photos.createFolder('../Holiday2'), refuses(FolderProblem.name));
+      index.roots = {};
+      await expectLater(photos.createFolder('Other'), refuses(FolderProblem.failed));
+    });
+
+    test('COL-12 removes a folder only if nothing is in it', () async {
+      await fill(['Pictures/Pets/a.jpg']);
+      expect(await photos.removeEmptyFolder(at('Pictures/Pets')), isFalse);
+      expect(File(p.join(storage.path, 'Pictures/Pets/a.jpg')).existsSync(), isTrue);
+      final folder = await photos.createFolder('Holiday');
+      expect(await photos.removeEmptyFolder(folder), isTrue);
+      expect(await photos.folderExists(folder), isFalse);
+    });
+
+    test('COL-23 hides with .nomedia only, and shows the folder again', () async {
+      await fill(['Pictures/Pets/a.jpg']);
+      final mark = File(p.join(storage.path, 'Pictures/Pets/.nomedia'));
+      await photos.setHiddenFromAllApps(at('Pictures/Pets'), isHidden: true);
+      expect((mark.existsSync(), mark.lengthSync()), (true, 0));
+      expect(index.scans.single, contains('gone []'));
+      await photos.setHiddenFromAllApps(at('Pictures/Pets'), isHidden: false);
+      expect(mark.existsSync(), isFalse);
+      expect(index.scans.last, contains('.nomedia'));
+      expect(File(p.join(storage.path, 'Pictures/Pets/a.jpg')).existsSync(), isTrue);
+      await photos.setHiddenFromAllApps(at('Pictures/Gone'), isHidden: false);
+      await expectLater(
+        photos.setHiddenFromAllApps(at('Pictures/Gone'), isHidden: true),
+        refuses(FolderProblem.failed),
+      );
+    });
+
+    test('COL-23 says so if the system deletes .nomedia again', () async {
+      await fill(['Pictures/Pets/a.jpg']);
+      index.onScan = () => File(p.join(storage.path, 'Pictures/Pets/.nomedia')).deleteSync();
+      await expectLater(
+        photos.setHiddenFromAllApps(at('Pictures/Pets'), isHidden: true),
+        refuses(FolderProblem.failed),
+      );
+    });
+
+    test('13.2 a command on a folder does not wait until all photos are read', () async {
+      index.rows = [for (var i = 0; i < 3000; i++) mediaRow(i + 1, 'Pictures/Pets/$i.jpg', modified: i + 1)];
+      final reading = updater.update();
+      while (readPaths.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      await photos.createFolder('Holiday');
+      expect(readPaths.length, lessThan(3000));
+      await reading;
+      await updater.update();
+      expect(readPaths.toSet(), hasLength(3000));
+    });
+
+    test('NFR-3 50 000 photos in 500 folders are put into albums in under half a second', () async {
+      index.rows = [
+        for (var i = 0; i < 50000; i++)
+          mediaRow(i, 'Pictures/${i % 500}/$i.mp4', taken: 1600000000000 + i, isVideo: true),
+      ];
+      await updater.update();
+      final watch = Stopwatch()..start();
+      expect(await photos.folderContents(), hasLength(500));
+      expect(watch.elapsedMilliseconds, lessThan(500));
+    });
+  });
+
   test('NFR-3 50 000 photos are sorted in under half a second', () async {
     index.rows = [
       for (var i = 0; i < 50000; i++) mediaRow(i, 'DCIM/Camera/$i.mp4', taken: 1600000000000 + i, isVideo: true),

@@ -15,6 +15,12 @@ abstract interface class PhotoActions {
   /// Makes the photo the one the screen saver shows, and opens the system page to switch it on.
   Future<void> setScreenSaver(PhotoAddress photo);
 
+  /// Address of the photo the screen saver shows, or `null`.
+  Future<String?> screenSaverPhoto();
+
+  /// Lets the screen saver show no photo (VIE-29).
+  Future<void> clearScreenSaver();
+
   /// Makes [part] of the photo the wallpaper, [width] pixels wide (VIE-26).
   Future<void> setWallpaper(
     PhotoAddress photo,
@@ -50,6 +56,12 @@ class AndroidPhotoActions implements PhotoActions {
 
   @override
   Future<void> setScreenSaver(PhotoAddress photo) => _channel.invokeMethod('setScreenSaver', _photo(photo));
+
+  @override
+  Future<String?> screenSaverPhoto() => _channel.invokeMethod<String>('screenSaverPhoto');
+
+  @override
+  Future<void> clearScreenSaver() => _channel.invokeMethod('clearScreenSaver');
 
   @override
   Future<void> setWallpaper(

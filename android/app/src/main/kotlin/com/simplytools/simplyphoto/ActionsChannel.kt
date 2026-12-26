@@ -42,6 +42,8 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
                 PhotoDream.choose(activity, uriOf(call))
                 activity.startActivity(dreamSettings())
             }
+            "screenSaverPhoto" -> answer { PhotoDream.chosen(activity) }
+            "clearScreenSaver" -> answer { PhotoDream.choose(activity, null) }
             "setWallpaper" -> worker.execute {
                 val done = runCatching { setWallpaper(call) }
                 main.post {

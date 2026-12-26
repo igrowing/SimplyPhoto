@@ -14,6 +14,7 @@ import android.media.ExifInterface
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
@@ -26,19 +27,24 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 
 private const val VOLUME = "external"
+private const val NO_MEDIA = ".nomedia"
 private const val MAX_ANIMATION_BYTES = 64L * 1024 * 1024
 
 /** Reads the system media index and its previews. Decides nothing: rules are in Dart. */
 class MediaChannel(private val context: Context, messenger: BinaryMessenger) : EventChannel.StreamHandler {
     private val main = Handler(Looper.getMainLooper())
     private val indexThread = Executors.newSingleThreadExecutor()
+    private val scanThread = Executors.newSingleThreadExecutor()
     private val previewThreads = Executors.newFixedThreadPool(4)
 
     /** Whole photos. Apart from the previews, so that neither waits for the other. */
@@ -71,6 +77,9 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
             }
             "animation" -> run(photoThreads, result) { animation(uriOf(call)) }
             "videoData" -> run(photoThreads, result) { videoData(uriOf(call)) }
+            "scan" -> run(scanThread, result) {
+                scan(call.argument<List<String>>("changed")!!, call.argument<List<String>>("gone")!!)
+            }
             "libraryFolder" -> result.success(context.noBackupFilesDir.path)
             "accent" -> result.success(
                 if (Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_500) else null,
@@ -288,6 +297,41 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         return found
     }
 
+    /**
+     * Makes the index follow folders that were renamed, hidden or shown again. Rows below [gone] whose file is not
+     * there any more are removed. Returns when the system has read the folders, or after 20 seconds.
+     */
+    private fun scan(changed: List<String>, gone: List<String>) {
+        gone.forEach(::forget)
+        val paths = changed.map(::File).flatMap { folder ->
+            // Android 9 reads single files only, and hides a folder when it sees its .nomedia.
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> listOf(folder)
+                File(folder, NO_MEDIA).exists() -> listOf(File(folder, NO_MEDIA))
+                else -> folder.walkTopDown().filter(File::isFile).toList()
+            }
+        }.map(File::getPath)
+        if (paths.isEmpty()) return
+        val open = CountDownLatch(paths.size)
+        MediaScannerConnection.scanFile(context, paths.toTypedArray(), null) { _, _ -> open.countDown() }
+        open.await(20, TimeUnit.SECONDS)
+    }
+
+    private fun forget(path: String) {
+        @Suppress("DEPRECATION") // The only column that gives the path on every version.
+        val data = MediaStore.Files.FileColumns.DATA
+        val pattern = path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
+        val lost = ArrayList<Long>()
+        context.contentResolver.query(
+            files, arrayOf(MediaStore.Files.FileColumns._ID, data), "$data = ? OR $data LIKE ? ESCAPE '\\'",
+            arrayOf(path, pattern), null,
+        )?.use {
+            // The system deletes the file of a removed row, so only rows without a file are removed.
+            while (it.moveToNext()) if (!File(it.getString(1)).exists()) lost += it.getLong(0)
+        }
+        for (id in lost) context.contentResolver.delete(ContentUris.withAppendedId(files, id), null, null)
+    }
+
     @Suppress("DEPRECATION") // Android 9 has no other way.
     private fun oldVideoPreview(uri: Uri): Bitmap {
         val path = context.contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)
@@ -299,7 +343,10 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         observer = object : ContentObserver(main) {
             override fun onChange(selfChange: Boolean) = events.success(null)
-        }.also { context.contentResolver.registerContentObserver(files, true, it) }
+        }.also {
+            // Android 9 reports a new photo under images or video only, not under files.
+            context.contentResolver.registerContentObserver(Uri.parse("content://media/external"), true, it)
+        }
     }
 
     override fun onCancel(arguments: Any?) {
@@ -311,6 +358,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         onCancel(null)
         indexThread.execute(::closeCursor)
         indexThread.shutdown()
+        scanThread.shutdown()
         previewThreads.shutdown()
         photoThreads.shutdown()
     }

@@ -1,0 +1,43 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+/// Name of the file that makes Android leave a folder out of its media index.
+const noMediaName = '.nomedia';
+
+/// Whether there is a folder at [path].
+Future<bool> isFolder(String path) => Directory(path).exists();
+
+/// Whether there is anything at [path].
+Future<bool> isTaken(String path) async => await FileSystemEntity.type(path) != FileSystemEntityType.notFound;
+
+/// Creates the folder [path] and the missing ones above it.
+Future<void> createFolderAt(String path) => Directory(path).create(recursive: true);
+
+/// Moves the folder [from] to [to] on the same storage volume. The folder above [to] is created if it is missing.
+///
+/// The caller makes sure that nothing is at [to]. A name that differs in case only is allowed.
+Future<void> moveFolder(String from, String to) async {
+  await Directory(p.dirname(to)).create(recursive: true);
+  await Directory(from).rename(to);
+}
+
+/// Removes the folder [path] if it is empty. Returns whether it was.
+Future<bool> removeIfEmpty(String path) async {
+  final folder = Directory(path);
+  if (!folder.existsSync()) return true;
+  if (!await folder.list(followLinks: false).isEmpty) return false;
+  // Not recursive: if something appears in this moment, the system refuses.
+  await folder.delete();
+  return true;
+}
+
+/// Creates or removes the empty file that hides [folder] from all apps. An existing one is not changed.
+Future<void> setNoMedia(String folder, {required bool isHidden}) async {
+  final file = File(p.join(folder, noMediaName));
+  if (isHidden) {
+    await file.create();
+  } else if (file.existsSync()) {
+    await file.delete();
+  }
+}

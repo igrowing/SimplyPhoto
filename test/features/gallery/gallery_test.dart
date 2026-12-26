@@ -7,6 +7,7 @@ import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/gallery/gallery_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/photo_preview.dart';
 
 import '../../fakes.dart';
 
@@ -23,7 +24,8 @@ void main() {
     opened.clear();
   });
 
-  Widget gallery(GalleryController controller) => GalleryView(
+  Widget gallery(GalleryController controller, {String? heading}) => GalleryView(
+    heading: heading,
     controller: controller,
     photos: photos,
     settings: appSettings,
@@ -38,6 +40,7 @@ void main() {
     Size size = const Size(400, 800),
     TextDirection direction = TextDirection.ltr,
     double textScale = 1,
+    String? heading,
   }) async {
     tester.view
       ..devicePixelRatio = 1
@@ -59,7 +62,7 @@ void main() {
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
           child: Directionality(textDirection: direction, child: child ?? const SizedBox()),
         ),
-        home: Scaffold(body: gallery(controller)),
+        home: Scaffold(body: gallery(controller, heading: heading)),
       ),
     );
     await tester.pumpAndSettle();
@@ -67,12 +70,12 @@ void main() {
   }
 
   int columns(WidgetTester tester) {
-    final delegate = tester.widget<GridView>(find.byType(GridView)).gridDelegate;
+    final delegate = tester.widget<SliverGrid>(find.byType(SliverGrid)).gridDelegate;
     return delegate is SliverGridDelegateWithFixedCrossAxisCount ? delegate.crossAxisCount : -1;
   }
 
   ScrollController scroll(WidgetTester tester) =>
-      tester.widget<GridView>(find.byType(GridView)).controller ?? (throw StateError('no controller'));
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller ?? (throw StateError('no controller'));
 
   Future<void> pinch(WidgetTester tester, double from, double to) async {
     const centre = Offset(200, 400);
@@ -175,7 +178,7 @@ void main() {
     testWidgets('GAL-15, GAL-16 the handle moves through all photos and shows a label, $direction', (tester) async {
       photos.value = DayValue(DateTime.utc(2024, 5, 17));
       await open(tester, direction: direction);
-      await tester.drag(find.byType(GridView), const Offset(0, -100));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -100));
       await tester.pump();
       final track = tester.getRect(find.byKey(const ValueKey('fast-scroll')));
       expect(direction == TextDirection.ltr ? track.right == 400 : track.left == 0, isTrue);
@@ -197,7 +200,7 @@ void main() {
     photos.value = DayValue(DateTime.utc(2024, 5, 17));
     await open(tester);
     expect(find.text('2024-05-17'), findsNothing);
-    await tester.drag(find.byType(GridView), const Offset(0, -300));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
     await tester.pump();
     await tester.pump();
     expect(find.text('2024-05-17'), findsOneWidget);
@@ -289,5 +292,18 @@ void main() {
     await appSettings.setPhotoGap(12);
     await tester.pumpAndSettle();
     expect(gap(), 12);
+  });
+
+  testWidgets('GAL-37 a heading with the number is above the photos and scrolls away with them', (tester) async {
+    await open(tester, heading: 'Pets', textScale: 1.5);
+    final heading = find.text('Pets (400)');
+    expect(heading, findsOneWidget);
+    expect(tester.getBottomLeft(heading).dy, lessThan(tester.getTopLeft(find.byType(PhotoPreview).first).dy));
+    await tester.tap(find.text('Slideshow'));
+    expect(opened, ['slideshow 0']);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
   });
 }

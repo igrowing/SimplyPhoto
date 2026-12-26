@@ -52,6 +52,8 @@ class GalleryController extends ChangeNotifier {
 
   /// The viewer shows [id] now.
   void showPhoto(PhotoId id) {
+    // The album may be gone while its photo is still open in the viewer.
+    if (_disposed) return;
     _lastViewed = id;
     notifyListeners();
   }

@@ -44,6 +44,7 @@ class LibraryUpdater {
   Timer? _burstTimer;
   Future<void>? _running;
   bool _again = false;
+  int _waiting = 0;
   bool _hasFailed = false;
   bool _disposed = false;
   final _sinceRefresh = Stopwatch();
@@ -84,6 +85,25 @@ class LibraryUpdater {
     if (_hasFailed) throw StateError('The library could not be read again');
   }
 
+  /// Runs [work], which changes files and the library together, while no update runs. An update follows.
+  Future<T> exclusive<T>(Future<T> Function() work) async {
+    _waiting++;
+    // Several may wait, and only one goes on.
+    while (_running != null) {
+      await _running;
+    }
+    _waiting--;
+    final done = Completer<void>();
+    _running = done.future;
+    try {
+      return await work();
+    } finally {
+      _running = null;
+      done.complete();
+      unawaited(update());
+    }
+  }
+
   Future<void> _loop() async {
     do {
       _again = false;
@@ -97,7 +117,7 @@ class LibraryUpdater {
         _hasFailed = true;
         if (!_disposed) _log.severe('The library could not be updated', e, s);
       }
-    } while (_again && !_disposed);
+    } while (_again && !_disposed && _waiting == 0);
     _isReading = false;
     if (!_disposed) _changes.add(null);
   }
@@ -198,7 +218,8 @@ class LibraryUpdater {
     final roots = await _index.volumes();
     // Files that cannot be opened now are left for the next update, so this pass goes strictly downwards.
     (int, int)? after;
-    while (!_disposed) {
+    // What is left is read after a waiting command of the user.
+    while (!_disposed && _waiting == 0) {
       final (modified, id) = after ?? (1 << 62, 0);
       final rows = await _db.getAll(
         'SELECT id, volume, path, kind, index_taken, modified FROM photo '

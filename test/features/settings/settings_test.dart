@@ -120,4 +120,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('All photos were read again in'), findsOneWidget);
   });
+
+  testWidgets('COL-13, COL-23 hidden albums are listed with path and number, and can be shown again', (tester) async {
+    await open(tester);
+    expect(find.text('Hidden albums'), findsNothing);
+    const pets = PhotoFolder(volume: 'primary', path: 'Pictures/Pets', count: 5);
+    const birds = PhotoFolder(volume: 'primary', path: 'Pictures/Birds', count: 4);
+    photos.hidden = const [
+      pets,
+      PhotoFolder(volume: 'primary', path: 'WhatsApp/Media/WhatsApp Images', count: 2),
+      PhotoFolder(volume: 'primary', path: 'WhatsApp/Media/WhatsApp Video', count: 1),
+    ];
+    await settings.setLibrary(
+      const LibraryOptions()
+          .withHidden(const FolderAlbumId(pets), isHidden: true)
+          .withHidden(const MessengerAlbumId(Messenger.whatsApp), isHidden: true),
+    );
+    await settings.setAlbums(const AlbumChoices().withHiddenFromAll(birds, isHidden: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hidden albums'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pictures/Pets'), findsOneWidget);
+    expect(find.textContaining('5 '), findsOneWidget);
+    expect(find.textContaining('3 '), findsOneWidget);
+    expect(find.textContaining('Hidden from all apps'), findsOneWidget);
+    Future<void> showAgain(String name) async {
+      final row = find.ancestor(of: find.text(name), matching: find.byType(ListTile));
+      await tester.tap(find.descendant(of: row, matching: find.text('Show again')));
+      await tester.pumpAndSettle();
+    }
+
+    photos.refusal = const FolderException(FolderProblem.failed);
+    await showAgain('Birds');
+    expect(find.text('The folder could not be changed.'), findsOneWidget);
+    expect(settings.albums.hiddenFromAll, hasLength(1));
+    photos.refusal = null;
+    await showAgain('Birds');
+    expect(photos.commands, ['show Pictures/Birds']);
+    expect(settings.albums.hiddenFromAll, isEmpty);
+    await showAgain('Pets');
+    await showAgain('WhatsApp');
+    expect(settings.library.hidesAlbums, isFalse);
+    expect(find.text('No album is hidden.'), findsOneWidget);
+  });
 }

@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'package:photo_core/src/albums.dart';
 import 'package:photo_core/src/camera_folders.dart';
+import 'package:photo_core/src/folder_rules.dart';
+import 'package:photo_core/src/messengers.dart';
 
 /// A folder with photos in the library.
 class PhotoFolder {
@@ -30,25 +33,43 @@ class LibraryOptions {
     this.showVideos = true,
     this.addedCameraFolders = const {},
     this.removedCameraFolders = const {},
+    this.hiddenFolders = const [],
+    this.hiddenMessengers = const {},
   });
 
   /// Reads what [encode] wrote. Throws a [FormatException] for anything else.
   factory LibraryOptions.decode(String text) {
+    Never refuse() => throw FormatException('Not library options', text);
+    Set<String> strings(List<Object?> list) => {for (final item in list) item is String ? item : refuse()};
     if (jsonDecode(text)
         case {
-          'version': 1,
-          'showVideos': final bool showVideos,
-          'addedCameraFolders': final List<Object?> added,
-          'removedCameraFolders': final List<Object?> removed,
-        }
-        when added.every((key) => key is String) && removed.every((key) => key is String)) {
-      return LibraryOptions(
+              'version': final int version && (1 || 2),
+              'showVideos': final bool showVideos,
+              'addedCameraFolders': final List<Object?> added,
+              'removedCameraFolders': final List<Object?> removed,
+            } &&
+            final Map<String, Object?> all) {
+      final options = LibraryOptions(
         showVideos: showVideos,
-        addedCameraFolders: added.cast<String>().toSet(),
-        removedCameraFolders: removed.cast<String>().toSet(),
+        addedCameraFolders: strings(added),
+        removedCameraFolders: strings(removed),
       );
+      // Version 1 did not know hidden albums.
+      if (version == 1) return options;
+      if (all case {'hiddenFolders': final List<Object?> folders, 'hiddenMessengers': final List<Object?> messengers}) {
+        return options._with(
+          hiddenFolders: [
+            for (final folder in folders)
+              switch (folder) {
+                [final String volume, final String path] => PhotoFolder(volume: volume, path: path, count: 0),
+                _ => refuse(),
+              },
+          ],
+          hiddenMessengers: {for (final name in strings(messengers)) Messenger.values.asNameMap()[name] ?? refuse()},
+        );
+      }
     }
-    throw FormatException('Not library options', text);
+    refuse();
   }
 
   /// Whether videos are shown anywhere (`VID-7`).
@@ -60,6 +81,67 @@ class LibraryOptions {
   /// [PhotoFolder.key] of folders the user took away from the camera's.
   final Set<String> removedCameraFolders;
 
+  /// Folders the user hides in this app (`COL-13`), without their subfolders.
+  final List<PhotoFolder> hiddenFolders;
+
+  /// Messengers whose album the user hides, with all its folders.
+  final Set<Messenger> hiddenMessengers;
+
+  LibraryOptions _with({
+    bool? showVideos,
+    Set<String>? addedCameraFolders,
+    Set<String>? removedCameraFolders,
+    List<PhotoFolder>? hiddenFolders,
+    Set<Messenger>? hiddenMessengers,
+  }) => LibraryOptions(
+    showVideos: showVideos ?? this.showVideos,
+    addedCameraFolders: addedCameraFolders ?? this.addedCameraFolders,
+    removedCameraFolders: removedCameraFolders ?? this.removedCameraFolders,
+    hiddenFolders: hiddenFolders ?? this.hiddenFolders,
+    hiddenMessengers: hiddenMessengers ?? this.hiddenMessengers,
+  );
+
+  /// Whether the user hides any album.
+  bool get hidesAlbums => hiddenFolders.isNotEmpty || hiddenMessengers.isNotEmpty;
+
+  /// Whether no function may show the photos in [folder] (`COL-13`, `LIB-21`).
+  bool isHidden(PhotoFolder folder) =>
+      hiddenFolders.any((hidden) => hidden.key == folder.key) ||
+      hiddenMessengers.isNotEmpty && hiddenMessengers.contains(messengerOf(folder.path));
+
+  /// Options with the album [id] hidden or not. A [FixedAlbumId] cannot be hidden (`COL-14`).
+  LibraryOptions withHidden(AlbumId id, {required bool isHidden}) {
+    switch (id) {
+      case FixedAlbumId():
+        throw ArgumentError.value(id.key, 'id', 'cannot be hidden');
+      case MessengerAlbumId(:final messenger):
+        return _with(
+          hiddenMessengers: isHidden ? {...hiddenMessengers, messenger} : ({...hiddenMessengers}..remove(messenger)),
+        );
+      case FolderAlbumId(:final folder):
+        return _with(
+          hiddenFolders: [
+            for (final other in hiddenFolders)
+              if (other.key != folder.key) other,
+            if (isHidden) folder,
+          ],
+        );
+    }
+  }
+
+  /// Options after the folder [from] became [to]. Its subfolders moved with it.
+  LibraryOptions renamed(PhotoFolder from, PhotoFolder to) {
+    Set<String> moved(Set<String> keys) => {
+      for (final key in keys)
+        key == from.key || key.startsWith('${from.key}/') ? to.key + key.substring(from.key.length) : key,
+    };
+    return _with(
+      addedCameraFolders: moved(addedCameraFolders),
+      removedCameraFolders: moved(removedCameraFolders),
+      hiddenFolders: [for (final folder in hiddenFolders) movedFolder(folder, from: from, to: to)],
+    );
+  }
+
   /// Whether the photos of [folder] belong into the Camera tab (`CAM-2` to `CAM-4`).
   bool isInCameraTab(PhotoFolder folder) =>
       addedCameraFolders.contains(folder.key) ||
@@ -70,26 +152,25 @@ class LibraryOptions {
     final isFound = isCameraFolder(folder.path);
     Set<String> change(Set<String> keys, {required bool contains}) =>
         contains ? {...keys, folder.key} : ({...keys}..remove(folder.key));
-    return LibraryOptions(
-      showVideos: showVideos,
+    return _with(
       addedCameraFolders: change(addedCameraFolders, contains: isIncluded && !isFound),
       removedCameraFolders: change(removedCameraFolders, contains: !isIncluded && isFound),
     );
   }
 
   /// Options with another [showVideos].
-  LibraryOptions withVideos({required bool shown}) => LibraryOptions(
-    showVideos: shown,
-    addedCameraFolders: addedCameraFolders,
-    removedCameraFolders: removedCameraFolders,
-  );
+  LibraryOptions withVideos({required bool shown}) => _with(showVideos: shown);
 
   /// Text form for the settings.
   String encode() => jsonEncode({
-    'version': 1,
+    'version': 2,
     'showVideos': showVideos,
     'addedCameraFolders': addedCameraFolders.toList()..sort(),
     'removedCameraFolders': removedCameraFolders.toList()..sort(),
+    'hiddenFolders': [
+      for (final folder in hiddenFolders) [folder.volume, folder.path],
+    ],
+    'hiddenMessengers': [for (final messenger in hiddenMessengers) messenger.name],
   });
 
   @override

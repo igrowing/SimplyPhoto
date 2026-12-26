@@ -2,10 +2,13 @@
 library;
 
 export 'package:photo_core/src/access.dart';
+export 'package:photo_core/src/albums.dart';
 export 'package:photo_core/src/camera_folders.dart';
+export 'package:photo_core/src/folder_rules.dart';
 export 'package:photo_core/src/grid_geometry.dart';
 export 'package:photo_core/src/histogram.dart';
 export 'package:photo_core/src/library_options.dart';
+export 'package:photo_core/src/messengers.dart';
 export 'package:photo_core/src/metadata/byte_source.dart';
 export 'package:photo_core/src/metadata/camera_data.dart';
 export 'package:photo_core/src/metadata/metadata_reader.dart';

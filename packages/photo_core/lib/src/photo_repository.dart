@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:photo_core/src/albums.dart';
+import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/photo.dart';
 import 'package:photo_core/src/photo_details.dart';
@@ -15,6 +17,15 @@ sealed class PhotoSource {
 final class CameraPhotos extends PhotoSource {
   /// Creates the source.
   const CameraPhotos();
+}
+
+/// The photos of an album (3.4).
+final class AlbumPhotos extends PhotoSource {
+  /// Creates the source.
+  const AlbumPhotos(this.album);
+
+  /// Which album.
+  final AlbumId album;
 }
 
 /// The only way to read and change photos.
@@ -59,8 +70,36 @@ abstract interface class PhotoRepository {
   /// Throws [PhotoUnavailable] if it is not in the library.
   Future<PhotoAddress> address(PhotoId id);
 
+  /// Whether the photo at the [uri] of an earlier [address] is in the library and not hidden.
+  Future<bool> isShown(String uri);
+
   /// All folders with photos, the ones with the most photos first.
   Future<List<PhotoFolder>> folders();
+
+  /// What the folders with photos hold, for the Albums tab.
+  Future<List<FolderContent>> folderContents();
+
+  /// The folders with photos that the [options] hide (`COL-13`).
+  Future<List<PhotoFolder>> hiddenFolders();
+
+  /// Whether [folder] exists now.
+  Future<bool> folderExists(PhotoFolder folder);
+
+  /// Creates a folder for photos (`COL-22`). Throws a [FolderException].
+  Future<PhotoFolder> createFolder(String name);
+
+  /// Gives [folder] another name or path (13.2). Its photos keep everything known about them (`LIB-17`).
+  ///
+  /// Throws a [FolderException]. The folder then has its old name.
+  Future<PhotoFolder> renameFolder(PhotoFolder folder, String text);
+
+  /// Removes [folder] if nothing is in it. Returns whether it was removed.
+  Future<bool> removeEmptyFolder(PhotoFolder folder);
+
+  /// Makes the system leave [folder] and its subfolders out of its media index, or read them again (`COL-23`).
+  ///
+  /// Throws a [FolderException].
+  Future<void> setHiddenFromAllApps(PhotoFolder folder, {required bool isHidden});
 
   /// Reads all photos again (`LIB-19`). Completes when that is done.
   Future<void> rebuild();

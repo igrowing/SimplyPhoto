@@ -38,6 +38,7 @@ class AppSettings extends ChangeNotifier {
       read(_toolbarKey, (text) => settings._toolbarDelay = text == _never ? null : _checkedDelay(int.parse(text))),
       read(_gapKey, (text) => settings._photoGap = _checkedGap(int.parse(text))),
       read(_libraryKey, (text) => settings._library = LibraryOptions.decode(text)),
+      read(_albumsKey, (text) => settings._albums = AlbumChoices.decode(text)),
     ].wait;
     return settings;
   }
@@ -49,6 +50,7 @@ class AppSettings extends ChangeNotifier {
   static const _toolbarKey = 'settings.toolbarDelay';
   static const _gapKey = 'settings.photoGap';
   static const _libraryKey = 'settings.library';
+  static const _albumsKey = 'settings.albums';
   static const _never = 'never';
 
   /// Shortest and longest [slideshowInterval].
@@ -137,5 +139,15 @@ class AppSettings extends ChangeNotifier {
   Future<void> setLibrary(LibraryOptions value) {
     _library = value;
     return _write(_libraryKey, value.encode());
+  }
+
+  /// What the user decided about the Albums tab (3.4).
+  AlbumChoices get albums => _albums;
+  AlbumChoices _albums = const AlbumChoices();
+
+  /// Changes [albums].
+  Future<void> setAlbums(AlbumChoices value) {
+    _albums = value;
+    return _write(_albumsKey, value.encode());
   }
 }

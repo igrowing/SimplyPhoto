@@ -115,6 +115,9 @@ abstract interface class MediaIndex {
 
   /// Technical values of a video.
   Future<VideoData> videoData(String uri);
+
+  /// Makes the system look at folders again. What it knows below [gone] is forgotten, if the files are not there.
+  Future<void> scan({List<String> changed, List<String> gone});
 }
 
 /// [MediaIndex] of Android, the MediaStore.
@@ -174,6 +177,10 @@ class AndroidMediaIndex implements MediaIndex {
 
   @override
   Future<Uint8List?> animation(String uri) => _channel.invokeMethod<Uint8List>('animation', {'uri': uri});
+
+  @override
+  Future<void> scan({List<String> changed = const [], List<String> gone = const []}) =>
+      _channel.invokeMethod('scan', {'changed': changed, 'gone': gone});
 
   @override
   Future<VideoData> videoData(String uri) async {

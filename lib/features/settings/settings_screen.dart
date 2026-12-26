@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/settings/camera_folders_screen.dart';
+import 'package:simplyphoto/features/settings/hidden_albums_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
@@ -189,6 +190,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
+              if (_settings.library.hidesAlbums || _settings.albums.hiddenFromAll.isNotEmpty)
+                ListTile(
+                  title: Text(texts.hiddenAlbums),
+                  onTap: () => unawaited(
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (context) => HiddenAlbumsScreen(settings: _settings, photos: widget.photos),
+                      ),
+                    ),
+                  ),
+                ),
               _Group(texts.groupMaintenance),
               ListTile(
                 title: Text(texts.rebuild),

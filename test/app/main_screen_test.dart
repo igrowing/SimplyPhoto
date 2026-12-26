@@ -4,17 +4,17 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app.dart';
 import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/app/services.dart';
-
+import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 
 import '../fakes.dart';
 
 void main() {
-  Future<void> start(WidgetTester tester, {FakePhotos? photos, FakeAccess? access}) async {
+  Future<void> start(WidgetTester tester, {FakePhotos? photos, FakeAccess? access, FakeActions? actions}) async {
     final store = MemorySettings();
     final services = AppServices(
       appSettings: await AppSettings.load(store),
-      actions: FakeActions(),
+      actions: actions ?? FakeActions(),
       openVideo: (_) async => FakeVideo(),
       photos: photos ?? FakePhotos(40),
       settings: store,
@@ -36,7 +36,7 @@ void main() {
     await start(tester);
     expect(currentTab(tester), MainTab.camera.index);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.byType(GridView), findsOneWidget);
+    expect(find.byType(CustomScrollView), findsOneWidget);
   });
 
   testWidgets('TAB-2 swiping over the photos changes the tab, but not on the Map tab', (tester) async {
@@ -64,9 +64,9 @@ void main() {
 
   testWidgets('TAB-3 the Camera tab keeps its scroll position', (tester) async {
     await start(tester);
-    await tester.drag(find.byType(GridView), const Offset(0, -500));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
     await tester.pumpAndSettle();
-    double offset() => tester.widget<GridView>(find.byType(GridView)).controller?.offset ?? -1;
+    double offset() => tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller?.offset ?? -1;
     final before = offset();
     expect(before, greaterThan(100));
     await tester.tap(find.text('Map'));
@@ -74,6 +74,58 @@ void main() {
     await tester.tap(find.text('Camera'));
     await tester.pumpAndSettle();
     expect(offset(), before);
+  });
+
+  testWidgets('COL-11 an album opens inside the tab; Back or a tap on the tab name returns to the tiles', (
+    tester,
+  ) async {
+    final photos = FakePhotos(40)..contents = [folderContent('Pictures/Pets', images: 40)];
+    await start(tester, photos: photos);
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+    for (final leave in [tester.binding.handlePopRoute, () => tester.tap(find.text('Albums'))]) {
+      await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pets (40)'), findsOneWidget);
+      expect(find.byType(TabBar), findsOneWidget);
+      expect((photos.sources.last as AlbumPhotos).album.key, 'folder:primary:pictures/pets');
+      await leave();
+      await tester.pumpAndSettle();
+      expect(currentTab(tester), MainTab.albums.index);
+      expect(find.text('Pets (40)'), findsNothing);
+      expect(find.text('Pets'), findsOneWidget);
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(currentTab(tester), MainTab.camera.index);
+  });
+
+  testWidgets('VIE-29 the screen saver loses its photo when the album is hidden', (tester) async {
+    final photos = FakePhotos(4)..contents = [folderContent('Pictures/Pets', images: 4)];
+    final actions = FakeActions()..screenSaver = 'test://1';
+    await start(tester, photos: photos, actions: actions);
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+    photos.shownAddresses = {'test://1'};
+    Future<void> hide() async {
+      await tester.longPress(find.widgetWithText(AlbumTile, 'Pets'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hide'));
+      await tester.pumpAndSettle();
+    }
+
+    await hide();
+    expect(actions.screenSaver, 'test://1');
+    photos.shownAddresses = {};
+    photos.contents = [folderContent('Pictures/Birds', images: 1), folderContent('Pictures/Pets/Birds', images: 1)];
+    await tester.tap(find.text('OK'));
+    photos.changed.add(null);
+    await tester.pumpAndSettle();
+    await tester.longPress(find.widgetWithText(AlbumTile, 'Pictures/Birds'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hide'));
+    await tester.pumpAndSettle();
+    expect(actions.screenSaver, isNull);
   });
 
   testWidgets('PRM-1, PRM-4 explains all-files access, and says when access is missing', (tester) async {

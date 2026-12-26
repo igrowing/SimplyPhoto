@@ -1,11 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/access_controller.dart';
 import 'package:simplyphoto/app/kept_padding.dart';
 import 'package:simplyphoto/app/main_screen.dart';
+import 'package:simplyphoto/app/opened_album.dart';
 import 'package:simplyphoto/app/services.dart';
+import 'package:simplyphoto/features/albums/albums_controller.dart';
+import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/gallery/gallery_view.dart';
 import 'package:simplyphoto/features/settings/settings_screen.dart';
@@ -26,6 +31,8 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
+  static final _log = Logger('Home');
+
   late final AccessController _access = AccessController(
     access: widget.services.access,
     settings: widget.services.settings,
@@ -37,6 +44,7 @@ class _HomeState extends State<Home> {
     source: const CameraPhotos(),
     settingsKey: 'camera',
   );
+  late final _albums = AlbumsController(photos: widget.services.photos, settings: widget.services.appSettings);
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -44,6 +52,7 @@ class _HomeState extends State<Home> {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: () => unawaited(_access.refresh()));
     unawaited(_camera.load());
+    unawaited(_albums.load());
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
   }
 
@@ -73,8 +82,8 @@ class _HomeState extends State<Home> {
     return agreed ?? false;
   }
 
-  void _openViewer(int index, {bool isSlideshow = false}) {
-    final list = _camera.photos;
+  void _openViewer(GalleryController gallery, int index, {required bool isSlideshow}) {
+    final list = gallery.photos;
     if (list == null || index >= list.length) return;
     final services = widget.services;
     unawaited(
@@ -86,18 +95,29 @@ class _HomeState extends State<Home> {
             settings: services.appSettings,
             actions: services.actions,
             openVideo: services.openVideo,
-            source: _camera.source,
-            order: _camera.order,
+            source: gallery.source,
+            order: gallery.order,
             list: list,
             index: index,
-            heroScope: _camera,
+            heroScope: gallery,
             isSlideshow: isSlideshow,
-            onShown: _camera.showPhoto,
+            onShown: gallery.showPhoto,
             onSettings: _openSettings,
           ),
         ),
       ),
     );
+  }
+
+  /// The screen saver does not show what the user hid (VIE-29).
+  Future<void> _checkScreenSaver() async {
+    final AppServices(:actions, :photos) = widget.services;
+    try {
+      final photo = await actions.screenSaverPhoto();
+      if (photo != null && !await photos.isShown(photo)) await actions.clearScreenSaver();
+    } on PlatformException catch (e, s) {
+      _log.severe('The photo of the screen saver could not be checked', e, s);
+    }
   }
 
   void _openSettings() => unawaited(
@@ -112,32 +132,36 @@ class _HomeState extends State<Home> {
   void dispose() {
     _lifecycle.dispose();
     _camera.dispose();
+    _albums.dispose();
     _access.dispose();
     super.dispose();
   }
+
+  Widget _buildNoAccess(AppLocalizations texts) => MessageView(
+    icon: Icons.lock_outline,
+    text: texts.noAccess,
+    action: texts.allowAccess,
+    onAction: () => unawaited(_access.ask(_explainAllFiles)),
+  );
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     return KeptPadding(
       child: MainScreen(
+        onLeave: (tab) => tab == MainTab.albums && _albums.close(),
         builder: (context, tab, showTab) => switch (tab) {
           MainTab.camera => GalleryView(
             controller: _camera,
             photos: widget.services.photos,
             settings: widget.services.appSettings,
-            onOpen: _openViewer,
-            onSlideshow: (index) => _openViewer(index, isSlideshow: true),
+            onOpen: (index) => _openViewer(_camera, index, isSlideshow: false),
+            onSlideshow: (index) => _openViewer(_camera, index, isSlideshow: true),
             onSettings: _openSettings,
             empty: ListenableBuilder(
               listenable: _access,
               builder: (context, _) => switch (_access.level) {
-                AccessLevel.none => MessageView(
-                  icon: Icons.lock_outline,
-                  text: texts.noAccess,
-                  action: texts.allowAccess,
-                  onAction: () => unawaited(_access.ask(_explainAllFiles)),
-                ),
+                AccessLevel.none => _buildNoAccess(texts),
                 _ => MessageView(
                   icon: Icons.photo_camera_outlined,
                   text: texts.noCameraPhotos,
@@ -149,7 +173,27 @@ class _HomeState extends State<Home> {
               },
             ),
           ),
-          MainTab.albums || MainTab.map => MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
+          MainTab.albums => AlbumsView(
+            controller: _albums,
+            photos: widget.services.photos,
+            askForFiles: () => _access.askForFiles(_explainAllFiles),
+            onHidden: () => unawaited(_checkScreenSaver()),
+            onSettings: _openSettings,
+            openedBuilder: (context, album) => OpenedAlbum(
+              key: ValueKey(album.id.key),
+              album: album,
+              services: widget.services,
+              onOpen: _openViewer,
+              onSettings: _openSettings,
+            ),
+            empty: ListenableBuilder(
+              listenable: _access,
+              builder: (context, _) => _access.level == AccessLevel.none
+                  ? _buildNoAccess(texts)
+                  : MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
+            ),
+          ),
+          MainTab.map => MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
         },
       ),
     );

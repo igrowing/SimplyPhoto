@@ -86,6 +86,15 @@ class FakeIndex implements MediaIndex {
 
   @override
   Future<VideoData> videoData(String uri) async => const VideoData(bitrate: 1000000);
+
+  final scans = <String>[];
+  void Function()? onScan;
+
+  @override
+  Future<void> scan({List<String> changed = const [], List<String> gone = const []}) async {
+    scans.add('changed $changed gone $gone');
+    onScan?.call();
+  }
 }
 
 MediaRow mediaRow(
@@ -111,6 +120,22 @@ MediaRow mediaRow(
   taken: taken,
   duration: isVideo ? 5000 : null,
 );
+
+/// The content of a folder with numbered photos, the newest at [time].
+FolderContent folderContent(String path, {int images = 0, int videos = 0, int time = 1000, int bytes = 1000}) {
+  CoverPhoto photo(int id, PhotoKind kind) =>
+      CoverPhoto(PhotoEntry(id: PhotoId(id), kind: kind, modified: 1, duration: null), time);
+  return FolderContent(
+    folder: PhotoFolder(volume: 'primary', path: path, count: images + videos),
+    images: images,
+    videos: videos,
+    bytes: bytes,
+    cover: [
+      for (var i = 0; i < images && i < coverSize; i++) photo(i + 1, PhotoKind.image),
+      for (var i = 0; i < videos && i < coverSize; i++) photo(100 + i, PhotoKind.video),
+    ],
+  );
+}
 
 class MemorySettings implements SettingsStore {
   final values = <String, String>{};
@@ -162,6 +187,59 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<PhotoAddress> address(PhotoId id) async => PhotoAddress(uri: 'test://${id.value}', mimeType: 'image/jpeg');
 
+  List<FolderContent> contents = [];
+  List<PhotoFolder> hidden = [];
+
+  /// Folders that exist without photos.
+  final emptyFolders = <String>{};
+  final sources = <PhotoSource>[];
+  final commands = <String>[];
+
+  /// Thrown by the next commands on folders.
+  FolderException? refusal;
+  Set<String> shownAddresses = {};
+
+  void _command(String text) {
+    if (refusal case final refusal?) throw refusal;
+    commands.add(text);
+  }
+
+  @override
+  Future<bool> isShown(String uri) async => shownAddresses.contains(uri);
+
+  @override
+  Future<List<FolderContent>> folderContents() async => contents;
+
+  @override
+  Future<List<PhotoFolder>> hiddenFolders() async => hidden;
+
+  @override
+  Future<bool> folderExists(PhotoFolder folder) async => emptyFolders.contains(folder.key);
+
+  @override
+  Future<PhotoFolder> createFolder(String name) async {
+    _command('create $name');
+    final folder = PhotoFolder(volume: 'primary', path: 'Pictures/$name', count: 0);
+    emptyFolders.add(folder.key);
+    return folder;
+  }
+
+  @override
+  Future<PhotoFolder> renameFolder(PhotoFolder folder, String text) async {
+    _command('rename ${folder.path} to $text');
+    return PhotoFolder(volume: folder.volume, path: renamedPath(folder, text), count: folder.count);
+  }
+
+  @override
+  Future<bool> removeEmptyFolder(PhotoFolder folder) async {
+    _command('remove ${folder.path}');
+    return emptyFolders.remove(folder.key);
+  }
+
+  @override
+  Future<void> setHiddenFromAllApps(PhotoFolder folder, {required bool isHidden}) async =>
+      _command('${isHidden ? 'hide' : 'show'} ${folder.path}');
+
   @override
   Future<List<PhotoFolder>> folders() async => const [
     PhotoFolder(volume: 'primary', path: 'Pictures', count: 9),
@@ -183,6 +261,7 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<PhotoList> photos(PhotoSource source, SortOrder order) async {
     orders.add(order);
+    sources.add(source);
     return PhotoList(
       ids: Int64List.fromList(ids),
       kinds: Uint8List.fromList([for (final id in ids) videos.contains(id) ? 1 : 0]),
@@ -218,6 +297,14 @@ class FakeActions implements PhotoActions {
 
   @override
   Future<void> setScreenSaver(PhotoAddress photo) async => calls.add('screen saver ${photo.uri}');
+
+  String? screenSaver;
+
+  @override
+  Future<String?> screenSaverPhoto() async => screenSaver;
+
+  @override
+  Future<void> clearScreenSaver() async => screenSaver = null;
 
   @override
   Future<void> setWallpaper(

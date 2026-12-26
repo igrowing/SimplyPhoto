@@ -58,6 +58,13 @@ class AccessController extends ChangeNotifier {
     }
   }
 
+  /// Whether files may be changed. If not, the user is asked once more.
+  Future<bool> askForFiles(Future<bool> Function() explainAllFiles) async {
+    if ((await _access.state()).canChangeFiles) return true;
+    await ask(explainAllFiles);
+    return (await _access.state()).canChangeFiles;
+  }
+
   Future<void> _updateLibraryIfAllowed() async {
     // Not awaited to the end: the next question need not wait for all photos.
     if (level != AccessLevel.none) _updateLibrary().ignore();

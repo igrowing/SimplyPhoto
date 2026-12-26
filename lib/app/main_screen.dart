@@ -19,10 +19,14 @@ typedef MainTabBuilder = Widget Function(BuildContext context, MainTab tab, void
 /// The main screen: a line of tabs and below it the content of the chosen one (3.1).
 class MainScreen extends StatefulWidget {
   /// Creates the main screen. It opens on the Camera tab (TAB-4).
-  const MainScreen({required this.builder, super.key});
+  const MainScreen({required this.builder, this.onLeave, super.key});
 
   /// Builds the content of the tabs.
   final MainTabBuilder builder;
+
+  /// Closes what is open inside a tab, such as an album. Called for Back and for a tap on the name of the current
+  /// tab (NAV-2, COL-11). Returns whether there was something to close.
+  final bool Function(MainTab tab)? onLeave;
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -37,6 +41,8 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
     super.dispose();
   }
 
+  bool _leave() => widget.onLeave?.call(MainTab.values[_tabs.index]) ?? false;
+
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
@@ -45,7 +51,7 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
       builder: (context, _) => PopScope<void>(
         canPop: _tabs.index == MainTab.camera.index,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _tabs.animateTo(MainTab.camera.index);
+          if (!didPop && !_leave()) _tabs.animateTo(MainTab.camera.index);
         },
         child: Scaffold(
           body: SafeArea(
@@ -56,6 +62,10 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
                   controller: _tabs,
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
+                  onTap: (_) {
+                    // Another tab would be on its way now.
+                    if (!_tabs.indexIsChanging) _leave();
+                  },
                   tabs: [for (final tab in MainTab.values) Tab(text: _name(tab, texts))],
                 ),
                 Expanded(

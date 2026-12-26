@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/gallery/fast_scroller.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
@@ -22,6 +23,7 @@ class GalleryView extends StatefulWidget {
     required this.onOpen,
     required this.onSlideshow,
     required this.onSettings,
+    this.heading,
     super.key,
   });
 
@@ -45,6 +47,9 @@ class GalleryView extends StatefulWidget {
 
   /// Shown if there are no photos and none are being read.
   final Widget empty;
+
+  /// Name of what is shown, above the first row (GAL-37). The Camera tab has none.
+  final String? heading;
 
   @override
   State<GalleryView> createState() => _GalleryViewState();
@@ -93,7 +98,31 @@ class _GalleryViewState extends State<GalleryView> {
     width: _width,
     columns: columnsFor(width: _width, cellWidth: widget.controller.cellWidth),
     gap: widget.settings.photoGap / MediaQuery.devicePixelRatioOf(context),
+    top: widget.heading == null ? 0 : _headingHeight(context),
   );
+
+  static double _headingHeight(BuildContext context) =>
+      24 + MediaQuery.textScalerOf(context).scale(Theme.of(context).textTheme.titleLarge?.fontSize ?? 22) * 1.4;
+
+  Widget? _buildHeading(BuildContext context, int count) {
+    final heading = widget.heading;
+    if (heading == null) return null;
+    final number = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(count);
+    return Semantics(
+      header: true,
+      child: Container(
+        height: _headingHeight(context),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(
+          AppLocalizations.of(context).albumHeading(heading, number),
+          style: Theme.of(context).textTheme.titleLarge,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
 
   Future<String> _labelAt(double offset) async {
     final texts = AppLocalizations.of(context);
@@ -209,7 +238,16 @@ class _GalleryViewState extends State<GalleryView> {
         return MessageView(icon: Icons.error_outline, text: texts.photosFailed);
       }
       if (list == null) return const SizedBox.shrink();
-      if (list.isEmpty) return widget.controller.isReading ? const _Reading() : widget.empty;
+      if (list.isEmpty) {
+        if (widget.controller.isReading && widget.heading == null) return const _Reading();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ?_buildHeading(context, 0),
+            Expanded(child: widget.empty),
+          ],
+        );
+      }
       final order = widget.controller.order;
       final name = _name(order.field, texts);
       final bottom = photoToolbarHeight + MediaQuery.paddingOf(context).bottom;
@@ -231,6 +269,8 @@ class _GalleryViewState extends State<GalleryView> {
                     scroll: _scroll,
                     bottomPadding: bottom,
                     gap: _grid(context).gap,
+                    headingHeight: _grid(context).top,
+                    heading: _buildHeading(context, list.length),
                     onOpen: widget.onOpen,
                   ),
                 ),

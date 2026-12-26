@@ -21,6 +21,8 @@ class PhotoGrid extends StatefulWidget {
     required this.bottomPadding,
     required this.gap,
     required this.onOpen,
+    this.heading,
+    this.headingHeight = 0,
     super.key,
   });
 
@@ -44,6 +46,12 @@ class PhotoGrid extends StatefulWidget {
 
   /// Called with the number of the photo the user tapped (GAL-8).
   final ValueChanged<int> onOpen;
+
+  /// Lies above the first row and scrolls away with the photos (GAL-37).
+  final Widget? heading;
+
+  /// Height of [heading], 0 without one.
+  final double headingHeight;
 
   @override
   State<PhotoGrid> createState() => _PhotoGridState();
@@ -100,7 +108,7 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
     final grid = _grid;
     if (pinch == null || grid == null) return;
     final columns = columnsAfterPinch(columns: pinch.columns, scale: pinch.scale);
-    final settled = GridGeometry(width: grid.width, columns: columns, gap: grid.gap);
+    final settled = GridGeometry(width: grid.width, columns: columns, gap: grid.gap, top: grid.top);
     _settleFrom = (pinch.cell * pinch.scale / settled.cell).clamp(0.5, 2);
     _settleFocus = pinch.focus;
     setState(() {
@@ -162,7 +170,12 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
       },
       child: LayoutBuilder(
         builder: (context, box) {
-          final grid = GridGeometry(width: box.maxWidth, columns: _columns(box.maxWidth, gap), gap: gap);
+          final grid = GridGeometry(
+            width: box.maxWidth,
+            columns: _columns(box.maxWidth, gap),
+            gap: gap,
+            top: widget.headingHeight,
+          );
           _keepPlace(grid, box.maxHeight);
           final list = widget.list;
           final pinch = _pinch;
@@ -176,27 +189,34 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
               alignment: Alignment.topLeft,
               child: child,
             ),
-            child: GridView.builder(
+            child: CustomScrollView(
               controller: widget.scroll,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.only(bottom: widget.bottomPadding),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: grid.columns,
-                mainAxisSpacing: gap,
-                crossAxisSpacing: gap,
-              ),
-              itemCount: list.length,
-              itemBuilder: (context, index) => _Cell(
-                key: ValueKey(list.ids[index]),
-                scope: widget.controller,
-                onTap: () => widget.onOpen(index),
-                photos: widget.photos,
-                entry: list[index],
-                side: grid.cell,
-                description: list[index].kind == PhotoKind.video
-                    ? texts.videoNumber(index + 1, list.length)
-                    : texts.photoNumber(index + 1, list.length),
-              ),
+              slivers: [
+                if (widget.heading case final heading?) SliverToBoxAdapter(child: heading),
+                SliverPadding(
+                  padding: EdgeInsets.only(bottom: widget.bottomPadding),
+                  sliver: SliverGrid.builder(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: grid.columns,
+                      mainAxisSpacing: gap,
+                      crossAxisSpacing: gap,
+                    ),
+                    itemCount: list.length,
+                    itemBuilder: (context, index) => _Cell(
+                      key: ValueKey(list.ids[index]),
+                      scope: widget.controller,
+                      onTap: () => widget.onOpen(index),
+                      photos: widget.photos,
+                      entry: list[index],
+                      side: grid.cell,
+                      description: list[index].kind == PhotoKind.video
+                          ? texts.videoNumber(index + 1, list.length)
+                          : texts.photoNumber(index + 1, list.length),
+                    ),
+                  ),
+                ),
+              ],
             ),
           );
         },
