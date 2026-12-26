@@ -659,8 +659,10 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final route = ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation;
+    final theme = Theme.of(context);
+    final bars = theme.brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
     return AnnotatedRegion(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      value: bars.copyWith(statusBarColor: Colors.transparent),
       child: ScaffoldMessenger(
         key: _messenger,
         child: Scaffold(
@@ -696,7 +698,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
                     builder: (context, box) {
                       _size = box.biggest;
                       return _controller.current == null
-                          ? const ColoredBox(color: Colors.black)
+                          ? ColoredBox(color: theme.colorScheme.surface)
                           : _buildLayers(context, route);
                     },
                   ),
@@ -710,6 +712,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   }
 
   Widget _buildLayers(BuildContext context, Animation<double> route) {
+    final ground = Theme.of(context).colorScheme.surface;
     final isWide = _size.width > _size.height;
     final padding = MediaQuery.paddingOf(context);
     final bottom = isWide || !_controller.isToolbarShown ? padding.bottom : photoToolbarHeight + padding.bottom;
@@ -718,7 +721,10 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       children: [
         ListenableBuilder(
           listenable: Listenable.merge([route, _lift]),
-          builder: (context, _) => ColoredBox(color: Colors.black.withValues(alpha: route.value * (1 - _liftShare))),
+          builder: (context, _) => ColoredBox(
+            key: const ValueKey('viewer-ground'),
+            color: ground.withValues(alpha: route.value * (1 - _liftShare)),
+          ),
         ),
         FadeTransition(opacity: route, child: _buildPages(context)),
         _buildVideoControls(bottom: bottom),

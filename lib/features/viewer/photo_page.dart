@@ -349,9 +349,9 @@ class _Unreadable extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.broken_image_outlined, size: 48, color: Colors.white70),
+        Icon(Icons.broken_image_outlined, size: 48, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(height: 12),
-        Text(AppLocalizations.of(context).photoUnreadable, style: const TextStyle(color: Colors.white)),
+        Text(AppLocalizations.of(context).photoUnreadable),
       ],
     ),
   );

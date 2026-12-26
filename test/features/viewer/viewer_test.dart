@@ -48,6 +48,7 @@ void main() {
     bool isSlideshow = false,
     Size size = const Size(400, 800),
     TextDirection direction = TextDirection.ltr,
+    Brightness brightness = Brightness.light,
   }) async {
     tester.view
       ..devicePixelRatio = 1
@@ -58,6 +59,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        theme: ThemeData(brightness: brightness),
         builder: (context, child) => Directionality(textDirection: direction, child: child ?? const SizedBox()),
         home: Builder(
           builder: (context) => TextButton(
@@ -461,10 +463,45 @@ void main() {
     expect(copied, 'DCIM/Camera/1.jpg');
     expect(find.text('Copied'), findsOneWidget);
     expect(find.byType(HistogramView), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilterChip, 'Green'));
+    await tester.tap(find.text('Green'));
     await settle(tester);
     expect(store.values['viewer.histogram.hidden'], 'green');
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('LOK-1 the ground of the viewer and its toolbar have the same theme, ${brightness.name}', (
+      tester,
+    ) async {
+      await open(tester, brightness: brightness);
+      final colors = Theme.of(tester.element(find.text('Share'))).colorScheme;
+      final ground = tester.widget<ColoredBox>(find.byKey(const ValueKey('viewer-ground')));
+      expect(ground.color, colors.surface);
+      final bars = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+        find.byWidgetPredicate((widget) => widget is AnnotatedRegion<SystemUiOverlayStyle>).last,
+      );
+      expect(bars.value.statusBarIconBrightness, isNot(brightness));
+    });
+
+    testWidgets('DET-9 small boxes lie on the histogram, whose ground is 80 % transparent, ${brightness.name}', (
+      tester,
+    ) async {
+      // The font of the tests is wide.
+      await open(tester, brightness: brightness, size: const Size(600, 900));
+      await drag(tester, const Offset(0, 100));
+      final histogram = tester.getRect(find.byType(HistogramView));
+      expect(find.byType(Checkbox), findsNWidgets(4));
+      for (final name in ['Red', 'Green', 'Blue', 'Brightness']) {
+        expect(tester.getRect(find.text(name)).height, lessThan(24));
+        expect(tester.getRect(find.text(name)).bottom, lessThan(histogram.top + 48));
+      }
+      final ground = tester.widget<ColoredBox>(find.byKey(const ValueKey('histogram-ground')));
+      expect(ground.color, Theme.of(tester.element(find.text('Red'))).colorScheme.surface.withValues(alpha: 0.2));
+      // Nothing less transparent lies behind it.
+      final behind = find.ancestor(of: find.byType(HistogramView), matching: find.byType(Material));
+      final panel = find.descendant(of: find.byType(DetailsPanel), matching: behind, matchRoot: true);
+      expect(tester.widgetList<Material>(panel).every((ground) => ground.type == MaterialType.transparency), isTrue);
+    });
+  }
 
   testWidgets('NFR-18 a screen reader does not hear that the photo on the next page is broken', (tester) async {
     final handle = tester.ensureSemantics();

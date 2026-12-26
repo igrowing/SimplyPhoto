@@ -48,7 +48,10 @@ class _FastScrollerState extends State<FastScroller> {
 
   bool _onScroll(ScrollNotification notification) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) return false;
-    if (notification is ScrollUpdateNotification && notification.metrics.maxScrollExtent > 0) _show();
+    if (notification is ScrollUpdateNotification && notification.metrics.maxScrollExtent > 0) {
+      _show();
+      unawaited(_ask(notification.metrics.pixels.clamp(0, notification.metrics.maxScrollExtent)));
+    }
     return false;
   }
 
@@ -67,7 +70,6 @@ class _FastScrollerState extends State<FastScroller> {
     final share = ((y - _handleHeight / 2) / math.max(1, track - _handleHeight)).clamp(0.0, 1.0);
     final offset = share * position.maxScrollExtent;
     widget.scroll.jumpTo(offset);
-    unawaited(_ask(offset));
   }
 
   /// Asks for the label. While one answer is awaited only the latest place counts.
@@ -139,7 +141,7 @@ class _FastScrollerState extends State<FastScroller> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (_isDragging && _label.isNotEmpty)
+                              if (_label.isNotEmpty)
                                 Flexible(
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(

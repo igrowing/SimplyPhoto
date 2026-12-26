@@ -53,6 +53,7 @@ class VideoControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => switch (controller.stateOf(id)) {
@@ -60,12 +61,15 @@ class VideoControls extends StatelessWidget {
           child: IconButton.filled(
             tooltip: texts.play,
             iconSize: 48,
-            style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+            style: IconButton.styleFrom(
+              backgroundColor: colors.surface.withValues(alpha: 0.8),
+              foregroundColor: colors.onSurface,
+            ),
             onPressed: onPlay,
             icon: const Icon(Icons.play_arrow),
           ),
         ),
-        VideoState.opening => const Center(child: CircularProgressIndicator(color: Colors.white)),
+        VideoState.opening => const Center(child: CircularProgressIndicator()),
         VideoState.playing => const SizedBox.shrink(),
         VideoState.paused => switch (controller.playback) {
           final playback? => Align(
@@ -91,12 +95,13 @@ class _Controls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
-    const style = TextStyle(color: Colors.white, fontFeatures: [FontFeature.tabularFigures()]);
+    final colors = Theme.of(context).colorScheme;
+    const style = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
     // Video controls are the same in every language (NFR-16).
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Material(
-        color: Colors.black54,
+        color: colors.surface.withValues(alpha: 0.8),
         child: SafeArea(
           top: false,
           bottom: false,
@@ -134,7 +139,9 @@ class _Controls extends StatelessWidget {
                   },
                 ),
                 IconButtonTheme(
-                  data: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: Colors.white, iconSize: 32)),
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(foregroundColor: colors.onSurface, iconSize: 32),
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [

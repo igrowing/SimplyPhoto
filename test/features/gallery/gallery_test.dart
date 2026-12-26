@@ -191,6 +191,19 @@ void main() {
     });
   }
 
+  testWidgets('GAL-16 the label is beside the handle on any scroll, not only while the handle is dragged', (
+    tester,
+  ) async {
+    photos.value = DayValue(DateTime.utc(2024, 5, 17));
+    await open(tester);
+    expect(find.text('2024-05-17'), findsNothing);
+    await tester.drag(find.byType(GridView), const Offset(0, -300));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('2024-05-17'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+  });
+
   testWidgets('6.5 the last row can be scrolled above the toolbar', (tester) async {
     await open(tester);
     scroll(tester).jumpTo(scroll(tester).position.maxScrollExtent);

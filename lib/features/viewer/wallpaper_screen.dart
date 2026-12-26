@@ -96,9 +96,9 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
-    final surface = Theme.of(context).colorScheme.surface.withValues(alpha: 0.8);
+    final surface = Theme.of(context).colorScheme.surface;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: surface,
       body: LayoutBuilder(
         builder: (context, box) {
           _centre(box.biggest);
@@ -122,16 +122,14 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                     ),
                     fit: BoxFit.fill,
                     excludeFromSemantics: true,
-                    errorBuilder: (_, _, _) => Center(
-                      child: Text(texts.photoUnreadable, style: const TextStyle(color: Colors.white)),
-                    ),
+                    errorBuilder: (_, _, _) => Center(child: Text(texts.photoUnreadable)),
                   ),
                 ),
               ),
               Align(
                 alignment: Alignment.topCenter,
                 child: Material(
-                  color: surface,
+                  color: surface.withValues(alpha: 0.8),
                   child: SafeArea(
                     bottom: false,
                     child: Row(
@@ -147,10 +145,7 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
               Align(
                 alignment: Alignment.bottomCenter,
                 child: _isBusy
-                    ? const Padding(
-                        padding: EdgeInsets.all(48),
-                        child: CircularProgressIndicator(color: Colors.white),
-                      )
+                    ? const Padding(padding: EdgeInsets.all(48), child: CircularProgressIndicator())
                     : PhotoToolbar(
                         buttons: [
                           ToolbarButton(

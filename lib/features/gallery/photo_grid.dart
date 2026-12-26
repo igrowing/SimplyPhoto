@@ -261,20 +261,24 @@ class _VideoBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final duration = this.duration;
+    final colors = Theme.of(context).colorScheme;
     return ExcludeSemantics(
       child: DecoratedBox(
-        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(
+          color: colors.surface.withValues(alpha: 0.8),
+          borderRadius: BorderRadius.circular(10),
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.play_arrow, size: 14, color: Colors.white),
+              Icon(Icons.play_arrow, size: 14, color: colors.onSurface),
               if (duration != null)
                 Text(
                   formatDuration(duration),
                   textScaler: TextScaler.noScaling,
-                  style: const TextStyle(color: Colors.white, fontSize: 11),
+                  style: TextStyle(color: colors.onSurface, fontSize: 11),
                 ),
             ],
           ),

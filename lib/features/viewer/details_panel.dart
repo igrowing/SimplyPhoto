@@ -53,35 +53,64 @@ class _DetailsPanelState extends State<DetailsPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
-    child: SafeArea(
-      bottom: false,
-      right: false,
+  Widget build(BuildContext context) {
+    final ground = Theme.of(context).colorScheme.surface.withValues(alpha: 0.8);
+    final safe = MediaQuery.paddingOf(context);
+    final side = EdgeInsets.only(left: safe.left);
+    // The histogram is more transparent than the text (DET-9), so each part brings its own ground.
+    return Material(
+      type: MaterialType.transparency,
       child: FutureBuilder(
         future: _details,
         builder: (context, snapshot) {
           final texts = AppLocalizations.of(context);
           final details = snapshot.data;
-          final isDone = snapshot.connectionState == ConnectionState.done;
-          if (details == null && isDone) {
-            return Padding(padding: const EdgeInsets.all(16), child: Text(texts.detailsFailed));
-          }
-          return ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(vertical: 8),
+          final hasFailed = details == null && snapshot.connectionState == ConnectionState.done;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (details != null)
-                for (final (label, value) in detailRows(details, texts))
-                  _Row(label: label, value: value, onCopy: () => unawaited(_copy(value))),
-              if (widget.entry.kind == PhotoKind.image)
-                HistogramView(photos: widget.photos, settings: widget.settings, entry: widget.entry),
+              // Keeps scrolled text out of the status bar.
+              ColoredBox(
+                color: ground,
+                child: SizedBox(height: safe.top),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    ColoredBox(
+                      color: ground,
+                      child: Padding(
+                        padding: side + const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (hasFailed) Padding(padding: const EdgeInsets.all(16), child: Text(texts.detailsFailed)),
+                            if (details != null)
+                              for (final (label, value) in detailRows(details, texts))
+                                _Row(label: label, value: value, onCopy: () => unawaited(_copy(value))),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (widget.entry.kind == PhotoKind.image)
+                      HistogramView(
+                        photos: widget.photos,
+                        settings: widget.settings,
+                        entry: widget.entry,
+                        padding: side,
+                      ),
+                  ],
+                ),
+              ),
             ],
           );
         },
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The known values of [details] with their names, in the order shown (DET-4).

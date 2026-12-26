@@ -10,14 +10,20 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
 enum _Curve {
-  red(Color(0xFFFF5252)),
-  green(Color(0xFF69F0AE)),
-  blue(Color(0xFF64B5FF)),
-  brightness(Colors.white);
+  red(light: Color(0xFFC62828), dark: Color(0xFFFF5252)),
+  green(light: Color(0xFF1B7A2F), dark: Color(0xFF69F0AE)),
+  blue(light: Color(0xFF1558C0), dark: Color(0xFF64B5FF)),
+  brightness(light: Colors.black, dark: Colors.white);
 
-  const _Curve(this.color);
+  const _Curve({required this.light, required this.dark});
 
-  final Color color;
+  /// Colour in the light theme.
+  final Color light;
+
+  /// Colour in the dark theme.
+  final Color dark;
+
+  Color colorIn(Brightness theme) => theme == Brightness.light ? light : dark;
 
   Uint32List of(Histogram histogram) => switch (this) {
     red => histogram.red,
@@ -34,10 +40,16 @@ enum _Curve {
   };
 }
 
-/// The histogram of a photo with a box for each curve (DET-9, DET-10).
+/// The histogram of a photo with a small box for each curve, both almost transparent over it (DET-9, DET-10).
 class HistogramView extends StatefulWidget {
   /// Creates the histogram of [entry].
-  const HistogramView({required this.photos, required this.settings, required this.entry, super.key});
+  const HistogramView({
+    required this.photos,
+    required this.settings,
+    required this.entry,
+    this.padding = EdgeInsets.zero,
+    super.key,
+  });
 
   /// Where the photo comes from.
   final PhotoRepository photos;
@@ -47,6 +59,9 @@ class HistogramView extends StatefulWidget {
 
   /// The photo.
   final PhotoEntry entry;
+
+  /// Room for a camera cut-out.
+  final EdgeInsets padding;
 
   @override
   State<HistogramView> createState() => _HistogramViewState();
@@ -101,59 +116,157 @@ class _HistogramViewState extends State<HistogramView> {
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(texts.histogram, style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          FutureBuilder(
-            future: _histogram,
-            builder: (context, snapshot) => snapshot.hasError
-                ? Text(texts.histogramFailed)
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: CustomPaint(
-                      size: const Size(double.infinity, 120),
-                      // Always on a dark ground, so that the colours are clear in both themes.
-                      painter: _HistogramPainter(
-                        histogram: snapshot.data,
-                        curves: _Curve.values.where((curve) => !_hidden.contains(curve)).toList(),
+    final theme = Theme.of(context);
+    final surface = theme.colorScheme.surface;
+    final style = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurface);
+    return ColoredBox(
+      key: const ValueKey('histogram-ground'),
+      color: surface.withValues(alpha: 0.2),
+      child: Padding(
+        padding: widget.padding,
+        child: FutureBuilder(
+          future: _histogram,
+          builder: (context, snapshot) => snapshot.hasError
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: _TextGround(child: Text(texts.histogramFailed, style: style)),
+                )
+              : Semantics(
+                  label: texts.histogram,
+                  container: true,
+                  explicitChildNodes: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Wrap(
+                          children: [
+                            for (final curve in _Curve.values)
+                              _CurveBox(
+                                title: curve.title(texts),
+                                style: style,
+                                color: curve.colorIn(theme.brightness),
+                                rim: surface,
+                                isShown: !_hidden.contains(curve),
+                                onChanged: (isShown) => unawaited(_show(curve, isShown: isShown)),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
+                      CustomPaint(
+                        size: const Size(double.infinity, 120),
+                        painter: _HistogramPainter(
+                          histogram: snapshot.data,
+                          curves: _Curve.values.where((curve) => !_hidden.contains(curve)).toList(),
+                          theme: theme.brightness,
+                          rim: surface,
+                        ),
+                      ),
+                    ],
                   ),
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final curve in _Curve.values)
-                FilterChip(
-                  label: Text(curve.title(texts)),
-                  selected: !_hidden.contains(curve),
-                  onSelected: (isShown) => unawaited(_show(curve, isShown: isShown)),
                 ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
+/// A small check box in the colour of its curve. Its touch area is larger than it looks (NFR-21).
+class _CurveBox extends StatelessWidget {
+  const _CurveBox({
+    required this.title,
+    required this.style,
+    required this.color,
+    required this.rim,
+    required this.isShown,
+    required this.onChanged,
+  });
+
+  final String title;
+  final TextStyle? style;
+  final Color color;
+  final Color rim;
+  final bool isShown;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: InkWell(
+      onTap: () => onChanged(!isShown),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: _TextGround(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(
+                  dimension: 24,
+                  child: Transform.scale(
+                    scale: 0.8,
+                    child: Checkbox(
+                      value: isShown,
+                      onChanged: (_) => onChanged(!isShown),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      checkColor: rim,
+                      fillColor: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.selected) ? color : rim.withValues(alpha: 0.6),
+                      ),
+                      side: BorderSide(color: color, width: 2),
+                    ),
+                  ),
+                ),
+                Text(title, style: style),
+                const SizedBox(width: 4),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Keeps a text readable over any photo (DET-10), as the ground of the histogram hardly covers it.
+class _TextGround extends StatelessWidget {
+  const _TextGround({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 2),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: child,
+    ),
+  );
+}
+
 class _HistogramPainter extends CustomPainter {
-  _HistogramPainter({required this.histogram, required this.curves});
+  _HistogramPainter({required this.histogram, required this.curves, required this.theme, required this.rim});
 
   final Histogram? histogram;
   final List<_Curve> curves;
+  final Brightness theme;
+
+  /// Colour around the lines, so that they stand out from any photo.
+  final Color rim;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF202124));
     final histogram = this.histogram;
     if (histogram == null || histogram.peak == 0) return;
     for (final curve in curves) {
       final counts = curve.of(histogram);
+      final color = curve.colorIn(theme);
       final line = Path();
       for (var i = 0; i < counts.length; i++) {
         final x = size.width * i / (counts.length - 1);
@@ -165,19 +278,29 @@ class _HistogramPainter extends CustomPainter {
         ..lineTo(size.width, size.height)
         ..lineTo(0, size.height)
         ..close();
+      final stroke = Paint()..style = PaintingStyle.stroke;
       canvas
-        ..drawPath(area, Paint()..color = curve.color.withValues(alpha: 0.18))
+        ..drawPath(area, Paint()..color = color.withValues(alpha: 0.12))
         ..drawPath(
           line,
-          Paint()
-            ..color = curve.color
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5,
+          stroke
+            ..color = rim.withValues(alpha: 0.7)
+            ..strokeWidth = 4,
+        )
+        ..drawPath(
+          line,
+          stroke
+            ..color = color
+            ..strokeWidth = 1.8,
         );
     }
   }
 
   @override
   bool shouldRepaint(_HistogramPainter old) =>
-      old.histogram != histogram || old.curves.length != curves.length || !old.curves.every(curves.contains);
+      old.histogram != histogram ||
+      old.theme != theme ||
+      old.rim != rim ||
+      old.curves.length != curves.length ||
+      !old.curves.every(curves.contains);
 }

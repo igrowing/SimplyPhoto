@@ -58,14 +58,13 @@ class _TwistHintState extends State<TwistHint> with SingleTickerProviderStateMix
           );
         },
         child: DecoratedBox(
-          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
+            borderRadius: BorderRadius.circular(20),
+          ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-              AppLocalizations.of(context).twistHint,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white),
-            ),
+            child: Text(AppLocalizations.of(context).twistHint, textAlign: TextAlign.center),
           ),
         ),
       ),
