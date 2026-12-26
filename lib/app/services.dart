@@ -1,0 +1,83 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/data/library_database.dart';
+import 'package:simplyphoto/data/library_repository.dart';
+import 'package:simplyphoto/data/library_updater.dart';
+import 'package:simplyphoto/platform/access_service.dart';
+import 'package:simplyphoto/platform/media_index.dart';
+import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/platform/video_playback.dart';
+import 'package:simplyphoto/shared/app_settings.dart';
+
+/// The long-lived services of the app. Created once, at the start, and handed down through constructors.
+class AppServices {
+  /// Creates the services. Tests pass their own.
+  const AppServices({
+    required this.photos,
+    required this.settings,
+    required this.access,
+    required this.updateLibrary,
+    required this.appSettings,
+    required this.actions,
+    required this.openVideo,
+    this.accentColor,
+    this.wasRebuilt = false,
+  });
+
+  /// All photos.
+  final PhotoRepository photos;
+
+  /// Remembered values.
+  final SettingsStore settings;
+
+  /// Permissions.
+  final AccessService access;
+
+  /// Picks up changes by other apps (STA-4).
+  final AsyncCallback updateLibrary;
+
+  /// The values of the settings screen.
+  final AppSettings appSettings;
+
+  /// Hands photos to other apps and the system.
+  final PhotoActions actions;
+
+  /// Opens videos.
+  final VideoOpener openVideo;
+
+  /// Colour of the system, `null` if it has none (LOK-1).
+  final int? accentColor;
+
+  /// Whether a damaged library was just replaced (LIB-18).
+  final bool wasRebuilt;
+
+  /// Opens the library and creates the services for Android.
+  static Future<AppServices> open() async {
+    final index = AndroidMediaIndex();
+    const access = AndroidAccessService();
+    var wasRebuilt = false;
+    final (folder, accent) = await (libraryFolder(), systemAccentColor()).wait;
+    final database = await openLibraryDatabase(p.join(folder, 'library.db'), onRebuilt: () => wasRebuilt = true);
+    final updater = LibraryUpdater(db: database, index: index, access: access)..start();
+    final photos = LibraryRepository(db: database, index: index, updater: updater);
+    final store = DatabaseSettingsStore(database);
+    final settings = await AppSettings.load(store);
+    void useLibraryOptions() => photos.options = settings.library;
+    settings.addListener(useLibraryOptions);
+    useLibraryOptions();
+    return AppServices(
+      photos: photos,
+      settings: store,
+      appSettings: settings,
+      actions: const AndroidPhotoActions(),
+      openVideo: openSystemVideo,
+      access: access,
+      updateLibrary: updater.update,
+      accentColor: accent,
+      wasRebuilt: wasRebuilt,
+    );
+  }
+}

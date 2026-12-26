@@ -1,0 +1,285 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/gallery/gallery_controller.dart';
+import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/photo_hero.dart';
+import 'package:simplyphoto/shared/photo_preview.dart';
+import 'package:simplyphoto/shared/pinch_recognizer.dart';
+
+/// The grid of square cells. A pinch changes their size (6.1).
+class PhotoGrid extends StatefulWidget {
+  /// Creates the grid of [list], which must not be empty.
+  const PhotoGrid({
+    required this.controller,
+    required this.photos,
+    required this.list,
+    required this.scroll,
+    required this.bottomPadding,
+    required this.gap,
+    required this.onOpen,
+    super.key,
+  });
+
+  /// State of the gallery.
+  final GalleryController controller;
+
+  /// Where previews come from.
+  final PhotoRepository photos;
+
+  /// The photos shown.
+  final PhotoList list;
+
+  /// Scroll position, shared with the fast scroller.
+  final ScrollController scroll;
+
+  /// Room for the toolbar, so that the last row can be scrolled above it.
+  final double bottomPadding;
+
+  /// Space between photos in logical pixels.
+  final double gap;
+
+  /// Called with the number of the photo the user tapped (GAL-8).
+  final ValueChanged<int> onOpen;
+
+  @override
+  State<PhotoGrid> createState() => _PhotoGridState();
+}
+
+class _Pinch {
+  _Pinch({required this.focus, required this.columns, required this.cell, required this.photo});
+
+  final Offset focus;
+  final int columns;
+  final double cell;
+  final PhotoId photo;
+  double scale = 1;
+}
+
+class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixin {
+  late final AnimationController _settle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+    value: 1,
+  );
+  _Pinch? _pinch;
+  _Pinch? _ended;
+  double _settleFrom = 1;
+  Offset _settleFocus = Offset.zero;
+  GridGeometry? _grid;
+  PhotoList? _list;
+
+  @override
+  void dispose() {
+    _settle.dispose();
+    super.dispose();
+  }
+
+  double get _offset => widget.scroll.hasClients ? widget.scroll.offset : 0;
+
+  void _startPinch(ScaleStartDetails details) {
+    final grid = _grid;
+    if (grid == null || details.pointerCount < 2) return;
+    final focus = details.localFocalPoint;
+    final index = grid.indexAt(x: focus.dx, y: focus.dy + _offset, count: widget.list.length);
+    _settle.value = 1;
+    setState(() => _pinch = _Pinch(focus: focus, columns: grid.columns, cell: grid.cell, photo: widget.list[index].id));
+  }
+
+  void _updatePinch(ScaleUpdateDetails details) {
+    final pinch = _pinch;
+    if (pinch == null || details.pointerCount < 2) return;
+    setState(() => pinch.scale = details.scale);
+  }
+
+  void _endPinch(ScaleEndDetails details) {
+    final pinch = _pinch;
+    final grid = _grid;
+    if (pinch == null || grid == null) return;
+    final columns = columnsAfterPinch(columns: pinch.columns, scale: pinch.scale);
+    final settled = GridGeometry(width: grid.width, columns: columns, gap: grid.gap);
+    _settleFrom = (pinch.cell * pinch.scale / settled.cell).clamp(0.5, 2);
+    _settleFocus = pinch.focus;
+    setState(() {
+      _pinch = null;
+      _ended = pinch;
+    });
+    if (columns != pinch.columns) unawaited(widget.controller.setCellWidth(settled.cell));
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    unawaited(_settle.forward(from: 0));
+  }
+
+  /// Columns during a pinch: as many as fit, so that the enlarged grid always fills the width.
+  int _columns(double width, double gap) {
+    final pinch = _pinch;
+    if (pinch == null) return columnsFor(width: width, cellWidth: widget.controller.cellWidth);
+    final wanted = pinch.cell * pinch.scale;
+    return ((width + gap) / (wanted + gap) - 0.001).ceil().clamp(minColumns, maxColumns);
+  }
+
+  /// Keeps the photos the user looks at in view when cells, width or photos change (GAL-5, LIB-7).
+  void _keepPlace(GridGeometry next, double height) {
+    final before = _grid;
+    final list = _list;
+    final pinch = _pinch ?? _ended;
+    _ended = null;
+    _grid = next;
+    _list = widget.list;
+    if (before == null || list == null || list.isEmpty || !widget.scroll.hasClients) return;
+    final isSame = before.columns == next.columns && before.width == next.width && identical(list, widget.list);
+    final offset = widget.scroll.offset;
+    if (isSame || offset <= 0) return;
+    final focus = pinch?.focus ?? Offset(before.width / 2, math.min(height / 2, before.cell / 2));
+    final index = before.indexAt(x: focus.dx, y: focus.dy + offset, count: list.length);
+    final id = pinch?.photo.value ?? list.ids[index];
+    var target = identical(list, widget.list) && list.ids[index] == id ? index : widget.list.ids.indexOf(id);
+    if (target < 0) target = math.min(index, widget.list.length - 1);
+    final inCell = pinch != null ? next.cell / 2 : focus.dy + offset - before.topOf(index);
+    final wanted = next.topOf(target) + inCell / before.cell * (pinch != null ? before.cell : next.cell) - focus.dy;
+    final end = math.max(0, next.heightOf(widget.list.length) + widget.bottomPadding - height).toDouble();
+    // Before the layout, so that no frame shows the wrong place.
+    widget.scroll.position.correctPixels(wanted.clamp(0, end));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = AppLocalizations.of(context);
+    final gap = widget.gap;
+    return RawGestureDetector(
+      gestures: {
+        PinchRecognizer: GestureRecognizerFactoryWithHandlers<PinchRecognizer>(
+          () => PinchRecognizer(supportedDevices: const {PointerDeviceKind.touch}),
+          (recognizer) {
+            recognizer
+              ..onStart = _startPinch
+              ..onUpdate = _updatePinch
+              ..onEnd = _endPinch;
+          },
+        ),
+      },
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final grid = GridGeometry(width: box.maxWidth, columns: _columns(box.maxWidth, gap), gap: gap);
+          _keepPlace(grid, box.maxHeight);
+          final list = widget.list;
+          final pinch = _pinch;
+          return AnimatedBuilder(
+            animation: _settle,
+            builder: (context, child) => Transform.scale(
+              scale: pinch != null
+                  ? (pinch.cell * pinch.scale / grid.cell).clamp(0.7, 1.6)
+                  : _settleFrom + (1 - _settleFrom) * Curves.easeOut.transform(_settle.value),
+              origin: pinch?.focus ?? _settleFocus,
+              alignment: Alignment.topLeft,
+              child: child,
+            ),
+            child: GridView.builder(
+              controller: widget.scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(bottom: widget.bottomPadding),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: grid.columns,
+                mainAxisSpacing: gap,
+                crossAxisSpacing: gap,
+              ),
+              itemCount: list.length,
+              itemBuilder: (context, index) => _Cell(
+                key: ValueKey(list.ids[index]),
+                scope: widget.controller,
+                onTap: () => widget.onOpen(index),
+                photos: widget.photos,
+                entry: list[index],
+                side: grid.cell,
+                description: list[index].kind == PhotoKind.video
+                    ? texts.videoNumber(index + 1, list.length)
+                    : texts.photoNumber(index + 1, list.length),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Cell extends StatelessWidget {
+  const _Cell({
+    required this.scope,
+    required this.onTap,
+    required this.photos,
+    required this.entry,
+    required this.side,
+    required this.description,
+    super.key,
+  });
+
+  final Object scope;
+  final VoidCallback onTap;
+
+  final PhotoRepository photos;
+  final PhotoEntry entry;
+  final double side;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: description,
+    image: true,
+    button: true,
+    onTap: onTap,
+    child: GestureDetector(
+      onTap: onTap,
+      excludeFromSemantics: true,
+      child: ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PhotoHero(
+              scope: scope,
+              photos: photos,
+              id: entry.id,
+              modified: entry.modified,
+              child: PhotoPreview(photos: photos, entry: entry, side: side),
+            ),
+            if (entry.kind == PhotoKind.video)
+              PositionedDirectional(top: 6, end: 6, child: _VideoBadge(duration: side < 72 ? null : entry.duration)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _VideoBadge extends StatelessWidget {
+  const _VideoBadge({required this.duration});
+
+  final Duration? duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = this.duration;
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.play_arrow, size: 14, color: Colors.white),
+              if (duration != null)
+                Text(
+                  formatDuration(duration),
+                  textScaler: TextScaler.noScaling,
+                  style: const TextStyle(color: Colors.white, fontSize: 11),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

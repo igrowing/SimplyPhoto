@@ -1,0 +1,101 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:photo_core/photo_core.dart';
+import 'package:video_player/video_player.dart';
+
+/// Opens a video. Throws an [Exception] if it cannot be played (VID-6).
+typedef VideoOpener = Future<VideoPlayback> Function(PhotoAddress video);
+
+/// One opened video. Tells its listeners when something changes.
+abstract interface class VideoPlayback implements Listenable {
+  /// Length.
+  Duration get length;
+
+  /// Where it is now.
+  Duration get position;
+
+  /// Whether it is running.
+  bool get isPlaying;
+
+  /// Whether it has reached its end.
+  bool get isEnded;
+
+  /// Whether it broke off with an error.
+  bool get hasFailed;
+
+  /// Width divided by height of the upright picture.
+  double get aspect;
+
+  /// The moving picture.
+  Widget buildPicture();
+
+  /// Starts or resumes.
+  Future<void> play();
+
+  /// Pauses.
+  Future<void> pause();
+
+  /// Moves to [position].
+  Future<void> seek(Duration position);
+
+  /// Ends playing and frees the player.
+  Future<void> close();
+}
+
+/// Opens [video] with the player of the system.
+Future<VideoPlayback> openSystemVideo(PhotoAddress video) async {
+  final player = VideoPlayerController.contentUri(Uri.parse(video.uri));
+  try {
+    await player.initialize();
+  } on Object {
+    await player.dispose();
+    rethrow;
+  }
+  return _PlayerPlayback(player);
+}
+
+class _PlayerPlayback implements VideoPlayback {
+  _PlayerPlayback(this._player);
+
+  final VideoPlayerController _player;
+
+  @override
+  Duration get length => _player.value.duration;
+
+  @override
+  Duration get position => _player.value.position;
+
+  @override
+  bool get isPlaying => _player.value.isPlaying;
+
+  @override
+  bool get isEnded => _player.value.isCompleted;
+
+  @override
+  bool get hasFailed => _player.value.hasError;
+
+  @override
+  double get aspect => _player.value.aspectRatio;
+
+  @override
+  Widget buildPicture() => VideoPlayer(_player);
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration position) => _player.seekTo(position);
+
+  @override
+  Future<void> close() => _player.dispose();
+
+  @override
+  void addListener(VoidCallback listener) => _player.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _player.removeListener(listener);
+}

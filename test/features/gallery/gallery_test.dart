@@ -1,0 +1,280 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/gallery/gallery_controller.dart';
+import 'package:simplyphoto/features/gallery/gallery_view.dart';
+import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/app_settings.dart';
+
+import '../../fakes.dart';
+
+void main() {
+  late FakePhotos photos;
+  late MemorySettings settings;
+  late AppSettings appSettings;
+  final opened = <String>[];
+
+  setUp(() async {
+    photos = FakePhotos(400);
+    settings = MemorySettings();
+    appSettings = await AppSettings.load(settings);
+    opened.clear();
+  });
+
+  Widget gallery(GalleryController controller) => GalleryView(
+    controller: controller,
+    photos: photos,
+    settings: appSettings,
+    onOpen: (index) => opened.add('open $index'),
+    onSlideshow: (index) => opened.add('slideshow $index'),
+    onSettings: () => opened.add('settings'),
+    empty: const Text('empty'),
+  );
+
+  Future<GalleryController> open(
+    WidgetTester tester, {
+    Size size = const Size(400, 800),
+    TextDirection direction = TextDirection.ltr,
+    double textScale = 1,
+  }) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = size;
+    addTearDown(tester.view.reset);
+    final controller = GalleryController(
+      photos: photos,
+      settings: settings,
+      source: const CameraPhotos(),
+      settingsKey: 'camera',
+    );
+    addTearDown(controller.dispose);
+    unawaited(controller.load());
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: Directionality(textDirection: direction, child: child ?? const SizedBox()),
+        ),
+        home: Scaffold(body: gallery(controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return controller;
+  }
+
+  int columns(WidgetTester tester) {
+    final delegate = tester.widget<GridView>(find.byType(GridView)).gridDelegate;
+    return delegate is SliverGridDelegateWithFixedCrossAxisCount ? delegate.crossAxisCount : -1;
+  }
+
+  ScrollController scroll(WidgetTester tester) =>
+      tester.widget<GridView>(find.byType(GridView)).controller ?? (throw StateError('no controller'));
+
+  Future<void> pinch(WidgetTester tester, double from, double to) async {
+    const centre = Offset(200, 400);
+    final one = await tester.startGesture(centre - Offset(from / 2, 0), pointer: 7);
+    final two = await tester.startGesture(centre + Offset(from / 2, 0), pointer: 8);
+    for (var i = 1; i <= 10; i++) {
+      final distance = from + (to - from) * i / 10;
+      await one.moveTo(centre - Offset(distance / 2, 0));
+      await two.moveTo(centre + Offset(distance / 2, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await one.up();
+    await two.up();
+    await tester.pumpAndSettle();
+  }
+
+  /// Number of the photo in the middle of the screen.
+  int photoAt(WidgetTester tester, Offset place) {
+    for (var i = 1; i <= photos.ids.length; i++) {
+      final found = find.byKey(ValueKey(i));
+      if (found.evaluate().isNotEmpty && tester.getRect(found).inflate(3).contains(place)) return i;
+    }
+    return -1;
+  }
+
+  testWidgets('GAL-2 shows 2 columns in portrait, GAL-4 more when turned', (tester) async {
+    await open(tester);
+    expect(columns(tester), 2);
+    tester.view.physicalSize = const Size(800, 400);
+    await tester.pumpAndSettle();
+    expect(columns(tester), 4);
+  });
+
+  testWidgets('GAL-5 turning keeps the photos in view', (tester) async {
+    await open(tester);
+    scroll(tester).jumpTo(5000);
+    await tester.pumpAndSettle();
+    final before = photoAt(tester, const Offset(10, 50));
+    tester.view.physicalSize = const Size(800, 400);
+    await tester.pumpAndSettle();
+    expect(photoAt(tester, const Offset(10, 50)), closeTo(before, 4));
+  });
+
+  testWidgets('GAL-3 a pinch changes the columns, is remembered and keeps the photo under the fingers', (tester) async {
+    await open(tester);
+    scroll(tester).jumpTo(8000);
+    await tester.pumpAndSettle();
+    final before = photoAt(tester, const Offset(200, 400));
+    await pinch(tester, 300, 150);
+    expect(columns(tester), 4);
+    expect(photoAt(tester, const Offset(200, 400)), closeTo(before, 4));
+    expect(settings.values['gallery.camera.cellWidth'], isNotNull);
+    await pinch(tester, 200, 204);
+    expect(columns(tester), 4);
+    await pinch(tester, 100, 390);
+    expect(columns(tester), 1);
+  });
+
+  testWidgets('NFR-19 the number of columns can be chosen in the menu', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Columns'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopRight(find.byType(Slider)) + const Offset(-24, 24));
+    await tester.pumpAndSettle();
+    expect(columns(tester), 10);
+  });
+
+  testWidgets('GAL-28 sorts, reverses and remembers the order', (tester) async {
+    await open(tester);
+    expect(find.bySemanticsLabel('Sorted by Date, descending'), findsOneWidget);
+    await tester.tap(find.text('Date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Size'));
+    await tester.pumpAndSettle();
+    expect(photos.orders.last, const SortOrder(SortField.size, descending: false));
+    expect(settings.values['gallery.camera.order'], 'size asc');
+  });
+
+  testWidgets('STA-1 opens with the order and cell size of the last use', (tester) async {
+    settings.values.addAll({'gallery.camera.order': 'rating asc', 'gallery.camera.cellWidth': '100'});
+    await open(tester);
+    expect(photos.orders.single, const SortOrder(SortField.rating, descending: false));
+    expect(columns(tester), 4);
+  });
+
+  testWidgets('LIB-7 new photos at the top do not move the photos in view', (tester) async {
+    await open(tester);
+    scroll(tester).jumpTo(5000);
+    await tester.pumpAndSettle();
+    final before = photoAt(tester, const Offset(10, 300));
+    photos.ids = [401, 402, 403, 404, 405, 406, ...photos.ids];
+    photos.changed.add(null);
+    await tester.pumpAndSettle();
+    expect(photoAt(tester, const Offset(10, 300)), before);
+  });
+
+  for (final direction in TextDirection.values) {
+    testWidgets('GAL-15, GAL-16 the handle moves through all photos and shows a label, $direction', (tester) async {
+      photos.value = DayValue(DateTime.utc(2024, 5, 17));
+      await open(tester, direction: direction);
+      await tester.drag(find.byType(GridView), const Offset(0, -100));
+      await tester.pump();
+      final track = tester.getRect(find.byKey(const ValueKey('fast-scroll')));
+      expect(direction == TextDirection.ltr ? track.right == 400 : track.left == 0, isTrue);
+      final drag = await tester.startGesture(track.topCenter + const Offset(0, 30));
+      await drag.moveBy(const Offset(0, 30));
+      await drag.moveTo(track.bottomCenter);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('2024-05-17'), findsOneWidget);
+      expect(scroll(tester).offset, scroll(tester).position.maxScrollExtent);
+      await drag.up();
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+    });
+  }
+
+  testWidgets('6.5 the last row can be scrolled above the toolbar', (tester) async {
+    await open(tester);
+    scroll(tester).jumpTo(scroll(tester).position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final last = tester.getRect(find.byKey(const ValueKey(400)));
+    expect(last.bottom, lessThanOrEqualTo(tester.getRect(find.text('More')).top));
+  });
+
+  testWidgets('GAL-7 videos carry a badge, NFR-18 cells have a description', (tester) async {
+    await open(tester);
+    expect(find.text('1:05'), findsOneWidget);
+    expect(find.bySemanticsLabel('Video 1 of 400'), findsOneWidget);
+    expect(find.bySemanticsLabel('Photo 2 of 400'), findsOneWidget);
+  });
+
+  testWidgets('STA-2 says that photos are read, then that there are none', (tester) async {
+    photos
+      ..ids = []
+      ..isReading = true;
+    final controller = GalleryController(
+      photos: photos,
+      settings: settings,
+      source: const CameraPhotos(),
+      settingsKey: 'camera',
+    );
+    addTearDown(controller.dispose);
+    unawaited(controller.load());
+    await tester.pumpWidget(
+      MaterialApp(localizationsDelegates: AppLocalizations.localizationsDelegates, home: gallery(controller)),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Reading your photos'), findsOneWidget);
+    photos.isReading = false;
+    photos.changed.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('empty'), findsOneWidget);
+  });
+
+  testWidgets('NFR-20 large text does not overflow', (tester) async {
+    await open(tester, size: const Size(320, 480), textScale: 2);
+    await tester.tap(find.text('Date'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('GAL-8 a tap opens the photo, TAB-10 the toolbar starts a slideshow and opens the settings', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey(3)));
+    scroll(tester).jumpTo(tester.getSize(find.byKey(const ValueKey(3))).height * 10 + 60);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Slideshow'));
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(opened, ['open 2', 'slideshow 20', 'settings']);
+  });
+
+  testWidgets('GAL-9 the gallery moves to the photo last seen in the viewer, if it is out of view', (tester) async {
+    final controller = await open(tester);
+    controller.showPhoto(const PhotoId(2));
+    await tester.pumpAndSettle();
+    expect(scroll(tester).offset, 0);
+    controller.showPhoto(const PhotoId(300));
+    await tester.pumpAndSettle();
+    final place = tester.getRect(find.byKey(const ValueKey(300)));
+    expect(place.top, greaterThanOrEqualTo(0));
+    expect(place.bottom, lessThan(800 - 64));
+  });
+
+  testWidgets('GAL-1 the space between photos is a setting', (tester) async {
+    await open(tester);
+    double edge(int number, {required bool right}) {
+      final place = tester.getRect(find.byKey(ValueKey(number)));
+      return right ? place.right : place.left;
+    }
+
+    double gap() => edge(2, right: false) - edge(1, right: true);
+    expect(gap(), 5);
+    await appSettings.setPhotoGap(12);
+    await tester.pumpAndSettle();
+    expect(gap(), 12);
+  });
+}

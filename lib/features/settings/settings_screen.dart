@@ -1,0 +1,278 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:logging/logging.dart';
+import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/settings/camera_folders_screen.dart';
+import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/menu_sheet.dart';
+
+/// Languages by their own name. A language is offered once its texts exist (NFR-15).
+const _languageNames = {'en': 'English'};
+
+/// Position of the slider for "never", one beyond the longest time offered.
+const _neverPosition = 11;
+
+/// The settings of the app (22). A change takes effect at once.
+class SettingsScreen extends StatefulWidget {
+  /// Creates the screen.
+  const SettingsScreen({required this.settings, required this.photos, super.key});
+
+  /// The values.
+  final AppSettings settings;
+
+  /// The library, for its folders and its rebuild.
+  final PhotoRepository photos;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  static final _log = Logger('SettingsScreen');
+
+  bool _isRebuilding = false;
+
+  AppSettings get _settings => widget.settings;
+
+  static String _seconds(Duration time, AppLocalizations texts) {
+    final value = time.inMilliseconds / 1000;
+    return texts.secondsValue(value == value.roundToDouble() ? '${value.round()}' : '$value');
+  }
+
+  static String _themeName(AppTheme theme, AppLocalizations texts) => switch (theme) {
+    AppTheme.system => texts.asSystem,
+    AppTheme.light => texts.themeLight,
+    AppTheme.dark => texts.themeDark,
+  };
+
+  /// Lets the user choose one of [values]. The record keeps "nothing chosen" apart from the value `null`.
+  Future<void> _choose<T>(String title, List<(T, String)> values, T current, Future<void> Function(T) set) async {
+    final chosen = await showMenuSheet<(T,)>(
+      context,
+      title: title,
+      children: [
+        for (final (value, name) in values)
+          Builder(
+            builder: (context) => ListTile(
+              title: Text(name),
+              selected: value == current,
+              trailing: value == current ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(context, (value,)),
+            ),
+          ),
+      ],
+    );
+    if (chosen != null) await set(chosen.$1);
+  }
+
+  Future<void> _rebuild() async {
+    final texts = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(texts.rebuild),
+        content: SingleChildScrollView(child: Text(texts.rebuildText)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.close)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.rebuildButton)),
+        ],
+      ),
+    );
+    if (!(agreed ?? false) || !mounted) return;
+    setState(() => _isRebuilding = true);
+    messenger.showSnackBar(SnackBar(content: Text(texts.rebuildStarted)));
+    final time = Stopwatch()..start();
+    String message;
+    try {
+      await widget.photos.rebuild();
+      message = texts.rebuildDone((time.elapsedMilliseconds / 1000).ceil());
+    }
+    // The outer edge of the task: whatever happened, the user is told.
+    // ignore: avoid_catches_without_on_clauses
+    catch (e, s) {
+      _log.severe('The library could not be rebuilt', e, s);
+      message = texts.rebuildFailed;
+    }
+    // Also after the screen was left.
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+    if (mounted) setState(() => _isRebuilding = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = AppLocalizations.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(texts.settings)),
+      body: ListenableBuilder(
+        listenable: _settings,
+        builder: (context, _) {
+          final language = _settings.language;
+          final delay = _settings.toolbarDelay;
+          return ListView(
+            padding: EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+            children: [
+              _Group(texts.groupAppearance),
+              ListTile(
+                title: Text(texts.language),
+                subtitle: Text(language == null ? texts.asSystem : _languageNames[language] ?? language),
+                onTap: () => unawaited(
+                  _choose<String?>(
+                    texts.language,
+                    [
+                      (null, texts.asSystem),
+                      for (final locale in AppLocalizations.supportedLocales)
+                        (locale.toLanguageTag(), _languageNames[locale.toLanguageTag()] ?? locale.toLanguageTag()),
+                    ],
+                    language,
+                    _settings.setLanguage,
+                  ),
+                ),
+              ),
+              ListTile(
+                title: Text(texts.theme),
+                subtitle: Text(_themeName(_settings.theme, texts)),
+                onTap: () => unawaited(
+                  _choose(
+                    texts.theme,
+                    [for (final theme in AppTheme.values) (theme, _themeName(theme, texts))],
+                    _settings.theme,
+                    _settings.setTheme,
+                  ),
+                ),
+              ),
+              _Group(texts.groupPhotos),
+              _SliderTile(
+                title: texts.slideshowInterval,
+                // In half seconds.
+                value: _settings.slideshowInterval.inMilliseconds ~/ 500,
+                min: 1,
+                max: 20,
+                nameOf: (value) => _seconds(Duration(milliseconds: value * 500), texts),
+                onChanged: (value) => _settings.setSlideshowInterval(Duration(milliseconds: value * 500)),
+              ),
+              _SliderTile(
+                title: texts.toolbarDelay,
+                value: delay?.inSeconds ?? _neverPosition,
+                min: 1,
+                max: _neverPosition,
+                nameOf: (value) => value == _neverPosition ? texts.never : _seconds(Duration(seconds: value), texts),
+                onChanged: (value) =>
+                    _settings.setToolbarDelay(value == _neverPosition ? null : Duration(seconds: value)),
+              ),
+              _SliderTile(
+                title: texts.photoGap,
+                value: _settings.photoGap,
+                min: 0,
+                max: AppSettings.largestGap,
+                nameOf: texts.pixels,
+                onChanged: _settings.setPhotoGap,
+              ),
+              SwitchListTile(
+                title: Text(texts.showVideos),
+                value: _settings.library.showVideos,
+                onChanged: (shown) => unawaited(_settings.setLibrary(_settings.library.withVideos(shown: shown))),
+              ),
+              _Group(texts.groupAlbums),
+              ListTile(
+                title: Text(texts.cameraFolders),
+                onTap: () => unawaited(
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (context) => CameraFoldersScreen(settings: _settings, photos: widget.photos),
+                    ),
+                  ),
+                ),
+              ),
+              _Group(texts.groupMaintenance),
+              ListTile(
+                title: Text(texts.rebuild),
+                enabled: !_isRebuilding,
+                trailing: _isRebuilding
+                    ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 3))
+                    : null,
+                onTap: () => unawaited(_rebuild()),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Group extends StatelessWidget {
+  const _Group(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 4),
+        child: Text(title, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
+      ),
+    );
+  }
+}
+
+/// A whole number that is chosen with a slider, so that no invalid one can be entered (SET-1, SET-4).
+class _SliderTile extends StatelessWidget {
+  const _SliderTile({
+    required this.title,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.nameOf,
+    required this.onChanged,
+  });
+
+  final String title;
+  final int value;
+  final int min;
+  final int max;
+  final String Function(int value) nameOf;
+  final Future<void> Function(int value) onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Column(
+      children: [
+        // The slider says the same.
+        ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(child: Text(title, style: Theme.of(context).textTheme.bodyLarge)),
+                Text(nameOf(value)),
+              ],
+            ),
+          ),
+        ),
+        Semantics(
+          label: title,
+          child: Slider(
+            value: value.clamp(min, max).toDouble(),
+            min: min.toDouble(),
+            max: max.toDouble(),
+            divisions: max - min,
+            semanticFormatterCallback: (value) => nameOf(value.round()),
+            onChanged: (next) {
+              if (next.round() != value) unawaited(onChanged(next.round()));
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}

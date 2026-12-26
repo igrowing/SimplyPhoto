@@ -1,0 +1,70 @@
+import 'dart:typed_data';
+
+/// Identifies a photo. Opaque: not a path and not the id of the system media index.
+extension type const PhotoId(int value) {}
+
+/// Kind of a photo in the wider sense of `requirements.md`, 0.
+enum PhotoKind {
+  /// A still image or an animated GIF.
+  image,
+
+  /// A video.
+  video,
+}
+
+/// What a gallery needs to know about one photo.
+class PhotoEntry {
+  /// Creates an entry.
+  const PhotoEntry({required this.id, required this.kind, required this.modified, required this.duration});
+
+  /// Identity of the photo.
+  final PhotoId id;
+
+  /// Image or video.
+  final PhotoKind kind;
+
+  /// Modification time of the file in seconds since 1970, UTC, 0 while unknown. A preview is valid as long as it is the same.
+  final int modified;
+
+  /// Length of a video, `null` if unknown or an image.
+  final Duration? duration;
+}
+
+/// The photos of a gallery in the order shown. Compact, as it may hold tens of thousands.
+class PhotoList {
+  /// Creates a list from columns of equal length. A duration of 0 means unknown.
+  PhotoList({required this.ids, required this.kinds, required this.modified, required this.durations}) {
+    if (kinds.length != ids.length || modified.length != ids.length || durations.length != ids.length) {
+      throw ArgumentError('The columns must have the same length');
+    }
+  }
+
+  /// A list without photos.
+  PhotoList.empty() : this(ids: Int64List(0), kinds: Uint8List(0), modified: Int64List(0), durations: Int64List(0));
+
+  /// Values of [PhotoId].
+  final Int64List ids;
+
+  /// Indexes of [PhotoKind].
+  final Uint8List kinds;
+
+  /// Seconds since 1970.
+  final Int64List modified;
+
+  /// Milliseconds.
+  final Int64List durations;
+
+  /// Number of photos.
+  int get length => ids.length;
+
+  /// Whether there are no photos.
+  bool get isEmpty => ids.isEmpty;
+
+  /// The photo at [index].
+  PhotoEntry operator [](int index) => PhotoEntry(
+    id: PhotoId(ids[index]),
+    kind: PhotoKind.values[kinds[index]],
+    modified: modified[index],
+    duration: durations[index] == 0 ? null : Duration(milliseconds: durations[index]),
+  );
+}

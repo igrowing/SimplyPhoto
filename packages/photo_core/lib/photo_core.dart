@@ -1,0 +1,20 @@
+/// Domain and core logic of SimplyPhoto, without Flutter and without plugins.
+library;
+
+export 'package:photo_core/src/access.dart';
+export 'package:photo_core/src/camera_folders.dart';
+export 'package:photo_core/src/grid_geometry.dart';
+export 'package:photo_core/src/histogram.dart';
+export 'package:photo_core/src/library_options.dart';
+export 'package:photo_core/src/metadata/byte_source.dart';
+export 'package:photo_core/src/metadata/camera_data.dart';
+export 'package:photo_core/src/metadata/metadata_reader.dart';
+export 'package:photo_core/src/metadata/photo_metadata.dart';
+export 'package:photo_core/src/photo.dart';
+export 'package:photo_core/src/photo_details.dart';
+export 'package:photo_core/src/photo_repository.dart';
+export 'package:photo_core/src/serving_files.dart';
+export 'package:photo_core/src/sort_order.dart';
+export 'package:photo_core/src/text_format.dart';
+export 'package:photo_core/src/view_geometry.dart';
+export 'package:photo_core/src/viewer_gestures.dart';

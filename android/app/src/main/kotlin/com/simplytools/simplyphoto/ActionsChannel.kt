@@ -1,0 +1,106 @@
+package com.simplytools.simplyphoto
+
+import android.app.Activity
+import android.app.WallpaperManager
+import android.content.ClipData
+import android.content.Intent
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.WindowManager
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.IOException
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
+
+/** Hands a photo to other apps and to the system: share, edit, wallpaper, screen saver. */
+class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger) {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+
+    init {
+        MethodChannel(messenger, "simplyphoto/actions").setMethodCallHandler(::onCall)
+    }
+
+    private fun onCall(call: MethodCall, result: MethodChannel.Result) {
+        // Whatever goes wrong is reported to Dart, which logs and shows it.
+        fun answer(work: () -> Any?) = runCatching(work).fold(
+            { result.success(if (it is Unit) null else it) },
+            { result.error(it.javaClass.simpleName, "The action failed", null) },
+        )
+        when (call.method) {
+            "share" -> answer { share(uriOf(call), call.argument<String>("mimeType")!!) }
+            "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
+            "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
+            "hasScreenSaver" -> answer { dreamSettings().resolveActivity(activity.packageManager) != null }
+            "setScreenSaver" -> answer {
+                PhotoDream.choose(activity, uriOf(call))
+                activity.startActivity(dreamSettings())
+            }
+            "setWallpaper" -> worker.execute {
+                val done = runCatching { setWallpaper(call) }
+                main.post {
+                    done.fold({ result.success(null) }, { result.error(it.javaClass.simpleName, "No wallpaper", null) })
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun uriOf(call: MethodCall) = Uri.parse(call.argument<String>("uri")!!)
+
+    private fun dreamSettings() = Intent(Settings.ACTION_DREAM_SETTINGS)
+
+    private fun share(uri: Uri, mimeType: String) {
+        val send = Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uri)
+        activity.startActivity(Intent.createChooser(send, null))
+    }
+
+    /** False if no app can edit the photo. */
+    private fun edit(uri: Uri, mimeType: String): Boolean {
+        val edit = Intent(Intent.ACTION_EDIT).setDataAndType(uri, mimeType)
+        if (activity.packageManager.queryIntentActivities(edit, 0).isEmpty()) return false
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try {
+            edit.flags = read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            activity.startActivity(Intent.createChooser(edit, null))
+        } catch (_: SecurityException) {
+            // Without all-files access the app cannot pass on the right to write. The editor then saves a copy.
+            edit.flags = read
+            activity.startActivity(Intent.createChooser(edit, null))
+        }
+        return true
+    }
+
+    private fun keepScreenOn(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+    }
+
+    private fun setWallpaper(call: MethodCall) {
+        val manager = WallpaperManager.getInstance(activity)
+        if (!manager.isWallpaperSupported || !manager.isSetWallpaperAllowed) throw IOException("Not allowed")
+        val (left, top, right, bottom) = call.argument<List<Double>>("part")!!
+        val pixels = call.argument<Int>("width")!!
+        val bitmap = decodeUpright(
+            activity, uriOf(call),
+            crop = { width, height ->
+                val x = min((left * width).toInt(), width - 1)
+                val y = min((top * height).toInt(), height - 1)
+                Rect(x, y, min(width, max(x + 1, (right * width).toInt())), min(height, max(y + 1, (bottom * height).toInt())))
+            },
+        ) { width, _ -> min(1.0, pixels / ((right - left) * width)) }
+        val which = (if (call.argument<Boolean>("home")!!) WallpaperManager.FLAG_SYSTEM else 0) or
+            (if (call.argument<Boolean>("lock")!!) WallpaperManager.FLAG_LOCK else 0)
+        if (manager.setBitmap(bitmap, null, false, which) == 0) throw IOException("Refused")
+    }
+
+    fun dispose() = worker.shutdown()
+}

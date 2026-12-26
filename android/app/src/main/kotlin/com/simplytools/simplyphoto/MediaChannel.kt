@@ -1,0 +1,317 @@
+package com.simplytools.simplyphoto
+
+import android.content.ContentUris
+import android.content.Context
+import android.database.ContentObserver
+import android.database.Cursor
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.media.ExifInterface
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.media.ThumbnailUtils
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Size
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
+
+private const val VOLUME = "external"
+private const val MAX_ANIMATION_BYTES = 64L * 1024 * 1024
+
+/** Reads the system media index and its previews. Decides nothing: rules are in Dart. */
+class MediaChannel(private val context: Context, messenger: BinaryMessenger) : EventChannel.StreamHandler {
+    private val main = Handler(Looper.getMainLooper())
+    private val indexThread = Executors.newSingleThreadExecutor()
+    private val previewThreads = Executors.newFixedThreadPool(4)
+
+    /** Whole photos. Apart from the previews, so that neither waits for the other. */
+    private val photoThreads = Executors.newFixedThreadPool(2)
+    private val files: Uri = MediaStore.Files.getContentUri(VOLUME)
+    private var cursor: Cursor? = null
+    private var observer: ContentObserver? = null
+
+    init {
+        MethodChannel(messenger, "simplyphoto/media").setMethodCallHandler(::onCall)
+        EventChannel(messenger, "simplyphoto/media_changes").setStreamHandler(this)
+    }
+
+    private fun onCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "volumes" -> run(indexThread, result) { volumes() }
+            "version" -> run(indexThread, result) { version() }
+            "open" -> run(indexThread, result) { open(volumes()) }
+            "next" -> run(indexThread, result) { next(call.argument<Int>("count")!!) }
+            "close" -> run(indexThread, result) { closeCursor() }
+            "preview" -> run(previewThreads, result) {
+                val id = (call.argument<Number>("id")!!).toLong()
+                preview(id, call.argument<Boolean>("video")!!, call.argument<Int>("size")!!)
+            }
+            "screenImage" -> run(photoThreads, result) {
+                screenImage(uriOf(call), call.argument<Int>("maxWidth")!!, call.argument<Int>("maxHeight")!!)
+            }
+            "imagePart" -> run(photoThreads, result) {
+                imagePart(uriOf(call), call.argument<List<Double>>("part")!!, call.argument<Int>("maxPixels")!!)
+            }
+            "animation" -> run(photoThreads, result) { animation(uriOf(call)) }
+            "videoData" -> run(photoThreads, result) { videoData(uriOf(call)) }
+            "libraryFolder" -> result.success(context.noBackupFilesDir.path)
+            "accent" -> result.success(
+                if (Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_500) else null,
+            )
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun run(executor: ExecutorService, result: MethodChannel.Result, work: () -> Any?) {
+        executor.execute {
+            // The outer edge of the task: whatever goes wrong is reported to Dart, which logs or shows it.
+            val answer = runCatching(work)
+            main.post {
+                answer.fold(
+                    { result.success(if (it is Unit) null else it) },
+                    { result.error(it.javaClass.simpleName, "The media index failed", null) },
+                )
+            }
+        }
+    }
+
+    /** Name and root folder of each storage volume. */
+    private fun volumes(): Map<String, String> = context.getExternalFilesDirs(null).filterNotNull().withIndex()
+        .associate { (index, folder) ->
+            val root = folder.path.substringBefore("/Android/data/")
+            (if (index == 0) "primary" else root.substringAfterLast('/')) to root
+        }
+
+    private fun version(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val generations = MediaStore.getExternalVolumeNames(context).sorted()
+            .joinToString { "$it:${MediaStore.getGeneration(context, it)}" }
+        return "${MediaStore.getVersion(context)} $generations"
+    }
+
+    private var roots: Map<String, String> = emptyMap()
+
+    private fun open(volumes: Map<String, String>) {
+        closeCursor()
+        roots = volumes
+        @Suppress("DEPRECATION") // DATA is the only column that gives the path on every version.
+        val columns = arrayOf(
+            MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA,
+            MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.Files.FileColumns.MIME_TYPE,
+            MediaStore.Files.FileColumns.SIZE, MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT,
+            MediaStore.Files.FileColumns.DATE_MODIFIED, "datetaken", "duration",
+        )
+        cursor = context.contentResolver.query(
+            files, columns, "media_type IN (1, 3)", null, "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC",
+        ) ?: throw IOException("The media index gave no answer")
+    }
+
+    /** The next rows, each a list, or an empty list at the end. Rows without a usable path are left out (LIB-10). */
+    private fun next(count: Int): List<List<Any?>> {
+        val from = cursor ?: throw IllegalStateException("The media index is not open")
+        val rows = ArrayList<List<Any?>>(count)
+        while (rows.size < count && from.moveToNext()) {
+            val path = from.getString(1) ?: continue
+            val (volume, root) = roots.entries.firstOrNull { path.startsWith(it.value + "/") } ?: continue
+            fun number(column: Int): Long? = if (from.isNull(column)) null else from.getLong(column)
+            rows += listOf(
+                from.getLong(0), volume, path.substring(root.length + 1), from.getInt(2) == 3, from.getString(3),
+                number(4), number(5), number(6), number(7),
+                // Before Android 10 the index puts other dates here if the photo has none.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) number(8) else null,
+                number(9),
+            )
+        }
+        return rows
+    }
+
+    private fun closeCursor() {
+        cursor?.close()
+        cursor = null
+    }
+
+    private fun uriOf(call: MethodCall) = Uri.parse(call.argument<String>("uri")!!)
+
+    private fun preview(id: Long, video: Boolean, size: Int): ByteArray {
+        val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val uri = ContentUris.withAppendedId(base, id)
+        val bitmap = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                // The system fits the longer side into the size, the grid needs the shorter one.
+                context.contentResolver.loadThumbnail(uri, Size(size * 4 / 3, size * 4 / 3), null)
+            video -> oldVideoPreview(uri)
+            else -> decodeUpright(context, uri) { width, height -> min(1.0, size.toDouble() / min(width, height)) }
+        }
+        return encode(bitmap, 88)
+    }
+
+    private fun encode(bitmap: Bitmap, quality: Int): ByteArray {
+        val out = ByteArrayOutputStream(256 * 1024)
+        val format = if (bitmap.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        bitmap.compress(format, quality, out)
+        bitmap.recycle()
+        return out.toByteArray()
+    }
+
+    /** The upright photo, made smaller while it is decoded, so that a huge one needs no huge memory (VIE-3). */
+    private fun screenImage(uri: Uri, maxWidth: Int, maxHeight: Int): ByteArray =
+        encode(decodeUpright(context, uri) { width, height ->
+            min(1.0, min(maxWidth.toDouble() / width, maxHeight.toDouble() / height))
+        }, 95)
+
+    /** A part of the upright photo in full resolution, or null if the format cannot be read in parts. */
+    private fun imagePart(uri: Uri, part: List<Double>, maxPixels: Int): ByteArray? {
+        val type = context.contentResolver.getType(uri)
+        if (type !in setOf("image/jpeg", "image/png", "image/webp")) return null
+        val orientation = context.contentResolver.openInputStream(uri)?.use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } ?: throw IOException("The photo is gone")
+        if (type != "image/jpeg" && orientation > ExifInterface.ORIENTATION_NORMAL) return null
+        val (left, top, right, bottom) = part
+        // From the upright photo to the pixels as they are stored.
+        fun stored(x: Double, y: Double) = when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> 1 - x to y
+            ExifInterface.ORIENTATION_ROTATE_180 -> 1 - x to 1 - y
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> x to 1 - y
+            ExifInterface.ORIENTATION_TRANSPOSE -> y to x
+            ExifInterface.ORIENTATION_ROTATE_90 -> y to 1 - x
+            ExifInterface.ORIENTATION_TRANSVERSE -> 1 - y to 1 - x
+            ExifInterface.ORIENTATION_ROTATE_270 -> 1 - y to x
+            else -> x to y
+        }
+        val (x1, y1) = stored(left, top)
+        val (x2, y2) = stored(right, bottom)
+        val turn = Matrix().apply {
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+                ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(-90f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
+            }
+        }
+        val bitmap = context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
+            @Suppress("DEPRECATION") // The new form needs Android 12.
+            val decoder = BitmapRegionDecoder.newInstance(file.fileDescriptor, false)
+                ?: throw IOException("The photo cannot be read in parts")
+            try {
+                val area = Rect(
+                    (min(x1, x2) * decoder.width).toInt(), (min(y1, y2) * decoder.height).toInt(),
+                    (max(x1, x2) * decoder.width).toInt(), (max(y1, y2) * decoder.height).toInt(),
+                )
+                if (area.isEmpty) return null
+                val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+                while (max(area.width(), area.height()) / (options.inSampleSize * 2) >= maxPixels) options.inSampleSize *= 2
+                decoder.decodeRegion(area, options)
+            } finally {
+                decoder.recycle()
+            }
+        } ?: throw IOException("The photo is gone")
+        if (turn.isIdentity) return encode(bitmap, 92)
+        val turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, false)
+        if (turned !== bitmap) bitmap.recycle()
+        return encode(turned, 92)
+    }
+
+    /** The file if it is an animation of bearable size, otherwise null. */
+    private fun animation(uri: Uri): ByteArray? {
+        val size = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+            ?: throw IOException("The photo is gone")
+        if (size > MAX_ANIMATION_BYTES) return null
+        return context.contentResolver.openInputStream(uri)?.use { input ->
+            val head = ByteArray(21)
+            var count = 0
+            while (count < head.size) {
+                val read = input.read(head, count, head.size - count)
+                if (read < 0) return null
+                count += read
+            }
+            val name = String(head, Charsets.ISO_8859_1)
+            val isAnimatedWebP = name.startsWith("RIFF") && name.startsWith("WEBPVP8X", 8) && head[20].toInt() and 2 != 0
+            if (name.startsWith("GIF8") || isAnimatedWebP) head + input.readBytes() else null
+        }
+    }
+
+    private fun videoData(uri: Uri): Map<String, Any?> {
+        val found = HashMap<String, Any?>()
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            fun number(key: Int) = retriever.extractMetadata(key)?.toLongOrNull()
+            found["duration"] = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            found["bitrate"] = number(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+            found["container"] = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+            found["frames"] = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
+        } finally {
+            retriever.release()
+        }
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            for (track in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(track)
+                val type = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (type.startsWith("video/") && "video" !in found) {
+                    found["video"] = type
+                    if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                        found["frameRate"] = format.getInteger(MediaFormat.KEY_FRAME_RATE)
+                    }
+                } else if (type.startsWith("audio/") && "audio" !in found) {
+                    found["audio"] = type
+                    if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        found["sampleRate"] = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    }
+                }
+            }
+        } finally {
+            extractor.release()
+        }
+        return found
+    }
+
+    @Suppress("DEPRECATION") // Android 9 has no other way.
+    private fun oldVideoPreview(uri: Uri): Bitmap {
+        val path = context.contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: throw IOException("The video is gone")
+        return ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+            ?: throw IOException("The video has no preview")
+    }
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+        observer = object : ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) = events.success(null)
+        }.also { context.contentResolver.registerContentObserver(files, true, it) }
+    }
+
+    override fun onCancel(arguments: Any?) {
+        observer?.let(context.contentResolver::unregisterContentObserver)
+        observer = null
+    }
+
+    fun dispose() {
+        onCancel(null)
+        indexThread.execute(::closeCursor)
+        indexThread.shutdown()
+        previewThreads.shutdown()
+        photoThreads.shutdown()
+    }
+}
