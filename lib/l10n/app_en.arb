@@ -957,7 +957,7 @@
   "aboutTitleTest": "About SimplyPhoto by SimplyTools (test version)",
   "@aboutTitleTest": {"description": "Title of the page about the app in a version for testers. The names stay as they are."},
   "aboutVersion": "Version {version}",
-  "@aboutVersion": {"description": "The version of the app, such as 1.2.3 (4).", "placeholders": {"version": {"type": "String"}}},
+  "@aboutVersion": {"description": "The version of the app, such as 1.2.3.", "placeholders": {"version": {"type": "String"}}},
   "aboutPromise": "Your photos stay on your phone.",
   "@aboutPromise": {"description": "The promise of the app, in large letters."},
   "aboutPurpose": "SimplyPhoto helps you find moments again, relive trips on a map and keep your photos in order. No account, no ads, no tracking.",

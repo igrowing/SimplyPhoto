@@ -107,6 +107,7 @@ void main() {
       '20 Mbit/s',
     ]);
     expect((formatAperture(1.79), formatFocalLength(50), formatFrameRate(29.97)), ('f/1.8', '50 mm', '29.97 fps'));
+    expect(formatFocalLength(5.58, equivalent35mm: 27), '5.6 mm (27 mm)');
     expect(formatPosition(1.5, -2), '1.500000, -2.000000');
     expect(formatDayAndTime(DateTime.utc(2024, 5, 7, 8, 9, 1)), '2024-05-07 08:09:01');
   });

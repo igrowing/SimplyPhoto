@@ -136,6 +136,9 @@ class FakeIndex implements MediaIndex {
       await onTrash?.call(uri) ?? (throw PlatformException(code: 'SecurityException'));
 }
 
+/// For photos that are only made up: every file is there.
+Future<Set<String>> nothingMissing(String root, List<String> paths) async => const {};
+
 MediaRow mediaRow(
   int id,
   String path, {
@@ -1142,7 +1145,7 @@ class FakeProblemSource implements ProblemSource {
   ];
 
   @override
-  Future<Map<String, String>> readFiles() async => {...files};
+  Future<Map<String, String>> readFiles() async => files.isEmpty ? const {} : {...files};
 
   @override
   Future<void> writeFile(String name, String text) async =>

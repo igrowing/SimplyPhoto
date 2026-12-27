@@ -38,12 +38,12 @@ class ProblemReports extends ChangeNotifier {
     };
   }
 
-  /// Version of the app, such as `1.2.3 (4)`.
-  Future<String> appVersion() async => (await _source.phone()).app;
+  /// Version of the app, such as `1.2.3`. The build number, which a report has too, is only for us (ABO-2).
+  Future<String> appVersion() async => (await _source.phone()).app.split(' ').first;
 
   /// Reads the reports, and what the system knows about earlier ends of the app.
   Future<void> load() => _loading ??= _guarded('read', () async {
-    final files = await _source.readFiles();
+    final files = {...await _source.readFiles()};
     _readState(files.remove(_stateFile));
     for (final MapEntry(key: name, value: text) in files.entries) {
       try {

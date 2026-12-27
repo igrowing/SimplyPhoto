@@ -26,6 +26,7 @@ void main() {
     index = FakeIndex()..roots = {'primary': folder.path.replaceAll(r'\', '/')};
     files.clear();
     updater = LibraryUpdater(
+      findMissing: nothingMissing,
       bin: const OwnRecycleBin(),
       db: db,
       index: index,

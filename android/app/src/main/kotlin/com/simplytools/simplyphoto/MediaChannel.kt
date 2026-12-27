@@ -11,7 +11,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageDecoder
-import android.graphics.Matrix
 import android.graphics.Rect
 import android.media.ExifInterface
 import android.media.MediaExtractor
@@ -216,9 +215,8 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
     private fun imagePart(uri: Uri, part: List<Double>, maxPixels: Int): ByteArray? {
         val type = context.contentResolver.getType(uri)
         if (type !in setOf("image/jpeg", "image/png", "image/webp")) return null
-        val orientation = context.contentResolver.openInputStream(uri)?.use {
-            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        } ?: throw IOException("The photo is gone")
+        val orientation = context.contentResolver.openInputStream(uri)?.use(::orientationOf)
+            ?: throw IOException("The photo is gone")
         if (type != "image/jpeg" && orientation > ExifInterface.ORIENTATION_NORMAL) return null
         val (left, top, right, bottom) = part
         // From the upright photo to the pixels as they are stored.
@@ -234,17 +232,6 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         }
         val (x1, y1) = stored(left, top)
         val (x2, y2) = stored(right, bottom)
-        val turn = Matrix().apply {
-            when (orientation) {
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
-                ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
-                ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(-90f); postScale(-1f, 1f) }
-                ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
-            }
-        }
         val bitmap = context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
             @Suppress("DEPRECATION") // The new form needs Android 12.
             val decoder = BitmapRegionDecoder.newInstance(file.fileDescriptor, false)
@@ -257,15 +244,19 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
                 if (area.isEmpty) return null
                 val options = BitmapFactory.Options().apply { inSampleSize = 1 }
                 while (max(area.width(), area.height()) / (options.inSampleSize * 2) >= maxPixels) options.inSampleSize *= 2
-                decoder.decodeRegion(area, options)
+                val reduced = decoder.decodeRegion(area, options)
+                if (options.inSampleSize == 1 || !reduced.isBlack()) {
+                    reduced
+                } else {
+                    // As in `decodeUpright`.
+                    reduced.recycle()
+                    decoder.readInParts(area, options.inSampleSize)
+                }
             } finally {
                 decoder.recycle()
             }
         } ?: throw IOException("The photo is gone")
-        if (turn.isIdentity) return encode(bitmap, 92)
-        val turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, false)
-        if (turned !== bitmap) bitmap.recycle()
-        return encode(turned, 92)
+        return encode(bitmap.turned(uprightTurn(orientation)), 92)
     }
 
     /** The file if it is an animation of bearable size, otherwise null. */

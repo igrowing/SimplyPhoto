@@ -49,6 +49,7 @@ class CameraData {
     this.aperture,
     this.shutter,
     this.focalLength,
+    this.focalLength35mm,
     this.flashFired,
     this.isWhiteBalanceAuto,
     this.metering,
@@ -77,6 +78,9 @@ class CameraData {
 
   /// Focal length in millimetres.
   final double? focalLength;
+
+  /// Focal length in millimetres that shows the same view on 35 mm film, as the camera wrote it.
+  final int? focalLength35mm;
 
   /// Whether the flash fired.
   final bool? flashFired;

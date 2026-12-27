@@ -74,6 +74,7 @@ CameraData readExifCameraData(Uint8List tiff) {
   final lens = reader.text(exif[0xA434])?.trim();
   final iso = reader.integer(exif[0x8827]);
   final flash = reader.integer(exif[0x9209]);
+  final equivalent = reader.integer(exif[0xA405]);
   return CameraData(
     camera: cameraName(reader.text(main[0x010F]), reader.text(main[0x0110])),
     lens: lens == null || lens.isEmpty ? null : lens,
@@ -91,6 +92,7 @@ CameraData readExifCameraData(Uint8List tiff) {
     aperture: positive(0x829D),
     shutter: positive(0x829A),
     focalLength: positive(0x920A),
+    focalLength35mm: equivalent == null || equivalent <= 0 ? null : equivalent,
     flashFired: flash == null ? null : flash & 1 == 1,
     isWhiteBalanceAuto: switch (reader.integer(exif[0xA403])) {
       0 => true,

@@ -119,6 +119,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
         context,
         gallery,
         heading: heading,
+        // Like the system's Back: a search result closes first (NAV-2).
+        onBack: () => unawaited(Navigator.of(context).maybePop()),
         onSearch: () => unawaited(_search()),
         onFilter: () => unawaited(_filter()),
         onPicked: widget.isPicking

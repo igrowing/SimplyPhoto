@@ -34,7 +34,14 @@ void main() {
     access = FakeAccess(fullAccess);
     files.clear();
     readPaths.clear();
-    updater = LibraryUpdater(db: db, index: index, access: access, readFiles: readFiles, bin: const OwnRecycleBin());
+    updater = LibraryUpdater(
+      db: db,
+      index: index,
+      access: access,
+      readFiles: readFiles,
+      findMissing: nothingMissing,
+      bin: const OwnRecycleBin(),
+    );
     photos = LibraryRepository(
       db: db,
       index: index,

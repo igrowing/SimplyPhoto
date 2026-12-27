@@ -75,7 +75,12 @@ class OwnRecycleBin implements RecycleBin {
     final file = p.join(root, target);
     await createFolderAt(p.dirname(file));
     await setNoMedia(p.join(root, p.posix.dirname(ownBinFolder)), isHidden: true);
-    await movePhotoFile(p.join(root, path), file);
+    try {
+      await movePhotoFile(p.join(root, path), file);
+    } on FileSystemException {
+      await tidy(root, target);
+      rethrow;
+    }
     return target;
   }
 

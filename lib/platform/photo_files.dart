@@ -64,6 +64,15 @@ void _copy(String from, String to) {
   }
 }
 
+/// Which of [paths] below [root] are not there. Empty if [root] is not there either, as then nothing is known.
+Future<Set<String>> missingFiles(String root, List<String> paths) => Isolate.run(() {
+  if (paths.isEmpty || !Directory(root).existsSync()) return const {};
+  return {
+    for (final path in paths)
+      if (FileSystemEntity.typeSync(p.join(root, path)) == FileSystemEntityType.notFound) path,
+  };
+});
+
 /// Whether two files hold the same bytes.
 Future<bool> isSameFile(String first, String second) => Isolate.run(() => _isSame(File(first), File(second)));
 

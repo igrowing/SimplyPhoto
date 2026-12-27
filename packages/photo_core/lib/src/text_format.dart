@@ -52,8 +52,9 @@ String formatCompensation(double value) {
 /// Formats an aperture as `f/1.8`.
 String formatAperture(double value) => 'f/${_short(value, 1)}';
 
-/// Formats a focal length as `5.4 mm`.
-String formatFocalLength(double millimetres) => '${_short(millimetres, 1)} mm';
+/// Formats a focal length as `5.4 mm`, or as `5.4 mm (27 mm)` with its equivalent on 35 mm film (`DET-7`).
+String formatFocalLength(double millimetres, {int? equivalent35mm}) =>
+    '${_short(millimetres, 1)} mm${equivalent35mm == null ? '' : ' ($equivalent35mm mm)'}';
 
 /// Formats a bitrate in kbit/s or Mbit/s (`DET-7`).
 String formatBitrate(int bitsPerSecond) => bitsPerSecond >= 1000000

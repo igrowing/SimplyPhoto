@@ -28,6 +28,7 @@ void main() {
     db = await openLibraryDatabase(p.join(folder.path, 'library.db'), onRebuilt: () => fail('not damaged'));
     index = FakeIndex()..roots = {'primary': folder.path.replaceAll(r'\', '/')};
     updater = LibraryUpdater(
+      findMissing: nothingMissing,
       db: db,
       index: index,
       access: FakeAccess(fullAccess),

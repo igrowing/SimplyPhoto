@@ -139,7 +139,7 @@ void main() {
       ..setUint8(1, 0x49)
       ..setUint32(4, 8, Endian.little)
       ..setUint16(8, 2, Endian.little)
-      ..setUint16(60, 9, Endian.little);
+      ..setUint16(60, 10, Endian.little);
     entry(10, 0x010F, 2, 5, 200);
     entry(22, 0x8769, 4, 1, 60);
     data.buffer.asUint8List().setAll(200, latin1.encode('Acme\u0000'));
@@ -152,6 +152,7 @@ void main() {
     entry(134, 0x9209, 3, 1, 0x10);
     entry(146, 0x920A, 5, 1, 234);
     entry(158, 0xA403, 3, 1, 1);
+    entry(170, 0xA405, 3, 1, 27);
     fraction(210, 1, 250);
     fraction(218, 18, 10);
     fraction(226, -2, 3);
@@ -160,8 +161,12 @@ void main() {
     expect((found.camera, found.lens, found.iso), ('Acme', null, 400));
     expect((found.exposureMode, found.metering), (ExposureMode.aperturePriority, MeteringMode.pattern));
     expect((found.flashFired, found.isWhiteBalanceAuto, found.focalLength), (false, false, null));
+    expect(found.focalLength35mm, 27);
     expect((found.shutter, found.aperture), (0.004, 1.8));
     expect(found.compensation, closeTo(-0.6667, 0.001));
     expect(readCameraData(MemoryByteSource(jpeg())).camera, isNull);
+    // 0 stands for an unknown length.
+    entry(170, 0xA405, 3, 1, 0);
+    expect(readCameraData(MemoryByteSource(jpeg(exif: data.buffer.asUint8List()))).focalLength35mm, isNull);
   });
 }

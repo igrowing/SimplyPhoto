@@ -9,11 +9,15 @@ import 'package:simplyphoto/data/metadata_rows.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
+import 'package:simplyphoto/platform/photo_files.dart';
 import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 /// Reads the metadata of files. Replaced in tests.
 typedef MetadataFileReader = Future<List<MetadataResult>> Function(List<String> paths);
+
+/// Finds the paths below a root whose files are gone. Replaced in tests.
+typedef MissingFileFinder = Future<Set<String>> Function(String root, List<String> paths);
 
 /// Formats the app does not read itself, whose date the system takes from the file.
 bool _hasIndexDate(MediaRow row) => row.isVideo || !const {'image/gif', 'image/bmp'}.contains(row.mimeType);
@@ -29,6 +33,7 @@ class LibraryUpdater {
     this._places,
     this._updateElsewhere,
     this._readFiles = readMetadataFiles,
+    this._findMissing = missingFiles,
     this._now = DateTime.now,
   });
 
@@ -50,6 +55,7 @@ class LibraryUpdater {
   /// Lets another part of the app update the same library, if there is one. Returns whether it did.
   final Future<bool> Function()? _updateElsewhere;
   final MetadataFileReader _readFiles;
+  final MissingFileFinder _findMissing;
   final DateTime Function() _now;
 
   final _changes = StreamController<void>.broadcast();
@@ -208,14 +214,14 @@ class LibraryUpdater {
       if (_disposed) return;
       final listed = <(MediaRow, BinnedFile?)>[];
       final late = <List<Object?>>[];
+      final gone = await _goneFiles(page, roots);
       for (final row in page) {
         final file = binnedFileOf(row.path);
-        // Listed where a photo in the bin was. The index may only be late (OPS-9), so the disk decides.
-        if (file == null && binned.contains(_keyOf(row.volume, row.path))) {
-          if (!await File(p.posix.join(roots[row.volume] ?? '', row.path)).exists()) {
-            late.add([run, row.volume, row.path, row.mediaId]);
-            continue;
-          }
+        // The index lists files that are gone, some phones for years. The disk decides (LIB-9).
+        if (gone.contains((row.volume, row.path))) {
+          // A photo that is in the bin now, as the index is late (OPS-9).
+          if (binned.contains(_keyOf(row.volume, row.path))) late.add([run, row.volume, row.path, row.mediaId]);
+          continue;
         }
         // One that expires without such a name is still being written.
         if (row.expires == null || file != null) listed.add((row, file));
@@ -252,6 +258,16 @@ class LibraryUpdater {
     ]);
     _changed(now: true);
   }
+
+  /// Volume and path of the photos in [page] that are not on the disk. Those in the system's bin are its own matter.
+  Future<Set<(String, String)>> _goneFiles(List<MediaRow> page, Map<String, String> roots) async => {
+    for (final MapEntry(key: volume, value: root) in roots.entries)
+      for (final path in await _findMissing(root, [
+        for (final row in page)
+          if (row.volume == volume && binnedFileOf(row.path) == null) row.path,
+      ]))
+        (volume, path),
+  };
 
   /// Finds the photos the index does not know: those in the app's own bin, and those it has not read yet.
   Future<void> _readUnlisted(int run) async {

@@ -8,6 +8,9 @@ const darkMapLand = Color(0xFF15171A);
 /// Names of towns, streets and countries on the dark map.
 const darkMapText = Color(0xFFDDE0E5);
 
+/// More than the map can be zoomed.
+const double _alwaysNamed = 24;
+
 const _water = Color(0xFF123A5A);
 const _river = Color(0xFF3F7CA8);
 const _park = Color(0xFF1C3322);
@@ -60,6 +63,9 @@ const _areas = {
   'road_area_pier': _building,
 };
 
+/// Names of places on the dark map, by the name of their layer.
+const _placeNames = ['place_city_large', 'place_city', 'place_town', 'place_village', 'place_suburb', 'place_other'];
+
 /// Makes the dark style of the map images readable: it draws nearly black streets on black (MAP-29).
 ///
 /// A layer the style does not have any more is left out, as the server may change it at any time.
@@ -77,5 +83,13 @@ void lightenDarkMap(ml.StyleController style) {
     layer
       ..textColor = const ml.Expression.literal(darkMapText)
       ..textHaloColor = const ml.Expression.literal(_edge);
+  }
+  // The style drops them before the names of the streets come, unlike the light one (MAP-30).
+  for (final name in _placeNames) {
+    layers.get<ml.SymbolStyleLayer>(name)
+      ?..maxZoom = _alwaysNamed
+      // Without a change of the layout, map images that are already there keep their missing names. The spacing only
+      // concerns names along a line, so nothing else changes.
+      ..spacing = const ml.Expression.literal(251);
   }
 }

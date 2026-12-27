@@ -61,6 +61,19 @@ void main() {
     expect(kept(), hasLength(2));
   });
 
+  test('STA-6 a report is kept on a phone that had none before', () async {
+    await problems.load();
+    await problems.record(StateError('a'), StackTrace.current);
+    expect(kept(), ['StateError']);
+    expect(source.files, hasLength(2));
+  });
+
+  test('ABO-2 the version is shown without the build number, which a report keeps', () async {
+    expect(await problems.appVersion(), '1.0.0');
+    await problems.record(StateError('a'), StackTrace.current);
+    expect(problems.reports.single.app, '1.0.0 (1)');
+  });
+
   test('STA-6 the version is that of the start before the crash', () async {
     source.files['state.json'] = '{"offered":0,"exits":0,"app":"0.9.0 (1)"}';
     source.exits = [(time: DateTime(2026, 12, 4), isNative: true, description: null, trace: null)];

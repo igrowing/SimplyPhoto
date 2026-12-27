@@ -533,6 +533,7 @@ void main() {
       aperture: 1.6,
       shutter: 1 / 4386,
       focalLength: 5.6,
+      focalLength35mm: 27,
       flashFired: false,
       isWhiteBalanceAuto: true,
       metering: MeteringMode.pattern,
@@ -545,20 +546,28 @@ void main() {
       cell('White balance Automatic'),
       cell('Flash Not fired'),
     );
+    expect(flash.top, lessThan(mode.top));
     expect(mode.top, lessThan(balance.top));
-    expect(balance.top, lessThan(flash.top));
-    for (final (row, value) in [(mode, '−0.8 EV'), (balance, 'f/1.6'), (flash, '5.6 mm')]) {
-      final last = cell(value);
-      expect(last.top, row.top);
-      expect(last.left, closeTo(row.right, 1));
-      expect(last.width, closeTo(97, 1));
+    for (final (row, values) in [
+      (flash, [('5.6 mm (27 mm)', 2)]),
+      (mode, [('−0.8 EV', 1), ('1/4386 s', 1)]),
+      (balance, [('ISO 50', 1), ('f/1.6', 1)]),
+    ]) {
+      var left = row.right;
+      for (final (value, columns) in values) {
+        final next = cell(value);
+        expect(next.top, row.top);
+        expect(next.left, closeTo(left, 1));
+        expect(next.width, closeTo(97 * columns, 1));
+        left = next.right;
+      }
     }
     expect(cell('Favourite no').height, lessThan(18));
     final (position, place) = (cell('35.500000, 138.750000'), cell('Siena, Tuscany, Italy'));
     expect(position.top, place.top);
     expect(position.width, closeTo(97, 1));
     expect(place.width, closeTo(97 * 3, 1));
-    expect(tester.widget<Text>(detail('5.6 mm')).textSpan?.style?.fontSize, 10);
+    expect(tester.widget<Text>(detail('5.6 mm (27 mm)')).textSpan?.style?.fontSize, 10);
   });
 
   testWidgets('9.3 the toolbar shows the map, greyed out until it works', (tester) async {

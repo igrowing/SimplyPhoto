@@ -28,7 +28,7 @@ void main() {
         builder: (context, child) => PinnedScope(mode: pinned, child: child ?? const SizedBox.shrink()),
         home: AboutScreen(
           photos: photos ?? (FakePhotos(5)..filtered = [1, 2, 3, 4, 5]),
-          loadVersion: () async => '1.2.3 (4)',
+          loadVersion: () async => '1.2.3',
           openPage: (page) async {
             opened.add(page);
             return hasBrowser;
@@ -50,7 +50,7 @@ void main() {
   testWidgets('ABO-1, ABO-2 the parts are there in their order, and a test build is recognizable', (tester) async {
     await show(tester);
     expect(find.textContaining('About SimplyPhoto by SimplyTools (test version)'), findsOneWidget);
-    expect(find.text('Version 1.2.3 (4)'), findsOneWidget);
+    expect(find.text('Version 1.2.3'), findsOneWidget);
     expect(
       [for (final heading in tester.widgetList<AboutHeading>(find.byType(AboutHeading))) heading.text],
       [

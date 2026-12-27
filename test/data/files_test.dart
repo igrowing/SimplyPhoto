@@ -368,6 +368,40 @@ void main() {
     });
   });
 
+  group('LIB-9 the index still lists a file that is gone', () {
+    test('it is not shown, and is known again when it returns', () async {
+      await add(['Pictures/Trip/a.mp4', 'Pictures/Trip/b.mp4']);
+      await tag('Pictures/Trip/a.mp4');
+      final id = await idOf('Pictures/Trip/a.mp4');
+      final away = await file('Pictures/Trip/a.mp4').rename(p.join(folder.path, 'a.mp4'));
+      await updater.update();
+      expect(await shown(), ['Pictures/Trip/b.mp4']);
+      await away.rename(file('Pictures/Trip/a.mp4').path);
+      await updater.update();
+      expect(await idOf('Pictures/Trip/a.mp4'), id);
+      await expectTagged(id);
+    });
+
+    test('it vanishes when the user deletes it, and leaves nothing in the bin', () async {
+      await add(['Pictures/Trip/a.mp4', 'Pictures/Trip/b.mp4']);
+      final id = await idOf('Pictures/Trip/a.mp4');
+      await file('Pictures/Trip/a.mp4').delete();
+      final report = await photos.deletePhotos([id]);
+      expect((report.done, report.failures.single.reason), (0, FailureReason.missing));
+      await updater.update();
+      expect(await shown(), ['Pictures/Trip/b.mp4']);
+      expect(await shown(_bin), isEmpty);
+      expect(Directory(p.join(root.path, '.SimplyPhoto', 'bin')).listSync(), isEmpty);
+    });
+
+    test('PRM-6 nothing is concluded while the storage itself cannot be found', () async {
+      await add(['a.mp4']);
+      await root.rename(p.join(folder.path, 'away'));
+      await updater.update();
+      expect(await shown(), ['/a.mp4']);
+    });
+  });
+
   group('the bin of the system', () {
     setUp(() async {
       await photos.dispose();

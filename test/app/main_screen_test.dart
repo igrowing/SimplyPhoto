@@ -834,6 +834,20 @@ void main() {
       expect(map.starts, 1);
     });
 
+    testWidgets('GAL-37 an arrow before "Photos on the map" returns to the map', (tester) async {
+      final map = FakeMap();
+      await start(tester, photos: withPositions(), map: map);
+      await tester.tap(find.text('Map'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Photos on the map (3)'), findsNothing);
+      expect(currentTab(tester), 2);
+      expect(map.view?.isPaused, isFalse);
+    });
+
     testWidgets('TAB-11 selected photos are shown on a map', (tester) async {
       final (photos, map) = (withPositions(), FakeMap());
       await start(tester, photos: photos, map: map);
