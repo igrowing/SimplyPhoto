@@ -29,12 +29,14 @@ void main() {
       filters: () => filters,
       activeFilter: () => active,
       onSettings: () {},
+      onAbout: () {},
     );
     commands = AppPhotoCommands(
       services: services,
       askForFiles: () async => true,
       screen: () => screen,
       onSettings: () {},
+      onAbout: () {},
       onHidden: () async {},
       views: () => views,
     );
@@ -43,6 +45,7 @@ void main() {
       commands: commands,
       askForFiles: () async => true,
       onSettings: () {},
+      onAbout: () {},
       views: () => views,
     );
     await tester.pumpWidget(

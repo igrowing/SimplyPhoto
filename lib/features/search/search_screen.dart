@@ -39,7 +39,7 @@ class SearchScreen extends StatefulWidget {
     required this.words,
     required this.histories,
     required this.order,
-    required this.onOpen,
+    this.onOpen,
     this.initial = '',
     super.key,
   });
@@ -59,8 +59,9 @@ class SearchScreen extends StatefulWidget {
   /// Text of the active search.
   final String initial;
 
-  /// Opens a photo of the preview (SEA-14).
-  final FoundPhotoOpener onOpen;
+  /// Opens a photo of the preview (SEA-14). While a photo is chosen for something there is none, and the tap shows all
+  /// photos found (GAL-8).
+  final FoundPhotoOpener? onOpen;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -97,9 +98,11 @@ class _SearchScreenState extends State<SearchScreen> {
   void _openPhoto(int index) {
     final found = _controller.found;
     if (found == null || index >= found.length) return;
+    final onOpen = widget.onOpen;
+    if (onOpen == null) return unawaited(_finish());
     _focus.unfocus();
     unawaited(widget.histories.add(searchHistory, _controller.foundFor));
-    widget.onOpen(found, index, source: _controller.source, order: widget.order, scope: _controller);
+    onOpen(found, index, source: _controller.source, order: widget.order, scope: _controller);
   }
 
   Widget _buildField(AppLocalizations texts) => TextField(

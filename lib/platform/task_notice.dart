@@ -30,6 +30,24 @@ abstract interface class TaskNotice {
   Future<void> hide();
 }
 
+/// For a screen that begins no long tasks.
+class NoTaskNotice implements TaskNotice {
+  /// Creates it.
+  const NoTaskNotice();
+
+  @override
+  Stream<void> get cancelled => const Stream.empty();
+
+  @override
+  Future<void> askPermission() async {}
+
+  @override
+  Future<void> show(TaskNoticeText text, {required String progress, required int done, required int total}) async {}
+
+  @override
+  Future<void> hide() async {}
+}
+
 /// [TaskNotice] of Android: a service in the foreground.
 class AndroidTaskNotice implements TaskNotice {
   static const _channel = MethodChannel('simplyphoto/tasks');

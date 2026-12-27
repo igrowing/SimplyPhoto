@@ -27,6 +27,7 @@ class LibraryUpdater {
     required this._access,
     required this._bin,
     this._places,
+    this._updateElsewhere,
     this._readFiles = readMetadataFiles,
     this._now = DateTime.now,
   });
@@ -45,6 +46,9 @@ class LibraryUpdater {
   final AccessService _access;
   final RecycleBin _bin;
   final PlaceFinder? _places;
+
+  /// Lets another part of the app update the same library, if there is one. Returns whether it did.
+  final Future<bool> Function()? _updateElsewhere;
   final MetadataFileReader _readFiles;
   final DateTime Function() _now;
 
@@ -133,6 +137,7 @@ class LibraryUpdater {
   }
 
   Future<void> _updateOnce() async {
+    if (await _updateElsewhere?.call() ?? false) return;
     final access = (await _access.state()).level;
     // Without permission nothing can be concluded about photos (PRM-6).
     if (access == AccessLevel.none || _disposed) return;

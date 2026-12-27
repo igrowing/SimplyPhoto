@@ -22,6 +22,7 @@ class PropertiesScreen extends StatefulWidget {
     required this.pickOnMap,
     required this.pickFromPhoto,
     required this.onSettings,
+    required this.onAbout,
     this.example,
     this.note,
     super.key,
@@ -57,6 +58,9 @@ class PropertiesScreen extends StatefulWidget {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   @override
   State<PropertiesScreen> createState() => _PropertiesScreenState();
@@ -131,6 +135,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
       children: [
         item(Icons.backspace_outlined, texts.clearFields, _controller.clear),
         item(Icons.settings_outlined, texts.settings, widget.onSettings),
+        item(Icons.help_outline, texts.about, widget.onAbout),
       ],
     );
     if (mounted) chosen?.call();

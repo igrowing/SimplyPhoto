@@ -5,6 +5,7 @@ import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 
 /// The albums the user hid, with the way back (COL-13, COL-23).
@@ -40,13 +41,9 @@ class _HiddenAlbumsScreenState extends State<HiddenAlbumsScreen> {
   Future<void> _showAgain(AlbumId id, PhotoFolder? hiddenFromAll) async {
     if (!_busy.add(id.key)) return;
     setState(() {});
-    final settings = widget.settings;
+    final changes = FolderChanges(photos: widget.photos, settings: widget.settings);
     try {
-      if (hiddenFromAll != null) {
-        await widget.photos.setHiddenFromAllApps(hiddenFromAll, isHidden: false);
-        await settings.setAlbums(settings.albums.withHiddenFromAll(hiddenFromAll, isHidden: false));
-      }
-      await settings.setLibrary(settings.library.withHidden(id, isHidden: false));
+      await (hiddenFromAll == null ? changes.showInApp(id) : changes.showAgain(hiddenFromAll));
     } on FolderException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).folderFailed)));

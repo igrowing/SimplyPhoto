@@ -34,7 +34,7 @@ Each package with the reason for it (NFR-25). All versions are pinned.
 
 ## Data
 
-All must be named in the credits of the About screen (stage 12).
+All are named in the credits of the About screen (`lib/features/about`). Add new data there in the same change.
 
 | Data | License | Use |
 | --- | --- | --- |

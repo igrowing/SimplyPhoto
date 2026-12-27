@@ -4,17 +4,24 @@ import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 
 /// State of the Albums tab: its tiles, the opened album, and the commands on albums (3.4).
 class AlbumsController extends ChangeNotifier {
   /// Creates the state.
-  AlbumsController({required this._photos, required this._settings});
+  AlbumsController({required this._photos, required this._settings, this.isPicking = false});
 
   static final _log = Logger('AlbumsController');
 
   final PhotoRepository _photos;
   final AppSettings _settings;
+
+  /// Renames, hides and deletes folders and saved albums.
+  late final changes = FolderChanges(photos: _photos, settings: _settings);
+
+  /// Whether photos are chosen for another app. Then albums are only opened, and deleted photos are not offered.
+  final bool isPicking;
   StreamSubscription<void>? _subscription;
   List<FolderContent>? _contents;
   PhotoGroup _favourites = PhotoGroup.empty;
@@ -114,7 +121,7 @@ class AlbumsController extends ChangeNotifier {
       choices: choices,
       favourites: _favourites,
       tagged: _tagged,
-      bin: _bin,
+      bin: isPicking ? PhotoGroup.empty : _bin,
       saved: _saved,
     );
     _board = board;
@@ -161,45 +168,11 @@ class AlbumsController extends ChangeNotifier {
     );
   }
 
-  /// Gives [folder] another name or path (13.2). Throws a [FolderException].
-  Future<void> rename(PhotoFolder folder, String text) async {
-    final renamed = await _photos.renameFolder(folder, text);
-    await (
-      _settings.setLibrary(_settings.library.renamed(folder, renamed)),
-      _settings.setAlbums(_settings.albums.renamed(folder, renamed)),
-    ).wait;
-  }
-
-  /// Gives a saved album another name. Throws a [FolderException].
-  Future<void> renameSaved(SavedAlbumId id, String name) async {
-    final renamed = await _photos.renameSavedAlbum(id, name);
-    await _settings.setAlbums(_settings.albums.savedMoved(id, renamed));
-  }
-
   /// The photos [album] shows now.
   Future<PhotoList> photosOf(Album album) => _photos.photos(switch (album.saved) {
     final saved? => FilteredPhotos(saved.filter),
     null => AlbumPhotos(album.id),
   }, SortOrder.initial);
-
-  /// Deletes a saved album, not its photos (ALB-10). Throws a [FolderException].
-  Future<void> deleteSaved(SavedAlbumId id) async {
-    await _photos.deleteSavedAlbum(id);
-    await _settings.setAlbums(_settings.albums.savedMoved(id, null));
-  }
-
-  /// How the saved [album] is deleted together with its photos, and brought back.
-  AlbumRemoval removalOfSaved(SavedAlbum album) {
-    final (:folder, :name) = album.id.place;
-    final isFrequent = _settings.albums.frequent.contains(album.id.key);
-    return AlbumRemoval(
-      remove: () => deleteSaved(album.id),
-      undo: () async {
-        final id = await _photos.saveAlbum(folder, name, album.filter, album.order);
-        if (isFrequent) await _settings.setAlbums(_settings.albums.withFrequent(id, isFrequent: true));
-      },
-    );
-  }
 
   /// How the album of [folder] is deleted after its photos, and brought back. The folder is removed if nothing else
   /// is in it.
@@ -222,19 +195,6 @@ class AlbumsController extends ChangeNotifier {
       if (album.id case FolderAlbumId(folder: final other) when other.key != folder.key && isFolderIn(other, folder))
         album,
   ];
-
-  /// Hides [album], whose folder is [folder], from all apps (COL-23). Throws a [FolderException].
-  Future<void> hideFromAll(Album album, PhotoFolder folder) async {
-    final hidden = PhotoFolder(volume: folder.volume, path: folder.path, count: album.count);
-    // Remembered first: a folder that is hidden but in no list could not be shown again.
-    await _settings.setAlbums(_settings.albums.withHiddenFromAll(hidden, isHidden: true));
-    try {
-      await _photos.setHiddenFromAllApps(folder, isHidden: true);
-    } on FolderException {
-      await _settings.setAlbums(_settings.albums.withHiddenFromAll(hidden, isHidden: false));
-      rethrow;
-    }
-  }
 
   /// Removes the album of the empty [folder]. Returns whether the folder is gone too; it stays if other files are
   /// in it. Throws a [FolderException].

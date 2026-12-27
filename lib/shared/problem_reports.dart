@@ -38,6 +38,9 @@ class ProblemReports extends ChangeNotifier {
     };
   }
 
+  /// Version of the app, such as `1.2.3 (4)`.
+  Future<String> appVersion() async => (await _source.phone()).app;
+
   /// Reads the reports, and what the system knows about earlier ends of the app.
   Future<void> load() => _loading ??= _guarded('read', () async {
     final files = await _source.readFiles();

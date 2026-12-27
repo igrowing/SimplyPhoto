@@ -12,6 +12,7 @@ import 'package:simplyphoto/platform/map_surface.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/pinning_service.dart';
+import 'package:simplyphoto/platform/request_service.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
@@ -53,6 +54,7 @@ class AppServices {
     required this.tagger,
     required this.device,
     required this.problems,
+    required this.requests,
     this.accentColor,
     this.wasRebuilt = false,
   });
@@ -123,6 +125,9 @@ class AppServices {
   /// Reports of crashes.
   final ProblemReports problems;
 
+  /// What other apps ask for.
+  final RequestService requests;
+
   /// Colour of the system, `null` if it has none (LOK-1).
   final int? accentColor;
 
@@ -130,14 +135,23 @@ class AppServices {
   final bool wasRebuilt;
 
   /// Opens the library and creates the services for Android.
-  static Future<AppServices> open() async {
-    final notice = AndroidTaskNotice();
+  ///
+  /// The app itself [isApp]. A screen that only chooses photos for another app may run beside it and with the same
+  /// library, which it leaves to the app.
+  static Future<AppServices> open({required bool isApp}) async {
+    final requests = AndroidRequestService();
+    final notice = isApp ? AndroidTaskNotice() : const NoTaskNotice();
     final tasks = TaskQueue(notice);
     final (accent, library) = await (
       systemAccentColor(),
-      LibraryServices.open(notice: notice, isBusy: () => tasks.isRunning),
+      LibraryServices.open(
+        notice: isApp ? notice : null,
+        isBusy: () => tasks.isRunning,
+        updateElsewhere: isApp ? null : requests.updateApp,
+      ),
     ).wait;
     final LibraryServices(:store, :settings, :places, :photos, :tagger, :problems) = library;
+    if (isApp) requests.answerUpdates(library.updater.update);
     final stars = PhotoStars(photos);
     unawaited(stars.load());
     return AppServices(
@@ -146,6 +160,7 @@ class AppServices {
       notice: notice,
       tagger: tagger,
       problems: problems,
+      requests: requests,
       device: const AndroidDeviceService(),
       tagList: TagList(photos: photos, store: store, file: DiskTextFile(p.join(library.folder, 'tags.txt'))),
       words: WordList(photos),

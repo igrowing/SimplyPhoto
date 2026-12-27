@@ -97,6 +97,7 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<PhotoList> photos(PhotoSource source, SortOrder order) async {
+    if (source case ChosenPhotos(ids: [final id]) when PhotoId(id).isForeign) return _foreignList(id);
     final isBin = source.isRecycleBin;
     final (shown, hidden) = isBin ? (_isBinned, const <Object?>[]) : await _shown();
     final (where, chosen) = isBin ? ('1', const <Object?>[]) : await _condition(source);
@@ -299,10 +300,65 @@ class LibraryRepository implements PhotoRepository {
 
   /// The condition for photos that are there and that the user wants to see (VID-7, COL-13).
   Future<Condition> _shown() async {
-    final shown = _options.showVideos ? _isPresent : '$_isPresent AND kind != ${PhotoKind.video.index}';
-    if (!_options.hidesAlbums) return (shown, const <Object?>[]);
+    final types = _options.mimeTypes;
+    final shown = [
+      _isPresent,
+      if (!_options.showVideos) 'kind != ${PhotoKind.video.index}',
+      if (types.isNotEmpty) '(${types.map((_) => 'lower(mime_type) GLOB ?').join(' OR ')})',
+    ].join(' AND ');
+    if (!_options.hidesAlbums) return (shown, types);
     final (hidden, parameters) = inFolders((await _allFolders()).where(_options.isHidden));
-    return ('$shown AND NOT $hidden', parameters);
+    return ('$shown AND NOT $hidden', [...types, ...parameters]);
+  }
+
+  /// Photos that only another app knows. Their ids are negative (VIE-23).
+  final _foreign = <int, ({ForeignFile file, PhotoKind kind})>{};
+
+  @override
+  PhotoId openForeign(ForeignFile file, PhotoKind kind) {
+    final id = -1 - _foreign.length;
+    _foreign[id] = (file: file, kind: kind);
+    return PhotoId(id);
+  }
+
+  PhotoList _foreignList(int id) {
+    final kind = _foreign[id]?.kind;
+    if (kind == null) return PhotoList.empty();
+    return PhotoList.empty().withEntry(PhotoEntry(id: PhotoId(id), kind: kind, modified: 1, duration: null), at: 0);
+  }
+
+  @override
+  Future<PhotoId?> find(ForeignFile file) async {
+    if (file.path == null || file.isFolder) return null;
+    final (shown, parameters) = await _shown();
+    final row = await _db.getOptional('SELECT id FROM photo WHERE $shown AND volume = ? AND path = ?', [
+      ...parameters,
+      file.volume,
+      file.path,
+    ]);
+    return row == null ? null : PhotoId(row['id'] as int);
+  }
+
+  @override
+  Future<void> readFolder(PhotoFolder folder) async {
+    final root = (await _index.volumes())[folder.volume];
+    if (root == null) return;
+    final known = {
+      for (final row in await _db.getAll(
+        'SELECT path FROM photo WHERE volume = ? AND folder = ? AND missing_since IS NULL',
+        [folder.volume, folder.path],
+      ))
+        (row['path'] as String).toLowerCase(),
+    };
+    final path = p.posix.join(root, folder.path);
+    await _scan(
+      changed: [
+        for (final name in await filesIn(path))
+          if (kindOfFile(name) != null && !known.contains(p.posix.join(folder.path, name).toLowerCase()))
+            p.posix.join(path, name),
+      ],
+    );
+    await _updater.update();
   }
 
   /// The texts of the labels (AUT-5).
@@ -459,7 +515,7 @@ class LibraryRepository implements PhotoRepository {
     return SavedAlbumId(volume: volume, path: folder.isEmpty ? file : '$folder/$file');
   }
 
-  Future<String> _fileOf(SavedAlbumId album) => _pathOf(PhotoFolder(volume: album.volume, path: album.path, count: 0));
+  Future<String> _fileOf(SavedAlbumId album) => pathOf(PhotoFolder(volume: album.volume, path: album.path, count: 0));
 
   @override
   Future<bool> hasSavedAlbum(PhotoFolder folder, String name) =>
@@ -961,7 +1017,8 @@ class LibraryRepository implements PhotoRepository {
     return await _db.getOptional('SELECT 1 FROM photo WHERE $shown AND media_id = ?', [...parameters, mediaId]) != null;
   }
 
-  Future<String> _pathOf(PhotoFolder folder) async {
+  @override
+  Future<String> pathOf(PhotoFolder folder) async {
     final root = (await _index.volumes())[folder.volume];
     if (root == null) throw const FolderException(FolderProblem.failed, 'The storage is not there');
     return p.posix.join(root, folder.path);
@@ -1007,7 +1064,7 @@ class LibraryRepository implements PhotoRepository {
       },
       count: 0,
     );
-    final path = await _pathOf(folder);
+    final path = await pathOf(folder);
     if (await isTaken(path)) throw const FolderException(FolderProblem.exists);
     await createFolderAt(path);
     return folder;
@@ -1017,7 +1074,7 @@ class LibraryRepository implements PhotoRepository {
   Future<PhotoFolder> renameFolder(PhotoFolder folder, String text) => _change(() async {
     final to = PhotoFolder(volume: folder.volume, path: renamedPath(folder, text), count: folder.count);
     if (to.path == folder.path) return to;
-    final (oldPath, newPath) = (await _pathOf(folder), await _pathOf(to));
+    final (oldPath, newPath) = (await pathOf(folder), await pathOf(to));
     // Another case of the same name is the same folder.
     if (to.key != folder.key && await isTaken(newPath)) throw const FolderException(FolderProblem.exists);
     await moveFolder(oldPath, newPath);
@@ -1043,7 +1100,7 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<bool> removeEmptyFolder(PhotoFolder folder) => _change(() async {
-    final path = await _pathOf(folder);
+    final path = await pathOf(folder);
     final isRemoved = await removeIfEmpty(path);
     if (isRemoved) await _scan(gone: [path]);
     return isRemoved;
@@ -1051,7 +1108,7 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<void> setHiddenFromAllApps(PhotoFolder folder, {required bool isHidden}) => _change(() async {
-    final path = await _pathOf(folder);
+    final path = await pathOf(folder);
     if (!isHidden && !await isFolder(path)) return;
     await setNoMedia(path, isHidden: isHidden);
     await _scan(changed: [path], gone: [if (!isHidden) p.posix.join(path, noMediaName)]);
@@ -1127,6 +1184,9 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<Uint8List> preview(PhotoId id, int size) async {
+    if (_foreign[id.value] case (:final file, :final kind)?) {
+      return _open(id, (_) => _index.preview(file.uri, isVideo: kind == PhotoKind.video, size: size));
+    }
     final row = await _db.getOptional('SELECT media_id, kind, volume, path FROM photo WHERE id = ?', [id.value]);
     if (row == null) throw const PhotoUnavailable('not in the library');
     try {
@@ -1166,6 +1226,8 @@ class LibraryRepository implements PhotoRepository {
             uri: await _uriOf(row),
             mimeType: row['mime_type'] as String? ?? (row['kind'] == PhotoKind.video.index ? 'video/*' : 'image/*'),
           )
+        else if (_foreign[id.value] case (:final file, :final kind)?)
+          PhotoAddress(uri: file.uri, mimeType: file.mimeType ?? '${kind.name}/*')
         else
           throw const PhotoUnavailable('not in the library'),
     ];
@@ -1197,6 +1259,9 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<PhotoDetails?> details(PhotoId id) async {
+    if (_foreign[id.value] case (:final file, kind: _)?) {
+      return PhotoDetails(folder: '', name: file.name, size: file.size, tags: const []);
+    }
     final row = await _db.getOptional(
       'SELECT id, volume, path, origin, kind, size, width, height, modified, media_id, town, address, labels, '
       '$metadataColumns FROM photo WHERE id = ?',

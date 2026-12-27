@@ -32,6 +32,7 @@ class GalleryView extends StatefulWidget {
     required this.onSearch,
     required this.onFilter,
     required this.onSettings,
+    required this.onAbout,
     this.heading,
     this.isPicking = false,
     super.key,
@@ -66,6 +67,9 @@ class GalleryView extends StatefulWidget {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   /// Shown if there are no photos and none are being read.
   final Widget empty;
@@ -294,6 +298,7 @@ class _GalleryViewState extends State<GalleryView> {
         ] else
           item(Icons.grid_view, texts.columns, () => unawaited(_chooseColumns())),
         item(Icons.settings_outlined, texts.settings, widget.onSettings),
+        item(Icons.help_outline, texts.about, widget.onAbout),
       ],
     );
     if (open != null && mounted) open();
@@ -304,7 +309,7 @@ class _GalleryViewState extends State<GalleryView> {
     final more = ToolbarButton(
       icon: Icons.more_vert,
       label: texts.more,
-      onPressed: () => unawaited(isPinned ? showPinnedMenu(context) : _openMenu()),
+      onPressed: () => unawaited(isPinned ? showPinnedMenu(context, onAbout: widget.onAbout) : _openMenu()),
     );
     if (widget.controller.source.isRecycleBin) return isPinned ? [more] : _buildBinButtons(texts);
     final order = widget.controller.order;

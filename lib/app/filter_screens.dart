@@ -23,6 +23,7 @@ class FilterScreens {
     required this._views,
     required this.askForFiles,
     required this.onSettings,
+    required this.onAbout,
   });
 
   static const _longestName = 60;
@@ -43,6 +44,9 @@ class FilterScreens {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   static Future<T?> _open<T>(BuildContext context, Widget screen) =>
       Navigator.of(context).push(MaterialPageRoute<T>(builder: (context) => screen));
@@ -71,19 +75,22 @@ class FilterScreens {
           : null,
       onSave: (context, filter) => _save(context, filter, order),
       onSettings: onSettings,
+      onAbout: onAbout,
     ),
   );
 
   Future<void> _showIn(BuildContext context, PhotoFilter filter) =>
       _views().choose(context, filter, title: describeFilter(filter, AppLocalizations.of(context)));
 
-  Future<PlaceChoice?> _pickPlace(BuildContext context) async =>
-      switch (await _open<PickedPlace>(context, PlacePickerScreen(photos: services.photos, onShowIn: _showIn))) {
-        PickedAlbum(:final album, :final name) => ChosenAlbum(album, name),
-        PickedFolder(:final folder) => ChosenPath(pathCondition(folder)),
-        PickedSavedAlbum(:final album) => ChosenFilter(album.filter),
-        null => null,
-      };
+  Future<PlaceChoice?> _pickPlace(BuildContext context) async => switch (await _open<PickedPlace>(
+    context,
+    PlacePickerScreen(photos: services.photos, commands: commands.folderCommands),
+  )) {
+    PickedAlbum(:final album, :final name) => ChosenAlbum(album, name),
+    PickedFolder(:final folder) => ChosenPath(pathCondition(folder)),
+    PickedSavedAlbum(:final album) => ChosenFilter(album.filter),
+    null => null,
+  };
 
   Future<void> _save(BuildContext context, PhotoFilter filter, Future<SortOrder> Function() readOrder) async {
     final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));

@@ -1,7 +1,10 @@
 import 'dart:typed_data';
 
 /// Identifies a photo. Opaque: not a path and not the id of the system media index.
-extension type const PhotoId(int value) {}
+extension type const PhotoId(int value) {
+  /// Whether the photo is not in the library, but was only opened by another app (`VIE-23`).
+  bool get isForeign => value < 0;
+}
 
 /// Kind of a photo in the wider sense of `requirements.md`, 0.
 enum PhotoKind {

@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/map/map_controller.dart';
-import 'package:simplyphoto/features/map/map_credit.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/newest_photo.dart';
+import 'package:simplyphoto/shared/open_elsewhere.dart';
 import 'package:simplyphoto/shared/photo_views.dart';
 
 /// Shows a photo of [pin] and what can be done with its photos (MAP-11).

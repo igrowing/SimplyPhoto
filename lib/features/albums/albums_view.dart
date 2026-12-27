@@ -8,6 +8,7 @@ import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
+import 'package:simplyphoto/shared/album_questions.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
@@ -39,6 +40,7 @@ class AlbumsView extends StatefulWidget {
     required this.onHidden,
     required this.onSearch,
     required this.onSettings,
+    required this.onAbout,
     super.key,
   });
 
@@ -68,6 +70,9 @@ class AlbumsView extends StatefulWidget {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   @override
   State<AlbumsView> createState() => _AlbumsViewState();
@@ -189,6 +194,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
         children: [
           _item(Icons.sort, texts.sortAlbums, _chooseOrder),
           _item(Icons.settings_outlined, texts.settings, () async => widget.onSettings()),
+          _item(Icons.help_outline, texts.about, () async => widget.onAbout()),
         ],
       ),
     );
@@ -196,12 +202,12 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   /// Commands of an album (COL-12).
   Future<void> _openAlbumMenu(Album album) async {
-    if (PinnedScope.read(context)?.value ?? false) return;
+    if (_controller.isPicking || (PinnedScope.read(context)?.value ?? false)) return;
     final texts = AppLocalizations.of(context);
     final id = album.id;
     if (id is FixedAlbumId) return _tell(texts.albumBelongsToApp);
     final folder = id is FolderAlbumId ? id.folder : null;
-    final saved = id is SavedAlbumId ? id : null;
+    final saved = album.saved;
     final isFrequent = _controller.board?.frequent.any((other) => other.id == id) ?? false;
     await _run(
       await showMenuSheet<AsyncCallback>(
@@ -225,13 +231,13 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
             Icons.drive_file_rename_outline,
             texts.rename,
             saved != null
-                ? () => _askName(saved.name, (name) => _controller.renameSaved(saved, name))
+                ? () => _askName(saved.id.name, (name) => _controller.changes.renameSaved(saved.id, name))
                 : folder == null || !canRenameFolder(folder)
                 ? null
                 : () => _rename(folder),
           ),
           if (folder != null) _item(Icons.delete_outline, texts.delete, () => _delete(album, folder)),
-          if (saved != null) _item(Icons.delete_outline, texts.delete, () => _deleteSaved(album, saved)),
+          if (saved != null) _item(Icons.delete_outline, texts.delete, () => _deleteSaved(saved)),
         ],
       ),
     );
@@ -267,8 +273,10 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     return showNameDialog(context, title: texts.newAlbum, action: texts.create, submit: _controller.create);
   }
 
-  Future<void> _rename(PhotoFolder folder) =>
-      _askName(folder.path.substring(folder.path.lastIndexOf('/') + 1), (name) => _controller.rename(folder, name));
+  Future<void> _rename(PhotoFolder folder) => _askName(
+    folder.path.substring(folder.path.lastIndexOf('/') + 1),
+    (name) => _controller.changes.rename(folder, name),
+  );
 
   Future<void> _askName(String initial, Future<void> Function(String name) submit) async {
     if (!await _mayChangeFiles() || !mounted) return;
@@ -276,49 +284,16 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     await showNameDialog(context, title: texts.rename, action: texts.rename, initial: initial, submit: submit);
   }
 
-  Future<void> _deleteSaved(Album album, SavedAlbumId id) async {
-    final texts = AppLocalizations.of(context);
-    final saved = album.saved;
-    final photos = await _controller.photosOf(album);
-    if (!mounted) return;
-    if (photos.isEmpty || saved == null) {
-      final agreed = await _ask(
-        title: texts.deleteSavedAlbum(id.name),
-        action: texts.delete,
-        text: texts.deleteSavedAlbumText,
-      );
-      if (agreed && await _mayChangeFiles()) await _controller.deleteSaved(id);
-      return;
-    }
-    final withContent = await _askForContent(id.name, photos);
-    if (withContent == null || !await _mayChangeFiles() || !mounted) return;
-    if (!withContent) return _controller.deleteSaved(id);
-    await widget.commands.delete(context, _idsOf(photos), album: _controller.removalOfSaved(saved));
-  }
+  Future<void> _deleteSaved(SavedAlbum album) => deleteSavedAlbum(
+    context,
+    album,
+    changes: _controller.changes,
+    photos: widget.photos,
+    commands: widget.commands,
+    mayChangeFiles: _mayChangeFiles,
+  );
 
   static List<PhotoId> _idsOf(PhotoList photos) => [for (final id in photos.ids) PhotoId(id)];
-
-  /// Whether the photos a saved album shows are deleted with it (ALB-10). `null` if nothing is deleted.
-  Future<bool?> _askForContent(String name, PhotoList photos) {
-    final texts = AppLocalizations.of(context);
-    final videos = photos.kinds.where((kind) => kind == PhotoKind.video.index).length;
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(texts.deleteContent),
-        content: SingleChildScrollView(
-          child: Text(
-            texts.deleteContentText(name, texts.countPhotos(photos.length - videos), texts.countVideos(videos)),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(texts.cancel)),
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.answerNo)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.answerYes)),
-        ],
-      ),
-    );
-  }
 
   Future<void> _hide(Album album) async {
     final texts = AppLocalizations.of(context);
@@ -335,33 +310,11 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     );
   }
 
-  Future<bool> _ask({required String title, required String action, String? text}) async {
-    final texts = AppLocalizations.of(context);
-    final agreed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: text == null ? null : SingleChildScrollView(child: Text(text)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
-        ],
-      ),
-    );
-    return agreed ?? false;
-  }
-
   Future<void> _hideFromAll(Album album, PhotoFolder folder) async {
     final texts = AppLocalizations.of(context);
-    final below = _controller.albumsBelow(folder);
-    final names = below.map((album) => albumName(album, texts)).join(', ');
-    final agreed = await _ask(
-      title: texts.hideFromAll,
-      action: texts.hide,
-      text: [if (below.isNotEmpty) texts.hideAlsoAlbums(names), texts.hideFromAllText].join('\n\n'),
-    );
-    if (!agreed || !await _mayChangeFiles()) return;
-    await _controller.hideFromAll(album, folder);
+    final below = [for (final album in _controller.albumsBelow(folder)) albumName(album, texts)];
+    if (!await askToHideFromAll(context, below: below) || !mounted || !await _mayChangeFiles()) return;
+    await _controller.changes.hideFromAll(PhotoFolder(volume: folder.volume, path: folder.path, count: album.count));
   }
 
   Future<void> _delete(Album album, PhotoFolder folder) async {
@@ -369,7 +322,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     final photos = await _controller.photosOf(album);
     if (!mounted) return;
     if (!photos.isEmpty) {
-      final agreed = await _ask(
+      final agreed = await askWhether(
+        context,
         title: texts.deleteAlbum(albumName(album, texts)),
         action: texts.delete,
         text: texts.deleteAlbumText(photos.length),
@@ -378,7 +332,11 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
       await widget.commands.delete(context, _idsOf(photos), album: _controller.removalOfFolder(folder));
       return;
     }
-    final agreed = await _ask(title: texts.deleteEmptyAlbum(albumName(album, texts)), action: texts.delete);
+    final agreed = await askWhether(
+      context,
+      title: texts.deleteEmptyAlbum(albumName(album, texts)),
+      action: texts.delete,
+    );
     if (!agreed) return;
     final isRemoved = await _controller.deleteEmpty(folder);
     if (!isRemoved && mounted) _tell(texts.folderNotEmpty);
@@ -420,7 +378,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     final texts = AppLocalizations.of(context);
     final bottom = MediaQuery.paddingOf(context).bottom;
     final isEmpty = board.frequent.isEmpty && board.other.isEmpty;
-    final hasButtons = _hasButtons || isEmpty;
+    final hasButtons = !_controller.isPicking && (_hasButtons || isEmpty);
     return Stack(
       children: [
         Positioned.fill(
@@ -465,7 +423,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                     FloatingActionButton(
                       heroTag: null,
                       tooltip: texts.more,
-                      onPressed: () => unawaited(isPinned ? showPinnedMenu(context) : _openMenu()),
+                      onPressed: () =>
+                          unawaited(isPinned ? showPinnedMenu(context, onAbout: widget.onAbout) : _openMenu()),
                       child: const Icon(Icons.more_vert),
                     ),
                   ],

@@ -20,10 +20,16 @@ void main() {
       if (text.contains(pattern)) name,
   ];
 
-  test('NFR-12 only the map has the address of a server', () {
+  test('NFR-12 only the map has the address of a server, and "About" links for the browser', () {
     // The names of XML formats look like addresses.
     final servers = RegExp(r'https?://(?!ns\.adobe\.com|www\.w3\.org|purl\.org)');
-    expect(filesWith(dart, servers), ['lib/platform/map_surface.dart']);
+    expect(
+      filesWith(dart, servers),
+      unorderedEquals(['lib/platform/map_surface.dart', 'lib/features/about/about_links.dart']),
+    );
+    // The links are passed on to the browser, and to nothing else (ABO-4).
+    expect(filesWith(dart, 'AboutLinks.'), everyElement(startsWith('lib/features/about/')));
+    expect(filesWith(dart, RegExp(r'openPage\((?:Uri )?page\)')), isNotEmpty);
     final addresses = RegExp(r"https?://[^/'\s]+")
         .allMatches(dart.firstWhere((file) => file.$1 == 'lib/platform/map_surface.dart').$2);
     expect({for (final address in addresses) address[0]}, {'https://tiles.openfreemap.org'});

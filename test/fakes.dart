@@ -17,6 +17,7 @@ import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/photo_recognizer.dart';
 import 'package:simplyphoto/platform/pinning_service.dart';
 import 'package:simplyphoto/platform/problem_source.dart';
+import 'package:simplyphoto/platform/request_service.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
@@ -185,6 +186,53 @@ class MemorySettings implements SettingsStore {
 
   @override
   Future<void> write(String key, String value) async => values[key] = value;
+}
+
+class FakeRequests implements RequestService {
+  FakeRequests([this.request]);
+
+  /// What the app is started for.
+  AppRequest? request;
+  final sent = StreamController<AppRequest?>.broadcast();
+
+  /// The content of album files.
+  String text = '';
+
+  /// Only so many photos can be handed over.
+  int most = 1000;
+  final answers = <Object>[];
+  int left = 0;
+  int cancelled = 0;
+
+  @override
+  Future<AppRequest?> first() async => request;
+
+  @override
+  Stream<AppRequest?> get later => sent.stream;
+
+  @override
+  Future<String> readText(ForeignFile file) async => text;
+
+  @override
+  Future<void> answerPhotos(List<PhotoAddress> photos) async {
+    if (photos.length > most) throw TooManyToShare(most);
+    answers.add([for (final photo in photos) photo.uri]);
+  }
+
+  @override
+  Future<void> answerPosition(GeoPosition position) async => answers.add(position.link);
+
+  @override
+  Future<void> cancel() async => cancelled++;
+
+  @override
+  Future<void> leave() async => left++;
+
+  @override
+  Future<bool> updateApp() async => false;
+
+  @override
+  void answerUpdates(Future<void> Function() update) {}
 }
 
 class FakePhotos implements PhotoRepository {
@@ -478,6 +526,29 @@ class FakePhotos implements PhotoRepository {
   FolderException? refusal;
   Set<String> shownAddresses = {};
 
+  /// Numbers of the photos that other apps name by their path.
+  final paths = <String, int>{};
+  final foreign = <int, PhotoKind>{};
+
+  /// Called when a folder is to be read. The photos in it may be added to [paths] then.
+  void Function(PhotoFolder folder)? onReadFolder;
+
+  @override
+  Future<PhotoId?> find(ForeignFile file) async => switch (paths[file.path]) {
+    final id? => PhotoId(id),
+    null => null,
+  };
+
+  @override
+  PhotoId openForeign(ForeignFile file, PhotoKind kind) {
+    final id = -1 - foreign.length;
+    foreign[id] = kind;
+    return PhotoId(id);
+  }
+
+  @override
+  Future<void> readFolder(PhotoFolder folder) async => onReadFolder?.call(folder);
+
   void _command(String text) {
     if (refusal case final refusal?) throw refusal;
     commands.add(text);
@@ -491,6 +562,9 @@ class FakePhotos implements PhotoRepository {
 
   @override
   Future<List<PhotoFolder>> hiddenFolders() async => hidden;
+
+  @override
+  Future<String> pathOf(PhotoFolder folder) async => '/${folder.volume}/${folder.path}';
 
   @override
   Future<bool> folderExists(PhotoFolder folder) async => emptyFolders.contains(folder.key);
@@ -645,7 +719,7 @@ class FakePhotos implements PhotoRepository {
       return PhotoList.empty();
     }
     final ids = switch (source) {
-      ChosenPhotos(:final ids) => ids.where(this.ids.contains).toList(),
+      ChosenPhotos(:final ids) => ids.where((id) => this.ids.contains(id) || foreign.containsKey(id)).toList(),
       FilteredPhotos() => filtered,
       _ => source.isRecycleBin ? bin.keys.toList() : this.ids,
     };
@@ -834,11 +908,16 @@ class FakeViews implements PhotoViews {
   };
 
   @override
-  Future<void> open(BuildContext context, PhotoScreen view, PhotoSource source, {required String title}) async =>
-      calls.add('${view.name}: ${_name(source)}');
+  Future<void> open(
+    BuildContext context,
+    PhotoScreen view,
+    PhotoSource source, {
+    required String title,
+    SortOrder? order,
+  }) async => calls.add('${view.name}: ${_name(source)}');
 
   @override
-  Future<void> choose(BuildContext context, PhotoFilter filter, {required String title}) async =>
+  Future<void> choose(BuildContext context, PhotoFilter filter, {required String title, SortOrder? order}) async =>
       calls.add('choose: ${filter.toJson()}');
 }
 
@@ -908,6 +987,15 @@ class FakeActions implements PhotoActions {
   Future<void> keepScreenOn({required bool on}) async => calls.add('screen on $on');
 
   bool hasOtherApp = true;
+
+  @override
+  Future<bool> hasFileManager() async => hasOtherApp;
+
+  @override
+  Future<bool> openFolder(PhotoFolder folder) async {
+    calls.add('folder ${folder.path}');
+    return hasOtherApp;
+  }
 
   @override
   Future<bool> openInMapApp(double latitude, double longitude) async {

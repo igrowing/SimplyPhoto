@@ -78,11 +78,16 @@ class LibraryServices {
   /// Opens the library for Android.
   ///
   /// [notice] shows long work, and [isBusy] says whether a task of the user runs. Neither exists without a screen.
-  static Future<LibraryServices> open({TaskNotice? notice, bool Function()? isBusy}) async {
+  /// With [updateElsewhere] another part of the app may keep the library up to date instead; it returns whether it did.
+  static Future<LibraryServices> open({
+    TaskNotice? notice,
+    bool Function()? isBusy,
+    Future<bool> Function()? updateElsewhere,
+  }) async {
     // First, so that it also notices what goes wrong from here on (STA-6).
     final problems = ProblemReports(AndroidProblemSource())..watch();
     try {
-      return await _open(problems, notice: notice, isBusy: isBusy);
+      return await _open(problems, notice: notice, isBusy: isBusy, updateElsewhere: updateElsewhere);
     }
     // Whatever it is, the app cannot start with it. The main screen says so.
     // ignore: avoid_catches_without_on_clauses
@@ -96,6 +101,7 @@ class LibraryServices {
     ProblemReports problems, {
     required TaskNotice? notice,
     required bool Function()? isBusy,
+    required Future<bool> Function()? updateElsewhere,
   }) async {
     final index = AndroidMediaIndex();
     const access = AndroidAccessService();
@@ -114,7 +120,14 @@ class LibraryServices {
     // The language of the app, not only of those it is translated to: the place list knows more (AUT-21).
     String language() => settings.language ?? PlatformDispatcher.instance.locale.toLanguageTag();
     final places = PlaceService(language: language());
-    final updater = LibraryUpdater(db: database, index: index, access: access, bin: bin, places: places)..start();
+    final updater = LibraryUpdater(
+      db: database,
+      index: index,
+      access: access,
+      bin: bin,
+      places: places,
+      updateElsewhere: updateElsewhere,
+    )..start();
     final photos = LibraryRepository(db: database, index: index, updater: updater, recycleBin: bin, places: places);
     String? labelLanguage;
     void useLanguage() {

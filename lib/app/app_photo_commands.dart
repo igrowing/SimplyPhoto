@@ -15,6 +15,8 @@ import 'package:simplyphoto/features/tags/tag_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
+import 'package:simplyphoto/shared/folder_changes.dart';
+import 'package:simplyphoto/shared/folder_commands.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_views.dart';
@@ -28,6 +30,7 @@ class AppPhotoCommands implements PhotoCommands {
     required this.askForFiles,
     required this.screen,
     required this.onSettings,
+    required this.onAbout,
     required this.onHidden,
     required this._views,
   });
@@ -48,6 +51,9 @@ class AppPhotoCommands implements PhotoCommands {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   /// Called after photos were deleted or moved into a hidden folder.
   final Future<void> Function() onHidden;
@@ -186,6 +192,7 @@ class AppPhotoCommands implements PhotoCommands {
         example: example,
         note: _noteFor(others, ids.length, texts),
         onSettings: onSettings,
+        onAbout: onAbout,
         histories: services.histories,
         pickTag: pickTag,
         pickOnMap: (context, position) => _views().pickPosition(context, position: position, edited: ids),
@@ -293,6 +300,17 @@ class AppPhotoCommands implements PhotoCommands {
         _ => _messageOf(report, texts, all: texts.photosChanged, some: texts.photosChangedOf),
       };
 
+  /// The menus of folders in the pickers (13.2).
+  FolderCommands get folderCommands => FolderCommands(
+    photos: _photos,
+    changes: FolderChanges(photos: _photos, settings: services.appSettings),
+    actions: services.actions,
+    photoCommands: this,
+    askForFiles: askForFiles,
+    onShowIn: (context, filter) =>
+        _views().choose(context, filter, title: describeFilter(filter, AppLocalizations.of(context))),
+  );
+
   /// "18 of 20 photos moved" (OPS-14). For a single photo the reason of the failure.
   static String _messageOf(
     ChangeReport report,
@@ -321,6 +339,7 @@ class AppPhotoCommands implements PhotoCommands {
       context,
       (context) => DestinationScreen(
         photos: _photos,
+        commands: folderCommands,
         title: isCopy ? texts.copyDestination : texts.moveDestination,
         folder: last,
       ),

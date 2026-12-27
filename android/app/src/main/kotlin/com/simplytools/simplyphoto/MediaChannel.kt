@@ -114,12 +114,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         }
     }
 
-    /** Name and root folder of each storage volume. */
-    private fun volumes(): Map<String, String> = context.getExternalFilesDirs(null).filterNotNull().withIndex()
-        .associate { (index, folder) ->
-            val root = folder.path.substringBefore("/Android/data/")
-            (if (index == 0) "primary" else root.substringAfterLast('/')) to root
-        }
+    private fun volumes() = storageRoots(context)
 
     private fun version(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null

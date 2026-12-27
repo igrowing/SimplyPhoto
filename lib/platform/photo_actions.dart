@@ -51,6 +51,12 @@ abstract interface class PhotoActions {
   /// Shows a position in another map app. Returns `false` if there is none (MAP-11).
   Future<bool> openInMapApp(double latitude, double longitude);
 
+  /// Whether an app can show the files of a folder (13.2).
+  Future<bool> hasFileManager();
+
+  /// Shows [folder] in a file manager. Returns `false` if there is none, or if it does not know the folder.
+  Future<bool> openFolder(PhotoFolder folder);
+
   /// Opens a page in the browser. Returns `false` if there is none.
   Future<bool> openPage(Uri page);
 }
@@ -121,6 +127,15 @@ class AndroidPhotoActions implements PhotoActions {
     final position = '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}';
     return _view('geo:$position?q=$position');
   }
+
+  @override
+  Future<bool> hasFileManager() async =>
+      await _channel.invokeMethod<bool>('hasFileManager') ?? (throw PlatformException(code: 'empty'));
+
+  @override
+  Future<bool> openFolder(PhotoFolder folder) async =>
+      await _channel.invokeMethod<bool>('openFolder', {'volume': folder.volume, 'path': folder.path}) ??
+      (throw PlatformException(code: 'empty'));
 
   @override
   Future<bool> openPage(Uri page) => _view('$page');

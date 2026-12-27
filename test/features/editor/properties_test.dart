@@ -118,6 +118,7 @@ void main() {
                           },
                           pickFromPhoto: (_) async => (-1.5, -2.25),
                           onSettings: () {},
+                          onAbout: () {},
                         ),
                       ),
                     )

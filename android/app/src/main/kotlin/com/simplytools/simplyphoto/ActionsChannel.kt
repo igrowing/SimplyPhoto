@@ -4,18 +4,22 @@ import android.app.Activity
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
@@ -27,7 +31,20 @@ import kotlin.math.min
 private const val MAX_INTENT = 400_000
 
 /** The system can hand over only [possible] photos at once (BAK-19). */
-private class TooManyPhotos(val possible: Int) : Exception()
+class TooManyPhotos(val possible: Int) : Exception()
+
+/** Fails with [TooManyPhotos] if the system cannot pass on [intent], which holds [count] photos. */
+fun checkSize(intent: Intent, count: Int) {
+    val parcel = Parcel.obtain()
+    val size = try {
+        intent.writeToParcel(parcel, 0)
+        parcel.dataSize()
+    } finally {
+        parcel.recycle()
+    }
+    // Rounded down, as some addresses are longer than others.
+    if (size > MAX_INTENT) throw TooManyPhotos((count.toLong() * MAX_INTENT / size).toInt() / 100 * 100)
+}
 
 /** Hands a photo to other apps and to the system: share, edit, wallpaper, screen saver. */
 class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger) {
@@ -57,6 +74,10 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
             "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
             "view" -> answer { view(Uri.parse(call.arguments as String)) }
+            "hasFileManager" -> answer { hasFileManager() }
+            "openFolder" -> answer {
+                openFolder(call.argument<String>("volume")!!, call.argument<String>("path")!!)
+            }
             "hasScreenSaver" -> answer { dreamSettings().resolveActivity(activity.packageManager) != null }
             "setScreenSaver" -> answer {
                 PhotoDream.choose(activity, uriOf(call))
@@ -88,47 +109,66 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
         send.setType(mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, uris.first())
             .apply { for (uri in uris.drop(1)) addItem(ClipData.Item(uri)) }
-        val chooser = Intent.createChooser(send, null)
-        val size = sizeOf(chooser)
-        if (size > MAX_INTENT) {
-            // Rounded down, as some addresses are longer than others.
-            throw TooManyPhotos(possible = (uris.size.toLong() * MAX_INTENT / size).toInt() / 100 * 100)
-        }
+        val chooser = othersOf(send)
+        checkSize(chooser, uris.size)
         activity.startActivity(chooser)
     }
 
-    private fun sizeOf(intent: Intent): Int {
-        val parcel = Parcel.obtain()
-        try {
-            intent.writeToParcel(parcel, 0)
-            return parcel.dataSize()
-        } finally {
-            parcel.recycle()
-        }
-    }
+    /** The list of apps for [intent], without this one, which can do some of that too (25.1). */
+    private fun othersOf(intent: Intent): Intent = Intent.createChooser(intent, null)
+        .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(activity, MainActivity::class.java)))
+
+    private fun hasOthers(intent: Intent) =
+        activity.packageManager.queryIntentActivities(intent, 0).any { it.activityInfo.packageName != activity.packageName }
 
     /** False if no app can edit the photo. */
     private fun edit(uri: Uri, mimeType: String): Boolean {
         val edit = Intent(Intent.ACTION_EDIT).setDataAndType(uri, mimeType)
-        if (activity.packageManager.queryIntentActivities(edit, 0).isEmpty()) return false
+        if (!hasOthers(edit)) return false
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         try {
             edit.flags = read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            activity.startActivity(Intent.createChooser(edit, null))
+            activity.startActivity(othersOf(edit))
         } catch (_: SecurityException) {
             // Without all-files access the app cannot pass on the right to write. The editor then saves a copy.
             edit.flags = read
-            activity.startActivity(Intent.createChooser(edit, null))
+            activity.startActivity(othersOf(edit))
         }
         return true
     }
 
     /** Opens a position or a page. False if no app can. */
-    private fun view(address: Uri): Boolean = try {
-        activity.startActivity(Intent(Intent.ACTION_VIEW, address))
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
+    private fun view(address: Uri): Boolean {
+        val view = Intent(Intent.ACTION_VIEW, address)
+        // This app shows positions too, but was asked for another one.
+        val isPosition = address.scheme == "geo"
+        if (isPosition && !hasOthers(view)) return false
+        return try {
+            activity.startActivity(if (isPosition) othersOf(view) else view)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /** Asks for the files of a folder. The system names its storages by "primary" or the number of the card. */
+    private fun folderView(volume: String, path: String): Intent {
+        val storage = if (volume == "primary") volume else volume.uppercase(Locale.ROOT)
+        val folder = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "$storage:$path")
+        return Intent(Intent.ACTION_VIEW).setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR)
+    }
+
+    /** The "Files" app of Android 9 ends with an error when it is asked for a folder. */
+    private fun hasFileManager() =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasOthers(folderView("primary", ""))
+
+    /** False if no app can show the folder. */
+    private fun openFolder(volume: String, path: String): Boolean {
+        val view = folderView(volume, path)
+        if (!hasFileManager()) return false
+        // This app opens folders too, but was asked for another one.
+        activity.startActivity(othersOf(view))
+        return true
     }
 
     private fun keepScreenOn(on: Boolean) {

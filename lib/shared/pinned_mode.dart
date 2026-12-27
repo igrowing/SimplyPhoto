@@ -58,14 +58,25 @@ const staysWhilePinned = RouteSettings(name: 'staysWhilePinned');
 /// Marks a route that has a meaning only while the app is pinned.
 const onlyWhilePinned = RouteSettings(name: 'onlyWhilePinned');
 
-/// The menu while the app is pinned: [items], and how to unpin (PIN-4). An item returns what is to be done.
-Future<void> showPinnedMenu(BuildContext context, {List<Widget> items = const []}) async {
+/// The menu while the app is pinned: [items], "About", and how to unpin (PIN-4). An item returns what is to be done.
+Future<void> showPinnedMenu(
+  BuildContext context, {
+  required VoidCallback onAbout,
+  List<Widget> items = const [],
+}) async {
   final texts = AppLocalizations.of(context);
   final chosen = await showMenuSheet<VoidCallback>(
     context,
     route: onlyWhilePinned,
     children: [
       ...items,
+      Builder(
+        builder: (sheet) => ListTile(
+          leading: const Icon(Icons.help_outline),
+          title: Text(texts.about),
+          onTap: () => Navigator.pop(sheet, onAbout),
+        ),
+      ),
       Builder(
         builder: (sheet) => ListTile(
           leading: const Icon(Icons.push_pin_outlined),

@@ -27,6 +27,7 @@ class AppPhotoViews implements PhotoViews {
     required this._filters,
     required this.activeFilter,
     required this.onSettings,
+    required this.onAbout,
   });
 
   static final _log = Logger('AppPhotoViews');
@@ -43,6 +44,9 @@ class AppPhotoViews implements PhotoViews {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   /// The filter screen.
   FilterScreens get filters => _filters();
@@ -78,6 +82,7 @@ class AppPhotoViews implements PhotoViews {
     onSearch: onSearch,
     onFilter: onFilter,
     onSettings: onSettings,
+    onAbout: onAbout,
     empty: empty,
   );
 
@@ -85,20 +90,22 @@ class AppPhotoViews implements PhotoViews {
   void openGalleryPhoto(BuildContext context, GalleryController gallery, int index, {required bool isSlideshow}) {
     final list = gallery.photos;
     if (list == null || index >= list.length) return;
-    openViewer(
-      context,
-      list,
-      index,
-      source: gallery.source,
-      order: gallery.order,
-      scope: gallery,
-      isSlideshow: isSlideshow,
-      onShown: gallery.showPhoto,
+    unawaited(
+      openViewer(
+        context,
+        list,
+        index,
+        source: gallery.source,
+        order: gallery.order,
+        scope: gallery,
+        isSlideshow: isSlideshow,
+        onShown: gallery.showPhoto,
+      ),
     );
   }
 
-  /// Opens the photo at [index] of [list] in the viewer.
-  void openViewer(
+  /// Opens the photo at [index] of [list] in the viewer. Completes when that is closed.
+  Future<void> openViewer(
     BuildContext context,
     PhotoList list,
     int index, {
@@ -107,33 +114,48 @@ class AppPhotoViews implements PhotoViews {
     required Object scope,
     bool isSlideshow = false,
     ValueChanged<PhotoId>? onShown,
-  }) => unawaited(
-    Navigator.of(context).push(
-      viewerRoute(
-        (context) => ViewerScreen(
-          photos: services.photos,
-          store: services.settings,
-          settings: services.appSettings,
-          stars: services.stars,
-          commands: _commands(),
-          actions: services.actions,
-          openVideo: services.openVideo,
-          addresses: services.addresses,
-          source: source,
-          order: order,
-          list: list,
-          index: index,
-          heroScope: scope,
-          isSlideshow: isSlideshow,
-          onShown: onShown ?? (_) {},
-          onSettings: onSettings,
-        ),
-      ),
+  }) => Navigator.of(
+    context,
+  ).push(viewerOf(list, index, source: source, order: order, scope: scope, isSlideshow: isSlideshow, onShown: onShown));
+
+  /// The way into the viewer with the photo at [index] of [list].
+  PageRoute<void> viewerOf(
+    PhotoList list,
+    int index, {
+    required PhotoSource source,
+    required SortOrder order,
+    required Object scope,
+    bool isSlideshow = false,
+    ValueChanged<PhotoId>? onShown,
+  }) => viewerRoute(
+    (context) => ViewerScreen(
+      photos: services.photos,
+      store: services.settings,
+      settings: services.appSettings,
+      stars: services.stars,
+      commands: _commands(),
+      actions: services.actions,
+      openVideo: services.openVideo,
+      addresses: services.addresses,
+      source: source,
+      order: order,
+      list: list,
+      index: index,
+      heroScope: scope,
+      isSlideshow: isSlideshow,
+      onShown: onShown ?? (_) {},
+      onSettings: onSettings,
+      onAbout: onAbout,
     ),
   );
 
-  /// Opens the search. Returns the text to search for, `null` if the user went back.
-  Future<String?> search(BuildContext context, {required String initial, required SortOrder order}) => _push<String>(
+  /// Opens the search. Returns the text to search for, `null` if the user went back. While [isPicking] no photo opens.
+  Future<String?> search(
+    BuildContext context, {
+    required String initial,
+    required SortOrder order,
+    bool isPicking = false,
+  }) => _push<String>(
     context,
     (screen) => SearchScreen(
       photos: services.photos,
@@ -141,8 +163,10 @@ class AppPhotoViews implements PhotoViews {
       histories: services.histories,
       order: order,
       initial: initial,
-      onOpen: (list, index, {required source, required order, required scope}) =>
-          openViewer(context, list, index, source: source, order: order, scope: scope),
+      onOpen: isPicking
+          ? null
+          : (list, index, {required source, required order, required scope}) =>
+                unawaited(openViewer(context, list, index, source: source, order: order, scope: scope)),
     ),
   );
 
@@ -159,12 +183,18 @@ class AppPhotoViews implements PhotoViews {
   );
 
   @override
-  Future<void> open(BuildContext context, PhotoScreen view, PhotoSource source, {required String title}) async {
+  Future<void> open(
+    BuildContext context,
+    PhotoScreen view,
+    PhotoSource source, {
+    required String title,
+    SortOrder? order,
+  }) async {
     switch (view) {
       case PhotoScreen.gallery:
         await _push<void>(
           context,
-          (context) => GalleryScreen(views: this, source: source, title: title),
+          (context) => GalleryScreen(views: this, source: source, title: title, startOrder: order),
           settings: staysWhilePinned,
         );
       case PhotoScreen.map:
@@ -177,7 +207,7 @@ class AppPhotoViews implements PhotoViews {
       case PhotoScreen.viewer:
         final PhotoList list;
         try {
-          list = await services.photos.photos(source, SortOrder.initial);
+          list = await services.photos.photos(source, order ?? SortOrder.initial);
         } on Exception catch (e, s) {
           _log.severe('The photos could not be read', e, s);
           if (context.mounted) _say(context, AppLocalizations.of(context).photosFailed);
@@ -185,12 +215,12 @@ class AppPhotoViews implements PhotoViews {
         }
         if (!context.mounted) return;
         if (list.isEmpty) return _say(context, AppLocalizations.of(context).nothingToShow);
-        openViewer(context, list, 0, source: source, order: SortOrder.initial, scope: Object());
+        await openViewer(context, list, 0, source: source, order: order ?? SortOrder.initial, scope: Object());
     }
   }
 
   @override
-  Future<void> choose(BuildContext context, PhotoFilter filter, {required String title}) async {
+  Future<void> choose(BuildContext context, PhotoFilter filter, {required String title, SortOrder? order}) async {
     final photos = services.photos;
     final texts = AppLocalizations.of(context);
     final active = activeFilter();
@@ -246,7 +276,7 @@ class AppPhotoViews implements PhotoViews {
       ],
     );
     if (chosen == null || !context.mounted) return;
-    await open(context, chosen.$2, chosen.$1, title: title);
+    await open(context, chosen.$2, chosen.$1, title: title, order: order);
   }
 
   /// The filter of the map picker is its own, and has no "Show in map".
@@ -276,6 +306,45 @@ class AppPhotoViews implements PhotoViews {
     );
     return chosen is ChosenPoint ? (chosen.latitude, chosen.longitude) : null;
   }
+
+  /// Shows a position on the map, such as that of a link of another app (MAP-27).
+  Future<void> showPosition(BuildContext context, (double, double) position, {double? zoom, String? name}) =>
+      _push<void>(
+        context,
+        (context) => MapPickerScreen.view(
+          photos: services.photos,
+          places: services.places,
+          location: services.location,
+          surface: services.map,
+          actions: services.actions,
+          views: this,
+          store: services.mapMemory,
+          editFilter: _editMapFilter,
+          position: position,
+          zoom: zoom,
+          name: name,
+        ),
+      );
+
+  /// The map on which a point is chosen, as a part of a screen for another app (GAL-34).
+  Widget buildPointPicker({
+    required GeoPosition? start,
+    required ValueChanged<Future<ChosenPoint?> Function()> onReady,
+    required bool isShown,
+  }) => MapPickerScreen.point(
+    photos: services.photos,
+    places: services.places,
+    location: services.location,
+    surface: services.map,
+    actions: services.actions,
+    views: this,
+    store: services.mapMemory,
+    editFilter: _editMapFilter,
+    position: start == null ? null : (start.latitude, start.longitude),
+    zoom: start?.zoom,
+    onReady: onReady,
+    isShown: isShown,
+  );
 
   /// Lets the user choose an area on the map (14.1).
   Future<PhotoArea?> pickArea(BuildContext context, PhotoArea area) async {

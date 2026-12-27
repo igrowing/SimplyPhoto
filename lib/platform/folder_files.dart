@@ -1,12 +1,29 @@
 import 'dart:io';
 
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+
+final _log = Logger('FolderFiles');
 
 /// Name of the file that makes Android leave a folder out of its media index.
 const noMediaName = '.nomedia';
 
 /// Whether there is a folder at [path].
 Future<bool> isFolder(String path) => Directory(path).exists();
+
+/// The names of the files directly in the folder [path]. Empty if it cannot be read.
+Future<List<String>> filesIn(String path) async {
+  try {
+    return [
+      await for (final file in Directory(path).list(followLinks: false))
+        if (file is File) p.basename(file.path),
+    ];
+  } on FileSystemException catch (e, s) {
+    // The system may still know the files, and is asked anyway.
+    _log.info('A folder could not be read: ${e.osError?.message ?? e.message}', e, s);
+    return const [];
+  }
+}
 
 /// Whether there is anything at [path].
 Future<bool> isTaken(String path) async => await FileSystemEntity.type(path) != FileSystemEntityType.notFound;

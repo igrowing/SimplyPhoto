@@ -6,16 +6,26 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/folders/folder_preview.dart';
 import 'package:simplyphoto/features/folders/folder_tree_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/folder_commands.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
 
 /// Lets the user choose the folder photos are copied or moved to (13.3). Returns a [PhotoFolder].
 class DestinationScreen extends StatefulWidget {
   /// Creates the screen.
-  const DestinationScreen({required this.photos, required this.title, required this.folder, super.key});
+  const DestinationScreen({
+    required this.photos,
+    required this.commands,
+    required this.title,
+    required this.folder,
+    super.key,
+  });
 
   /// The library.
   final PhotoRepository photos;
+
+  /// The commands of a folder.
+  final FolderCommands commands;
 
   /// Names the purpose (FOL-1).
   final String title;
@@ -33,6 +43,8 @@ class _DestinationScreenState extends State<DestinationScreen> {
   late PhotoFolder _folder = widget.folder;
   List<FolderNode>? _volumes;
   Map<String, FolderMark> _marks = const {};
+  StreamSubscription<void>? _changes;
+  int _request = 0;
   bool _hasFailed = false;
   bool _isBusy = false;
   bool _isRefused = false;
@@ -43,10 +55,17 @@ class _DestinationScreenState extends State<DestinationScreen> {
     unawaited(_load());
   }
 
+  @override
+  void dispose() {
+    unawaited(_changes?.cancel());
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    final request = ++_request;
     try {
       final found = await widget.photos.deviceFolders();
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       final volumes = buildFolderTree([for (final folder in found) folder.folder]);
       setState(() {
         _volumes = volumes;
@@ -65,6 +84,22 @@ class _DestinationScreenState extends State<DestinationScreen> {
     _folder = folder;
     _isRefused = false;
   });
+
+  Future<void> _openMenu(FolderNode node) async {
+    _choose(node.folder);
+    final changed = await widget.commands.openFolderMenu(
+      context,
+      node.folder,
+      name: folderNodeName(node, AppLocalizations.of(context)),
+      filter: PhotoFilter(place: pathCondition(node.folder)),
+      mark: _marks[node.folder.key] ?? FolderMark.visible,
+    );
+    if (changed == null || !mounted) return;
+    // The library follows some commands only after a moment.
+    _changes ??= widget.photos.changes.listen((_) => unawaited(_load()));
+    _choose(changed);
+    await _load();
+  }
 
   Future<void> _create(AppLocalizations texts) => showNameDialog(
     context,
@@ -139,6 +174,14 @@ class _DestinationScreenState extends State<DestinationScreen> {
                   onChosen: (node) => _choose(node.folder),
                 ),
               ),
+              IconButton(
+                icon: const Icon(Icons.more_vert),
+                tooltip: texts.more,
+                onPressed: switch (wayTo(volumes, volume: _folder.volume, path: _folder.path).lastOrNull) {
+                  final node? when !_isBusy => () => unawaited(_openMenu(node)),
+                  _ => null,
+                },
+              ),
               const SizedBox(width: 8),
               FilledButton(onPressed: _isBusy ? null : () => unawaited(_finish()), child: Text(texts.ok)),
             ],
@@ -178,6 +221,7 @@ class _DestinationScreenState extends State<DestinationScreen> {
                         chosen: _folder,
                         marks: _marks,
                         onChosen: (node) => _choose(node.folder),
+                        onLongPress: (node) => unawaited(_openMenu(node)),
                       ),
                     ),
                   ),

@@ -10,6 +10,7 @@ import 'package:photo_core/src/metadata/metadata_change.dart';
 import 'package:photo_core/src/photo.dart';
 import 'package:photo_core/src/photo_details.dart';
 import 'package:photo_core/src/photo_filter.dart';
+import 'package:photo_core/src/requests/app_request.dart';
 import 'package:photo_core/src/search_words.dart';
 import 'package:photo_core/src/sort_order.dart';
 import 'package:photo_core/src/view_geometry.dart';
@@ -162,6 +163,16 @@ abstract interface class PhotoRepository {
   /// The [address] of each of [ids], in their order.
   Future<List<PhotoAddress>> addressesOf(List<PhotoId> ids);
 
+  /// The photo in [file] if any gallery may show it, otherwise `null` (`VIE-22`).
+  Future<PhotoId?> find(ForeignFile file);
+
+  /// Makes a photo that is not in the library readable here, as long as the app runs (`VIE-23`). Its id
+  /// [PhotoId.isForeign]. [photos] knows it as [ChosenPhotos].
+  PhotoId openForeign(ForeignFile file, PhotoKind kind);
+
+  /// Reads new files directly in [folder] into the library. Completes when that is done.
+  Future<void> readFolder(PhotoFolder folder);
+
   /// Whether the photo at the [uri] of an earlier [address] is in the library and not hidden.
   Future<bool> isShown(String uri);
 
@@ -268,6 +279,9 @@ abstract interface class PhotoRepository {
 
   /// The folders with photos that the [options] hide (`COL-13`).
   Future<List<PhotoFolder>> hiddenFolders();
+
+  /// Where [folder] is on the device, as text for the user (13.2). Throws a [FolderException].
+  Future<String> pathOf(PhotoFolder folder);
 
   /// Whether [folder] exists now.
   Future<bool> folderExists(PhotoFolder folder);

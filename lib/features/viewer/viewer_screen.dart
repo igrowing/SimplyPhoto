@@ -34,7 +34,7 @@ const double _pageGap = 16;
 const _movement = Duration(milliseconds: 220);
 
 /// The way into the viewer: the gallery stays visible behind it while the photo grows and shrinks (LOK-2).
-Route<void> viewerRoute(WidgetBuilder builder) => PageRouteBuilder<void>(
+PageRoute<void> viewerRoute(WidgetBuilder builder) => PageRouteBuilder<void>(
   settings: staysWhilePinned,
   opaque: false,
   transitionDuration: const Duration(milliseconds: 250),
@@ -61,6 +61,7 @@ class ViewerScreen extends StatefulWidget {
     required this.heroScope,
     required this.onShown,
     required this.onSettings,
+    required this.onAbout,
     this.isSlideshow = false,
     super.key,
   });
@@ -109,6 +110,9 @@ class ViewerScreen extends StatefulWidget {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   /// Whether a slideshow starts at once.
   final bool isSlideshow;
@@ -572,6 +576,9 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
 
   // Tools
 
+  /// Whether the photo is in the library. Another app may show one that is not (VIE-23).
+  bool get _isStored => !(_controller.current?.id.isForeign ?? false);
+
   void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   void _command(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) {
@@ -615,6 +622,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     _controller.menuOpened();
     final texts = AppLocalizations.of(context);
     final isImage = _controller.current?.kind == PhotoKind.image;
+    final isStored = _isStored;
     final chosen = await showMenuSheet<VoidCallback>(
       context,
       children: [
@@ -625,13 +633,20 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
           Icons.drive_file_rename_outline,
           texts.rename,
           () => _command((context, ids) => widget.commands.rename(context, ids.first)),
+          isEnabled: isStored,
         ),
-        _menuItem(Icons.copy_outlined, texts.copyTo, () => _command(widget.commands.copy)),
-        _menuItem(Icons.drive_file_move_outlined, texts.moveTo, () => _command(_move)),
-        _menuItem(Icons.sell_outlined, texts.setTags, () => _command(widget.commands.setTags)),
+        _menuItem(Icons.copy_outlined, texts.copyTo, () => _command(widget.commands.copy), isEnabled: isStored),
+        _menuItem(Icons.drive_file_move_outlined, texts.moveTo, () => _command(_move), isEnabled: isStored),
+        _menuItem(Icons.sell_outlined, texts.setTags, () => _command(widget.commands.setTags), isEnabled: isStored),
         _menuItem(Icons.wallpaper, texts.setAs, () => unawaited(_setAs()), isEnabled: isImage),
-        _menuItem(Icons.edit_note, texts.editProperties, () => _command(widget.commands.editProperties)),
+        _menuItem(
+          Icons.edit_note,
+          texts.editProperties,
+          () => _command(widget.commands.editProperties),
+          isEnabled: isStored,
+        ),
         _menuItem(Icons.settings_outlined, texts.settings, widget.onSettings),
+        _menuItem(Icons.help_outline, texts.about, widget.onAbout),
       ],
     );
     if (mounted) chosen?.call();
@@ -646,7 +661,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
 
   Future<void> _openPinnedMenu() {
     _controller.menuOpened();
-    return showPinnedMenu(context, items: [_detailsItem(AppLocalizations.of(context))]);
+    return showPinnedMenu(context, onAbout: widget.onAbout, items: [_detailsItem(AppLocalizations.of(context))]);
   }
 
   Widget _menuItem(IconData icon, String title, VoidCallback action, {bool isEnabled = true, bool isChecked = false}) =>
@@ -675,7 +690,8 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       title: texts.setAs,
       children: [
         _menuItem(Icons.wallpaper, texts.wallpaper, () => unawaited(_openWallpaper())),
-        if (hasScreenSaver) _menuItem(Icons.nightlight_outlined, texts.screenSaver, () => unawaited(_setScreenSaver())),
+        if (hasScreenSaver && _isStored)
+          _menuItem(Icons.nightlight_outlined, texts.screenSaver, () => unawaited(_setScreenSaver())),
       ],
     );
     if (mounted) chosen?.call();
@@ -952,8 +968,8 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         picture: StarIcon(marks: widget.stars.of(current.id)),
         label: texts.favTags,
         description: StarIcon.describe(widget.stars.of(current.id), texts),
-        onPressed: () => _command(widget.commands.toggleFavourite),
-        onLongPress: () => _command(widget.commands.setTags),
+        onPressed: _isStored ? () => _command(widget.commands.toggleFavourite) : null,
+        onLongPress: _isStored ? () => _command(widget.commands.setTags) : null,
       ),
     ToolbarButton(
       icon: Icons.location_on_outlined,
@@ -962,7 +978,11 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       onPressed: _controller.hasPosition ? _showInMap : null,
     ),
     ToolbarButton(icon: Icons.edit_outlined, label: texts.edit, onPressed: () => unawaited(_edit())),
-    ToolbarButton(icon: Icons.delete_outline, label: texts.delete, onPressed: () => _command(widget.commands.delete)),
+    ToolbarButton(
+      icon: Icons.delete_outline,
+      label: texts.delete,
+      onPressed: _isStored ? () => _command(widget.commands.delete) : null,
+    ),
     ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
   ];
 

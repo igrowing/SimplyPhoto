@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:simplyphoto/app/kept_tab.dart';
 import 'package:simplyphoto/app/selection_line.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
@@ -144,7 +145,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
                     physics: _tab == MainTab.map || _selection != null ? const NeverScrollableScrollPhysics() : null,
                     children: [
                       for (final tab in _shown)
-                        _KeptTab(
+                        KeptTab(
                           key: ValueKey(tab),
                           child: widget.builder(context, tab, (next) => _tabs.animateTo(_shown.indexOf(next))),
                         ),
@@ -164,25 +165,4 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
     MainTab.albums => texts.tabAlbums,
     MainTab.map => texts.tabMap,
   };
-}
-
-/// Keeps a tab as it was left while another one is shown (TAB-3).
-class _KeptTab extends StatefulWidget {
-  const _KeptTab({required this.child, super.key});
-
-  final Widget child;
-
-  @override
-  State<_KeptTab> createState() => _KeptTabState();
-}
-
-class _KeptTabState extends State<_KeptTab> with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return widget.child;
-  }
 }

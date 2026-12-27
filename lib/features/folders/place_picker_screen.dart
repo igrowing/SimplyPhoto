@@ -7,6 +7,7 @@ import 'package:simplyphoto/features/folders/folder_preview.dart';
 import 'package:simplyphoto/features/folders/folder_tree_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
+import 'package:simplyphoto/shared/folder_commands.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 
 /// What the user picked.
@@ -47,13 +48,13 @@ final class PickedSavedAlbum extends PickedPlace {
 /// Lets the user choose an album or a folder as a condition (13.1). Returns a [PickedPlace].
 class PlacePickerScreen extends StatefulWidget {
   /// Creates the picker.
-  const PlacePickerScreen({required this.photos, required this.onShowIn, super.key});
+  const PlacePickerScreen({required this.photos, required this.commands, super.key});
 
   /// The library.
   final PhotoRepository photos;
 
-  /// Shows the photos of what is chosen in another view (13.2).
-  final Future<void> Function(BuildContext context, PhotoFilter filter) onShowIn;
+  /// The commands of a folder.
+  final FolderCommands commands;
 
   @override
   State<PlacePickerScreen> createState() => _PlacePickerScreenState();
@@ -65,19 +66,32 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
   List<FolderNode>? _volumes;
   List<AlbumId> _albums = const [];
   List<SavedAlbum> _saved = const [];
+  int _request = 0;
   bool _hasFailed = false;
   AlbumId? _album;
   FolderNode? _folder;
   SavedAlbum? _savedAlbum;
   bool _isWithSubfolders = false;
 
+  late final StreamSubscription<void> _changes;
+
   @override
   void initState() {
     super.initState();
+    // The library follows some commands only after a moment.
+    _changes = widget.photos.changes.listen((_) => unawaited(_load(chosen: _folder?.folder)));
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    unawaited(_changes.cancel());
+    super.dispose();
+  }
+
+  /// With [chosen], that folder is chosen afterwards, or the one above it.
+  Future<void> _load({PhotoFolder? chosen}) async {
+    final request = ++_request;
     try {
       final (folders, saved) = await (widget.photos.folders(), widget.photos.savedAlbums()).wait;
       final messengers = {for (final folder in folders) ?messengerOf(folder.path)};
@@ -87,7 +101,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
               await widget.photos.countOf(PhotoFilter(album: FixedAlbumId(album))) > 0)
             FixedAlbumId(album),
       ];
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       final volumes = buildFolderTree(folders);
       setState(() {
         _volumes = volumes;
@@ -99,7 +113,13 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
         _saved = [for (final (album, _) in saved) album];
       });
       // The first level is of no use closed.
-      if (volumes.firstOrNull case final first?) _chooseFolder(first);
+      if (chosen == null && (_album != null || _savedAlbum != null)) return;
+      final way = chosen == null ? null : wayTo(volumes, volume: chosen.volume, path: chosen.path);
+      final node = way?.lastOrNull ?? volumes.firstOrNull;
+      final isSame = node != null && node.folder.key == _folder?.folder.key;
+      final wasWithSubfolders = _isWithSubfolders;
+      _choose(folder: node);
+      if (isSame && node.total > node.own && node.own > 0) _setWithSubfolders(value: wasWithSubfolders);
     } on Exception catch (e, s) {
       _log.severe('The folders could not be read', e, s);
       if (mounted) setState(() => _hasFailed = true);
@@ -123,6 +143,23 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
   }
 
   void _chooseFolder(FolderNode node) => _choose(folder: node);
+
+  Future<void> _openFolderMenu(FolderNode node) async {
+    _chooseFolder(node);
+    final changed = await widget.commands.openFolderMenu(
+      context,
+      node.folder,
+      name: folderNodeName(node, AppLocalizations.of(context)),
+      filter: PhotoFilter(place: pathCondition(node.folder)),
+    );
+    if (changed != null && mounted) await _load(chosen: changed);
+  }
+
+  Future<void> _openSavedMenu(SavedAlbum album) async {
+    _choose(saved: album);
+    final (:folder, name: _) = album.id.place;
+    if (await widget.commands.openSavedMenu(context, album) && mounted) await _load(chosen: folder);
+  }
 
   PhotoFilter? get _filter => switch ((_album, _folder, _savedAlbum)) {
     (final album?, _, _) => PhotoFilter(album: album),
@@ -171,6 +208,8 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
         onChosen: _chooseFolder,
         saved: _saved,
         onSaved: (album) => _choose(saved: album),
+        onLongPress: (node) => unawaited(_openFolderMenu(node)),
+        onLongPressSaved: (album) => unawaited(_openSavedMenu(album)),
       ),
     ],
   );
@@ -225,9 +264,19 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
               tooltip: texts.showIn,
               onPressed: switch (_filter) {
                 null => null,
-                final filter => () => unawaited(widget.onShowIn(context, filter)),
+                final filter => () => unawaited(widget.commands.onShowIn(context, filter)),
               },
             ),
+            if (node != null || _savedAlbum != null)
+              IconButton(
+                icon: const Icon(Icons.more_vert),
+                tooltip: texts.more,
+                onPressed: () => unawaited(switch ((node, _savedAlbum)) {
+                  (final node?, _) => _openFolderMenu(node),
+                  (_, final saved?) => _openSavedMenu(saved),
+                  _ => Future<void>.value(),
+                }),
+              ),
             const SizedBox(width: 8),
             FilledButton(onPressed: _filter == null ? null : () => _finish(texts), child: Text(texts.ok)),
           ],

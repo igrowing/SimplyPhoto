@@ -21,6 +21,7 @@ Future<AppServices> fakeServices(
   MemorySettings? memory,
   FakePinning? pinning,
   FakeProblemSource? problems,
+  FakeRequests? requests,
 }) async {
   final store = memory ?? MemorySettings();
   final settings = await AppSettings.load(store);
@@ -49,5 +50,6 @@ Future<AppServices> fakeServices(
     tagger: fakeTagger(photos, settings, store),
     device: FakeDevice(),
     problems: ProblemReports(problems ?? FakeProblemSource()),
+    requests: requests ?? FakeRequests(),
   );
 }

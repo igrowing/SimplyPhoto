@@ -12,10 +12,15 @@ import 'package:simplyphoto/shared/pinned_mode.dart';
 /// Root of the app: theme, texts and the main screen.
 class SimplyPhotoApp extends StatefulWidget {
   /// Creates the app. The main screen appears when [services] are there.
-  const SimplyPhotoApp({required this.services, super.key});
+  const SimplyPhotoApp({required this.services, this.home = _buildHome, super.key});
 
   /// The services of the app.
   final Future<AppServices> services;
+
+  /// Builds the main screen.
+  final Widget Function(AppServices services) home;
+
+  static Widget _buildHome(AppServices services) => Home(services: services);
 
   @override
   State<SimplyPhotoApp> createState() => _SimplyPhotoAppState();
@@ -64,7 +69,7 @@ class _SimplyPhotoAppState extends State<SimplyPhotoApp> {
       theme: buildTheme(Brightness.light, accent: accent),
       darkTheme: buildTheme(Brightness.dark, accent: accent),
       home: switch (snapshot) {
-        AsyncSnapshot(:final data?) => Home(services: data),
+        AsyncSnapshot(:final data?) => widget.home(data),
         AsyncSnapshot(:final error?) => _StartFailed(error: error),
         _ => const Scaffold(),
       },

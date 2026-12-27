@@ -17,8 +17,11 @@ class GalleryController extends ChangeNotifier {
     required this.source,
     required this._settingsKey,
     this.startOrder,
+    this._picked,
   }) : _orderKey = _orderKeyOf(_settingsKey),
-       _cellWidthKey = 'gallery.$_settingsKey.cellWidth';
+       _cellWidthKey = 'gallery.$_settingsKey.cellWidth' {
+    _picked?.addListener(notifyListeners);
+  }
 
   static final _log = Logger('GalleryController');
 
@@ -77,6 +80,12 @@ class GalleryController extends ChangeNotifier {
   PhotoId? get lastViewed => _lastViewed;
   PhotoId? _lastViewed;
 
+  /// The photos chosen for another app, in all galleries together (GAL-33).
+  final ValueListenable<List<PhotoId>>? _picked;
+
+  /// Whether photos are chosen for another app.
+  bool get isPicking => _picked != null;
+
   final _selected = <int>{};
 
   /// Whether photos are being selected (7).
@@ -86,7 +95,7 @@ class GalleryController extends ChangeNotifier {
   int get selectedCount => _selected.length;
 
   /// Whether [id] is selected.
-  bool isSelected(PhotoId id) => _selected.contains(id.value);
+  bool isSelected(PhotoId id) => _picked?.value.contains(id) ?? _selected.contains(id.value);
 
   /// The selected photos in the order shown.
   List<PhotoId> get selectedPhotos => [
@@ -212,6 +221,7 @@ class GalleryController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _picked?.removeListener(notifyListeners);
     unawaited(_subscription?.cancel());
     super.dispose();
   }

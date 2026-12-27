@@ -12,6 +12,9 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 
+/// Order and size of the cells while a photo is chosen for its position (GAL-32).
+const positionSettingsKey = 'pickingPosition';
+
 /// A gallery on top of another screen (NAV-3).
 class GalleryScreen extends StatefulWidget {
   /// Shows the photos of [source] below the heading [title]. If it [isPicking], a tap returns the [PhotoId].
@@ -19,6 +22,7 @@ class GalleryScreen extends StatefulWidget {
     required this.views,
     required this.source,
     required this.title,
+    this.startOrder,
     this.isPicking = false,
     super.key,
   });
@@ -32,6 +36,9 @@ class GalleryScreen extends StatefulWidget {
   /// Name of what is shown.
   final String title;
 
+  /// The order it opens in, `null` for the remembered one.
+  final SortOrder? startOrder;
+
   /// Whether a photo is chosen.
   final bool isPicking;
 
@@ -43,15 +50,16 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// There is only one place for results here.
   static const _here = 0;
 
-  late final GalleryController _gallery = _createGallery(widget.source);
+  late final GalleryController _gallery = _createGallery(widget.source, widget.startOrder);
   late final _results = TabResults<int>(createGallery: (_, source) => _createGallery(source), onGallery: _refresh);
 
-  /// Picking a photo has an order of its own (GAL-32).
-  GalleryController _createGallery(PhotoSource source) => GalleryController(
+  /// Picking a position has an order of its own (GAL-32).
+  GalleryController _createGallery(PhotoSource source, [SortOrder? startOrder]) => GalleryController(
     photos: widget.views.services.photos,
     settings: widget.views.services.settings,
     source: source,
-    settingsKey: widget.isPicking ? 'picking' : 'shown',
+    startOrder: startOrder,
+    settingsKey: widget.isPicking ? positionSettingsKey : 'shown',
   );
 
   GalleryController get _top => _results.of(_here).lastOrNull?.gallery ?? _gallery;
@@ -87,7 +95,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   Future<void> _search() async {
-    final text = await widget.views.search(context, initial: _results.searchOf(_here), order: _top.order);
+    final text = await widget.views.search(
+      context,
+      initial: _results.searchOf(_here),
+      order: _top.order,
+      isPicking: widget.isPicking,
+    );
     if (text == null || !mounted) return;
     // Another photo without a position would be of no use.
     _results.search(_here, text, within: widget.isPicking ? withPosition : const PhotoFilter());

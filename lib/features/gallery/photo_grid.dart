@@ -302,7 +302,7 @@ class _Cell extends StatelessWidget {
           label: time == null ? description : '$description, $time',
           image: true,
           button: true,
-          selected: isSelecting ? isSelected : null,
+          selected: isSelecting || controller.isPicking ? isSelected : null,
           onTap: onTap,
           onLongPress: onLongPress,
           child: GestureDetector(

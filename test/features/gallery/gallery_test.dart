@@ -42,6 +42,7 @@ void main() {
     onSearch: () => opened.add('search'),
     onFilter: () => opened.add('filter'),
     onSettings: () => opened.add('settings'),
+    onAbout: () {},
     empty: const Text('empty'),
   );
 

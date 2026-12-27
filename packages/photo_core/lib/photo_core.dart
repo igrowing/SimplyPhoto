@@ -39,6 +39,8 @@ export 'package:photo_core/src/problems/crash_trace.dart';
 export 'package:photo_core/src/problems/problem_report.dart';
 export 'package:photo_core/src/problems/safe_error.dart';
 export 'package:photo_core/src/recycle_bin.dart';
+export 'package:photo_core/src/requests/app_request.dart';
+export 'package:photo_core/src/requests/geo_link.dart';
 export 'package:photo_core/src/search_words.dart';
 export 'package:photo_core/src/selection.dart';
 export 'package:photo_core/src/serving_files.dart';

@@ -77,7 +77,7 @@ void main() {
     await pin(tester);
     expect(buttons(tester), ['Slideshow', 'Date', 'More']);
     await tap(tester, find.text('More'));
-    expect(menu(tester), ['How to unpin']);
+    expect(menu(tester), ['About', 'How to unpin']);
     // The menu has no meaning any more.
     await pin(tester, isPinned: false);
     expect(menu(tester), isEmpty);
@@ -145,7 +145,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(menu(tester), isEmpty);
     await tap(tester, find.byTooltip('More'));
-    expect(menu(tester), ['How to unpin']);
+    expect(menu(tester), ['About', 'How to unpin']);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tap(tester, find.widgetWithText(AlbumTile, 'Pets'));
@@ -171,7 +171,7 @@ void main() {
     expect(find.textContaining('43.32'), findsNothing);
     expect(buttons(tester, within: find.byType(ViewerScreen)), ['Slideshow', 'More']);
     await tap(tester, inViewer(find.text('More')));
-    expect(menu(tester), ['Details', 'How to unpin']);
+    expect(menu(tester), ['Details', 'About', 'How to unpin']);
     await leave(tester);
   });
 

@@ -60,7 +60,7 @@ class ViewerController extends ChangeNotifier {
 
   Future<void> _findPosition() async {
     final id = current?.id;
-    if (id == null || isRecycleBin) return;
+    if (id == null || isRecycleBin || id.isForeign) return;
     try {
       final place = await _photos.sortValue(id, SortField.place);
       if (_disposed || current?.id != id) return;

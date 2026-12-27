@@ -6,11 +6,24 @@ import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:simplyphoto/app/app.dart';
 import 'package:simplyphoto/app/library_services.dart';
+import 'package:simplyphoto/app/pick_screen.dart';
 import 'package:simplyphoto/app/services.dart';
 
 void main() {
   _begin();
-  runApp(SimplyPhotoApp(services: AppServices.open()));
+  runApp(SimplyPhotoApp(services: AppServices.open(isApp: true)));
+}
+
+/// Started when another app asks for a photo or a position (GAL-33, GAL-34).
+@pragma('vm:entry-point')
+void pickMain() {
+  _begin();
+  runApp(
+    SimplyPhotoApp(
+      services: AppServices.open(isApp: false),
+      home: (services) => PickHome(services: services),
+    ),
+  );
 }
 
 /// Started by the system while the app is closed, to look for new photos (AUT-13). There is no screen.

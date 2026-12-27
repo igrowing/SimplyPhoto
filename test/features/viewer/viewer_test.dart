@@ -100,6 +100,7 @@ void main() {
                     isSlideshow: isSlideshow,
                     onShown: (id) => shown.add(id.value),
                     onSettings: () {},
+                    onAbout: () {},
                   ),
                 ),
               ),

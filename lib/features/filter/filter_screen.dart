@@ -59,6 +59,7 @@ class FilterScreen extends StatefulWidget {
     required this.onShowInMap,
     required this.onSave,
     required this.onSettings,
+    required this.onAbout,
     this.initial = const PhotoFilter(),
     super.key,
   });
@@ -95,6 +96,9 @@ class FilterScreen extends StatefulWidget {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Opens "About".
+  final VoidCallback onAbout;
 
   @override
   State<FilterScreen> createState() => _FilterScreenState();
@@ -161,6 +165,7 @@ class _FilterScreenState extends State<FilterScreen> {
             if (filter != null) show(context, filter);
           }),
         item(Icons.settings_outlined, texts.settings, widget.onSettings),
+        item(Icons.help_outline, texts.about, widget.onAbout),
       ],
     );
     if (mounted) chosen?.call();

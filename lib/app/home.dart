@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/access_controller.dart';
+import 'package:simplyphoto/app/access_questions.dart';
 import 'package:simplyphoto/app/app_photo_commands.dart';
 import 'package:simplyphoto/app/app_photo_views.dart';
+import 'package:simplyphoto/app/app_requests.dart';
 import 'package:simplyphoto/app/filter_screens.dart';
 import 'package:simplyphoto/app/kept_padding.dart';
 import 'package:simplyphoto/app/main_screen.dart';
@@ -15,13 +17,13 @@ import 'package:simplyphoto/app/opened_album.dart';
 import 'package:simplyphoto/app/pinned_commands.dart';
 import 'package:simplyphoto/app/result_layers.dart';
 import 'package:simplyphoto/app/services.dart';
+import 'package:simplyphoto/app/side_screens.dart';
 import 'package:simplyphoto/app/tab_results.dart';
 import 'package:simplyphoto/app/task_bar.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/settings/problem_reports_screen.dart';
-import 'package:simplyphoto/features/settings/settings_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/message_view.dart';
@@ -59,6 +61,7 @@ class _HomeState extends State<Home> {
     askForFiles: () => _access.askForFiles(_explainAllFiles),
     screen: () => context,
     onSettings: _openSettings,
+    onAbout: _openAbout,
     onHidden: _checkScreenSaver,
     views: () => _views,
   );
@@ -68,6 +71,7 @@ class _HomeState extends State<Home> {
     commands: _commands,
     askForFiles: () => _access.askForFiles(_explainAllFiles),
     onSettings: _openSettings,
+    onAbout: _openAbout,
     views: () => _views,
   );
   late final AppPhotoViews _views = AppPhotoViews(
@@ -76,6 +80,14 @@ class _HomeState extends State<Home> {
     filters: () => _filters,
     activeFilter: () => _results.filterOf(_tab.value ?? MainTab.camera),
     onSettings: _openSettings,
+    onAbout: _openAbout,
+  );
+
+  late final _requests = AppRequests(
+    services: widget.services,
+    views: _views,
+    commands: _guardedCommands,
+    screen: () => context,
   );
 
   /// The tab that is at rest.
@@ -207,6 +219,8 @@ class _HomeState extends State<Home> {
     }
     // The first photos do not wait for the end of the update.
     unawaited(_refresh());
+    // Whoever wants to see one photo is not asked anything. The next start does it.
+    if (await _requests.start() || !mounted) return;
     await _access.askAtFirstStart(_explainAllFiles);
     await _offerReport();
   }
@@ -242,25 +256,7 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Future<bool> _explainAllFiles() async {
-    if (!mounted) return false;
-    final texts = AppLocalizations.of(context);
-    final agreed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(texts.allFilesTitle),
-        content: SingleChildScrollView(child: Text(texts.allFilesText)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.notNow)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.openSettings)),
-        ],
-      ),
-    );
-    return agreed ?? false;
-  }
-
-  void _openViewer(GalleryController gallery, int index, {required bool isSlideshow}) =>
-      _views.openGalleryPhoto(context, gallery, index, isSlideshow: isSlideshow);
+  Future<bool> _explainAllFiles() async => mounted && await explainAllFiles(context);
 
   /// The screen saver does not show what the user hid or deleted (VIE-29).
   Future<void> _checkScreenSaver() async {
@@ -273,24 +269,14 @@ class _HomeState extends State<Home> {
     }
   }
 
-  void _openSettings() => unawaited(
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => SettingsScreen(
-          settings: widget.services.appSettings,
-          photos: widget.services.photos,
-          tagger: widget.services.tagger,
-          onBatterySettings: widget.services.device.openBatterySettings,
-          problems: widget.services.problems,
-          onShareText: widget.services.actions.shareText,
-        ),
-      ),
-    ),
-  );
+  void _openSettings() => openSettings(context, widget.services);
+
+  void _openAbout() => openAbout(context, widget.services);
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    _requests.dispose();
     _results.dispose();
     _tabsWithResult.dispose();
     _tab.dispose();
@@ -301,12 +287,7 @@ class _HomeState extends State<Home> {
     super.dispose();
   }
 
-  Widget _buildNoAccess(AppLocalizations texts) => MessageView(
-    icon: Icons.lock_outline,
-    text: texts.noAccess,
-    action: texts.allowAccess,
-    onAction: () => unawaited(_access.ask(_explainAllFiles)),
-  );
+  Widget _buildNoAccess() => NoAccessView(onAsk: () => unawaited(_access.ask(_explainAllFiles)));
 
   Widget _buildResult(MainTab tab, TabResult result, AppLocalizations texts) {
     final TabResult(:gallery, :filter, :isSearch) = result;
@@ -354,7 +335,7 @@ class _HomeState extends State<Home> {
                 empty: ListenableBuilder(
                   listenable: _access,
                   builder: (context, _) => switch (_access.level) {
-                    AccessLevel.none => _buildNoAccess(texts),
+                    AccessLevel.none => _buildNoAccess(),
                     _ => MessageView(
                       icon: Icons.photo_camera_outlined,
                       text: texts.noCameraPhotos,
@@ -374,22 +355,32 @@ class _HomeState extends State<Home> {
                 onHidden: () => unawaited(_checkScreenSaver()),
                 onSearch: () => unawaited(_search(tab)),
                 onSettings: _openSettings,
+                onAbout: _openAbout,
                 openedBuilder: (context, album) => OpenedAlbum(
                   // A saved album may be replaced by another one of the same name.
                   key: ValueKey((album.id.key, album.saved?.filter, album.saved?.order)),
                   album: album,
-                  services: widget.services,
-                  commands: _guardedCommands,
+                  createGallery: (source, startOrder) => GalleryController(
+                    photos: widget.services.photos,
+                    settings: widget.services.settings,
+                    source: source,
+                    startOrder: startOrder,
+                    settingsKey: albumsSettingsKey,
+                  ),
                   onGallery: _setAlbumGallery,
-                  onOpen: _openViewer,
-                  onSearch: () => unawaited(_search(tab)),
-                  onFilter: () => unawaited(_filter(tab)),
-                  onSettings: _openSettings,
+                  builder: (context, gallery, heading, empty) => _views.buildGallery(
+                    context,
+                    gallery,
+                    heading: heading,
+                    onSearch: () => unawaited(_search(tab)),
+                    onFilter: () => unawaited(_filter(tab)),
+                    empty: empty,
+                  ),
                 ),
                 empty: ListenableBuilder(
                   listenable: _access,
                   builder: (context, _) => _access.level == AccessLevel.none
-                      ? _buildNoAccess(texts)
+                      ? _buildNoAccess()
                       : MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
                 ),
               ),

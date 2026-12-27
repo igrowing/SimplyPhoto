@@ -71,6 +71,7 @@ void main() {
         onShowInMap: (_, filter) => shownIn = filter,
         onSave: (_, filter) async => saved.add(filter),
         onSettings: () {},
+        onAbout: () {},
       ),
     );
   }

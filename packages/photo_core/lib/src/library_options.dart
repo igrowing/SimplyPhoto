@@ -35,6 +35,7 @@ class LibraryOptions {
     this.removedCameraFolders = const {},
     this.hiddenFolders = const [],
     this.hiddenMessengers = const {},
+    this.mimeTypes = const [],
   });
 
   /// Reads what [encode] wrote. Throws a [FormatException] for anything else.
@@ -87,18 +88,24 @@ class LibraryOptions {
   /// Messengers whose album the user hides, with all its folders.
   final Set<Messenger> hiddenMessengers;
 
+  /// Only photos of these types, such as `image/*`, or all if it is empty. Asked for by another app (`GAL-33`), and never
+  /// stored.
+  final List<String> mimeTypes;
+
   LibraryOptions _with({
     bool? showVideos,
     Set<String>? addedCameraFolders,
     Set<String>? removedCameraFolders,
     List<PhotoFolder>? hiddenFolders,
     Set<Messenger>? hiddenMessengers,
+    List<String>? mimeTypes,
   }) => LibraryOptions(
     showVideos: showVideos ?? this.showVideos,
     addedCameraFolders: addedCameraFolders ?? this.addedCameraFolders,
     removedCameraFolders: removedCameraFolders ?? this.removedCameraFolders,
     hiddenFolders: hiddenFolders ?? this.hiddenFolders,
     hiddenMessengers: hiddenMessengers ?? this.hiddenMessengers,
+    mimeTypes: mimeTypes ?? this.mimeTypes,
   );
 
   /// Whether the user hides any album.
@@ -161,6 +168,9 @@ class LibraryOptions {
   /// Options with another [showVideos].
   LibraryOptions withVideos({required bool shown}) => _with(showVideos: shown);
 
+  /// Options with other [mimeTypes].
+  LibraryOptions withTypes(List<String> mimeTypes) => _with(mimeTypes: mimeTypes);
+
   /// Text form for the settings.
   String encode() => jsonEncode({
     'version': 2,
@@ -174,7 +184,8 @@ class LibraryOptions {
   });
 
   @override
-  bool operator ==(Object other) => other is LibraryOptions && other.encode() == encode();
+  bool operator ==(Object other) =>
+      other is LibraryOptions && other.encode() == encode() && other.mimeTypes.join(' ') == mimeTypes.join(' ');
 
   @override
   int get hashCode => encode().hashCode;

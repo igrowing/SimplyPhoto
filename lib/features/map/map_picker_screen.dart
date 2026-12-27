@@ -17,11 +17,17 @@ import 'package:simplyphoto/shared/photo_views.dart';
 /// A place the user chose (MAP-23).
 typedef ChosenPoint = ({double latitude, double longitude, double zoom});
 
-/// Lets the user choose a point or an area on a map (17.3).
+/// What the map is used for.
+enum _Use { point, area, view }
+
+/// Lets the user choose a point or an area on a map, or shows a position (17.3).
 ///
 /// Returns a [ChosenPoint] or a [PhotoArea], and `null` if the user gave up.
 class MapPickerScreen extends StatefulWidget {
   /// Creates the picker for a point. It opens at [position] if that is given. The [edited] photos are marked.
+  ///
+  /// With [onReady] it is a part of another screen, which has the buttons. It gets a function that remembers the map and
+  /// returns the point, `null` as long as there is none.
   const MapPickerScreen.point({
     required this.photos,
     required this.places,
@@ -32,10 +38,34 @@ class MapPickerScreen extends StatefulWidget {
     required this.store,
     required this.editFilter,
     this.position,
+    this.zoom,
     this.edited = const [],
+    this.onReady,
+    this.isShown = true,
     super.key,
-  }) : isArea = false,
+  }) : _use = _Use.point,
+       name = null,
        area = null;
+
+  /// Shows [position], such as that of a link of another app, with its [name] (MAP-27).
+  const MapPickerScreen.view({
+    required this.photos,
+    required this.places,
+    required this.location,
+    required this.surface,
+    required this.actions,
+    required this.views,
+    required this.store,
+    required this.editFilter,
+    required (double, double) this.position,
+    this.zoom,
+    this.name,
+    super.key,
+  }) : _use = _Use.view,
+       area = null,
+       edited = const [],
+       onReady = null,
+       isShown = true;
 
   /// Creates the picker for an area. It opens at [area] if that is given.
   const MapPickerScreen.area({
@@ -49,9 +79,13 @@ class MapPickerScreen extends StatefulWidget {
     required this.editFilter,
     this.area,
     super.key,
-  }) : isArea = true,
+  }) : _use = _Use.area,
        position = null,
-       edited = const [];
+       zoom = null,
+       name = null,
+       edited = const [],
+       onReady = null,
+       isShown = true;
 
   /// The library.
   final PhotoRepository photos;
@@ -77,11 +111,22 @@ class MapPickerScreen extends StatefulWidget {
   /// Lets the user change the filter of the pins. Returns `null` if the user went back (MAP-26).
   final Future<PhotoFilter?> Function(BuildContext context, PhotoFilter filter) editFilter;
 
-  /// Whether an area is chosen instead of a point.
-  final bool isArea;
+  final _Use _use;
 
-  /// The position the photo has.
+  /// The position the photo has, or that is shown.
   final (double, double)? position;
+
+  /// How near [position] is shown, `null` if that does not matter.
+  final double? zoom;
+
+  /// What is at [position], `null` if that is not known.
+  final String? name;
+
+  /// Gets the way to finish, if another screen has the buttons.
+  final ValueChanged<Future<ChosenPoint?> Function()>? onReady;
+
+  /// Whether the map is on the screen and at rest (COL-17).
+  final bool isShown;
 
   /// The area used until now.
   final PhotoArea? area;
@@ -118,7 +163,7 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
       ((final latitude, final longitude), _) => MapCamera(
         latitude: latitude,
         longitude: longitude,
-        zoom: _positionZoom,
+        zoom: widget.zoom ?? _positionZoom,
       ),
       (_, final area?) when !area.isEmpty => _cameraFor(area, size),
       _ => memory.camera ?? _cameraFor(europe, size),
@@ -133,7 +178,16 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
         start: camera,
       );
     });
-    if (!widget.isArea) await _loadKnown(memory);
+    widget.onReady?.call(_takePoint);
+    if (widget._use == _Use.point) await _loadKnown(memory);
+  }
+
+  Future<ChosenPoint?> _takePoint() async {
+    final (controller, point) = (_controller, _point);
+    final camera = controller?.camera;
+    if (controller == null || camera == null || point == null) return null;
+    await widget.store.write(_memory.showing(camera, controller.filter));
+    return (latitude: point.$1, longitude: point.$2, zoom: camera.zoom);
   }
 
   static MapCamera _cameraFor(PhotoArea area, Size size) =>
@@ -165,18 +219,15 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
 
   Future<void> _finish(PhotoMapController controller) async {
     final camera = controller.camera;
-    final point = _point;
     if (camera == null) return;
     final Object? result;
-    final memory = _memory.showing(camera, controller.filter);
-    if (widget.isArea) {
+    if (widget._use == _Use.area) {
       result = controller.visibleArea;
-    } else if (point != null) {
-      result = (latitude: point.$1, longitude: point.$2, zoom: camera.zoom);
+      await widget.store.write(_memory.showing(camera, controller.filter));
     } else {
-      return;
+      result = await _takePoint();
+      if (result == null) return;
     }
-    await widget.store.write(memory);
     if (mounted) Navigator.pop(context, result);
   }
 
@@ -216,16 +267,87 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     if (mounted) chosen?.call();
   }
 
+  Widget _buildMap(PhotoMapController controller) {
+    final point = _point;
+    return PhotoMap(
+      controller: controller,
+      surface: widget.surface,
+      actions: widget.actions,
+      isShown: widget.isShown,
+      markers: [
+        for (final (latitude, longitude) in _known)
+          if ((latitude, longitude) != point) MapMarker(latitude, longitude, isChosen: false),
+        if (point != null) MapMarker(point.$1, point.$2, isChosen: true),
+      ],
+      // The exact position of a photo, not the middle of the pin (MAP-23).
+      onPin: (pin) => widget._use == _Use.point ? _choose(pin.position) : unawaited(controller.zoomTo(pin)),
+      onTap: widget._use == _Use.point ? (latitude, longitude) => _choose((latitude, longitude)) : null,
+    );
+  }
+
+  /// What is chosen or shown, or what to do.
+  Widget _buildState(BuildContext context, AppLocalizations texts) {
+    final point = _point;
+    if (widget._use == _Use.area) return Text(texts.chooseAreaHint);
+    if (point == null) return Text(texts.choosePositionHint);
+    final position = Text(formatPosition(point.$1, point.$2), textDirection: TextDirection.ltr);
+    final name = widget.name;
+    if (name == null) return position;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(name, style: Theme.of(context).textTheme.titleMedium, maxLines: 3, overflow: TextOverflow.ellipsis),
+        position,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final controller = _controller;
-    final point = _point;
+    final isPart = widget.onReady != null;
+    final body = controller == null
+        ? const SizedBox.expand()
+        : Column(
+            children: [
+              Expanded(
+                child: MediaQuery.removePadding(context: context, removeBottom: true, child: _buildMap(controller)),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    children: [
+                      Expanded(child: _buildState(context, texts)),
+                      if (!isPart && widget._use != _Use.view) ...[
+                        TextButton(onPressed: () => Navigator.pop(context), child: Text(texts.cancel)),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: widget._use == _Use.area || _point != null
+                              ? () => unawaited(_finish(controller))
+                              : null,
+                          child: Text(texts.ok),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+    if (isPart) return body;
     return Scaffold(
       // The keyboard covers a part of the map instead of moving it.
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        title: Text(widget.isArea ? texts.chooseArea : texts.choosePosition),
+        title: Text(switch (widget._use) {
+          _Use.area => texts.chooseArea,
+          _Use.point => texts.choosePosition,
+          _Use.view => texts.tabMap,
+        }),
         actions: [
           if (controller != null)
             IconButton(
@@ -235,57 +357,7 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             ),
         ],
       ),
-      body: controller == null
-          ? const SizedBox.expand()
-          : Column(
-              children: [
-                Expanded(
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeBottom: true,
-                    child: PhotoMap(
-                      controller: controller,
-                      surface: widget.surface,
-                      actions: widget.actions,
-                      markers: [
-                        for (final (latitude, longitude) in _known)
-                          if ((latitude, longitude) != point) MapMarker(latitude, longitude, isChosen: false),
-                        if (point != null) MapMarker(point.$1, point.$2, isChosen: true),
-                      ],
-                      // The exact position of a photo, not the middle of the pin (MAP-23).
-                      onPin: (pin) => widget.isArea ? unawaited(controller.zoomTo(pin)) : _choose(pin.position),
-                      onTap: widget.isArea ? null : (latitude, longitude) => _choose((latitude, longitude)),
-                    ),
-                  ),
-                ),
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.isArea
-                                ? texts.chooseAreaHint
-                                : point == null
-                                ? texts.choosePositionHint
-                                : formatPosition(point.$1, point.$2),
-                            textDirection: point == null ? null : TextDirection.ltr,
-                          ),
-                        ),
-                        TextButton(onPressed: () => Navigator.pop(context), child: Text(texts.cancel)),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: widget.isArea || point != null ? () => unawaited(_finish(controller)) : null,
-                          child: Text(texts.ok),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+      body: body,
     );
   }
 

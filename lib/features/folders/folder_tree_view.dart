@@ -20,6 +20,8 @@ class FolderRows extends StatelessWidget {
     required this.onChosen,
     this.saved = const [],
     this.onSaved,
+    this.onLongPress,
+    this.onLongPressSaved,
     this.marks = const {},
     super.key,
   });
@@ -38,6 +40,12 @@ class FolderRows extends StatelessWidget {
 
   /// Called with the saved album the user tapped.
   final ValueChanged<SavedAlbum>? onSaved;
+
+  /// Opens the menu of a folder (13.2).
+  final ValueChanged<FolderNode>? onLongPress;
+
+  /// Opens the menu of a saved album.
+  final ValueChanged<SavedAlbum>? onLongPressSaved;
 
   /// Folders whose photos are not shown, by [PhotoFolder.key] (FOL-6).
   final Map<String, FolderMark> marks;
@@ -82,6 +90,7 @@ class FolderRows extends StatelessWidget {
             ],
           ),
           onTap: () => onChosen(node),
+          onLongPress: onLongPress == null ? null : () => onLongPress?.call(node),
         ),
       );
       if (!isOpen) return;
@@ -93,6 +102,7 @@ class FolderRows extends StatelessWidget {
             leading: const Icon(Icons.bookmark_outline),
             title: Text(album.id.name, style: Theme.of(context).textTheme.bodyLarge),
             onTap: () => onSaved?.call(album),
+            onLongPress: onLongPressSaved == null ? null : () => onLongPressSaved?.call(album),
           ),
         );
       }

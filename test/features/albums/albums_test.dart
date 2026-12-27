@@ -63,6 +63,7 @@ void main() {
             onHidden: () => hidden++,
             onSearch: () => searches++,
             onSettings: () {},
+            onAbout: () {},
           ),
         ),
       ),
