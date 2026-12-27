@@ -1,10 +1,25 @@
 import 'package:flutter/services.dart';
 import 'package:photo_core/photo_core.dart';
 
+/// The system cannot hand over so many photos at once (BAK-19).
+class TooManyToShare implements Exception {
+  /// At most [possible] photos can be shared.
+  const TooManyToShare(this.possible);
+
+  /// How many are possible.
+  final int possible;
+
+  @override
+  String toString() => 'TooManyToShare: at most $possible';
+}
+
 /// Hands photos to other apps and to the system. Throws a [PlatformException] if that fails.
 abstract interface class PhotoActions {
-  /// Opens the system's share list with one or several [photos] (SEL-7).
+  /// Opens the system's share list with one or several [photos] (SEL-7). Throws [TooManyToShare].
   Future<void> share(List<PhotoAddress> photos);
+
+  /// Opens the system's share list with a [text], such as the report of a crash (STA-7).
+  Future<void> shareText(String text, {required String subject});
 
   /// Lets the user choose an editor. Returns `false` if there is none (VIE-14).
   Future<bool> edit(PhotoAddress photo);
@@ -50,10 +65,21 @@ class AndroidPhotoActions implements PhotoActions {
   static Map<String, Object> _photo(PhotoAddress photo) => {'uri': photo.uri, 'mimeType': photo.mimeType};
 
   @override
-  Future<void> share(List<PhotoAddress> photos) => _channel.invokeMethod('share', {
-    'uris': [for (final photo in photos) photo.uri],
-    'mimeType': commonMimeType([for (final photo in photos) photo.mimeType]),
-  });
+  Future<void> share(List<PhotoAddress> photos) async {
+    try {
+      await _channel.invokeMethod<void>('share', {
+        'uris': [for (final photo in photos) photo.uri],
+        'mimeType': commonMimeType([for (final photo in photos) photo.mimeType]),
+      });
+    } on PlatformException catch (e) {
+      if (e.details case final int possible) throw TooManyToShare(possible);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> shareText(String text, {required String subject}) =>
+      _channel.invokeMethod('shareText', {'text': text, 'subject': subject});
 
   @override
   Future<bool> edit(PhotoAddress photo) async =>

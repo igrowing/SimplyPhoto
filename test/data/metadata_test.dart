@@ -229,6 +229,33 @@ void main() {
     }
   });
 
+  test('BAK-19 the addresses of many photos come in the order asked for', () async {
+    await addFiles({'a.jpg': _jpeg, 'b.jpg': _jpeg});
+    final (a, b) = (await idOf('a.jpg'), await idOf('b.jpg'));
+    final found = await photos.addressesOf([b, a]);
+    expect([for (final address in found) address.uri], [(await photos.address(b)).uri, (await photos.address(a)).uri]);
+    expect(photos.addressesOf([a, const PhotoId(999)]), throwsA(isA<PhotoUnavailable>()));
+  });
+
+  test('BAK-18 counts the photos whose entered data is not in the file, but not for a star alone', () async {
+    await addFiles({
+      'a.jpg': _jpeg,
+      'v.mp4': [1, 2, 3],
+      'w.mp4': [1, 2, 3],
+      'h.heic': List.filled(20, 0),
+    });
+    final ids = [
+      for (final name in ['a.jpg', 'v.mp4', 'w.mp4', 'h.heic']) await idOf(name),
+    ];
+    expect(await photos.incompleteCount(ids), 0);
+    await change(['a.jpg', 'v.mp4'], const MetadataChange(title: TextChange('Sea')));
+    await change(['w.mp4'], const MetadataChange(addedTags: [favoriteTag]));
+    expect(await photos.incompleteCount(ids), 1);
+    await change(['w.mp4'], const MetadataChange(addedTags: ['Rome']));
+    await change(['h.heic'], MetadataChange(date: SetDate(DateTime.utc(2019, 5, 6))));
+    expect(await photos.incompleteCount(ids), 3);
+  });
+
   test('LIB-16 when another app writes the photo, its values win and tags of the library stay', () async {
     await addFiles({'a.jpg': _jpeg});
     await change([

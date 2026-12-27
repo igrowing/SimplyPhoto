@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/photo_recognizer.dart';
 import 'package:simplyphoto/platform/pinning_service.dart';
+import 'package:simplyphoto/platform/problem_source.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
@@ -350,6 +352,12 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<int> libraryOnlyCount(List<PhotoId> ids) async => ids.where((id) => videos.contains(id.value)).length;
 
+  /// Photos with data that is not in the file.
+  Set<int> incomplete = {};
+
+  @override
+  Future<int> incompleteCount(List<PhotoId> ids) async => ids.where((id) => incomplete.contains(id.value)).length;
+
   @override
   Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids, {bool everyFormat = false}) async => [
     for (final id in ids)
@@ -383,6 +391,9 @@ class FakePhotos implements PhotoRepository {
 
   @override
   Future<PhotoAddress> address(PhotoId id) async => PhotoAddress(uri: 'test://${id.value}', mimeType: 'image/jpeg');
+
+  @override
+  Future<List<PhotoAddress>> addressesOf(List<PhotoId> ids) async => [for (final id in ids) await address(id)];
 
   /// What each filter was asked for, and the photos that fit any filter.
   final filters = <PhotoFilter>[];
@@ -852,9 +863,14 @@ class FakeActions implements PhotoActions {
 
   @override
   Future<void> share(List<PhotoAddress> photos) async {
-    if (photos.length > 100) throw PlatformException(code: 'TransactionTooLargeException');
+    if (photos.length > 100) throw const TooManyToShare(100);
     calls.add('share ${photos.map((photo) => photo.uri).join(' ')}');
   }
+
+  String? sharedText;
+
+  @override
+  Future<void> shareText(String text, {required String subject}) async => sharedText = text;
 
   @override
   Future<bool> edit(PhotoAddress photo) async {
@@ -1013,6 +1029,31 @@ class FakeRecognizer implements PhotoRecognizer {
 
   @override
   Future<void> release() async => releases++;
+}
+
+class FakeProblemSource implements ProblemSource {
+  final files = <String, String>{};
+  List<AppExit> exits = [];
+  bool isFull = false;
+
+  @override
+  Future<PhoneInfo> phone() async => (app: '1.0.0 (1)', system: 'Android 16', phone: 'Google Pixel 8');
+
+  @override
+  Future<List<AppExit>> exitsAfter(DateTime time) async => [
+    for (final exit in exits)
+      if (exit.time.isAfter(time)) exit,
+  ];
+
+  @override
+  Future<Map<String, String>> readFiles() async => {...files};
+
+  @override
+  Future<void> writeFile(String name, String text) async =>
+      isFull ? throw const FileSystemException('No space') : files[name] = text;
+
+  @override
+  Future<void> deleteFile(String name) async => files.remove(name);
 }
 
 class FakeDevice implements DeviceService {

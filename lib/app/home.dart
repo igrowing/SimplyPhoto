@@ -20,6 +20,7 @@ import 'package:simplyphoto/app/task_bar.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
+import 'package:simplyphoto/features/settings/problem_reports_screen.dart';
 import 'package:simplyphoto/features/settings/settings_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
@@ -207,6 +208,38 @@ class _HomeState extends State<Home> {
     // The first photos do not wait for the end of the update.
     unawaited(_refresh());
     await _access.askAtFirstStart(_explainAllFiles);
+    await _offerReport();
+  }
+
+  /// Tells once that the app crashed. A report is never sent by itself (STA-7).
+  Future<void> _offerReport() async {
+    final AppServices(:problems, :pinned, :actions) = widget.services;
+    // Whoever the phone was lent to is not asked. The next start does it.
+    await problems.load();
+    if (pinned.value) return;
+    final report = await problems.takeNewCrash();
+    if (report == null || !mounted) return;
+    final isWanted = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final texts = AppLocalizations.of(context);
+        return AlertDialog(
+          title: Text(texts.appClosed),
+          content: SingleChildScrollView(child: Text(texts.appClosedText)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.notNow)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.shareReport)),
+          ],
+        );
+      },
+    );
+    if (!(isWanted ?? false) || !mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => ProblemReportScreen(problems: problems, report: report, onShare: actions.shareText),
+      ),
+    );
   }
 
   Future<bool> _explainAllFiles() async {
@@ -248,6 +281,8 @@ class _HomeState extends State<Home> {
           photos: widget.services.photos,
           tagger: widget.services.tagger,
           onBatterySettings: widget.services.device.openBatterySettings,
+          problems: widget.services.problems,
+          onShareText: widget.services.actions.shareText,
         ),
       ),
     ),

@@ -21,6 +21,7 @@ void main() {
     FakeActions? actions,
     FakeMap? map,
     MemorySettings? memory,
+    FakeProblemSource? problems,
   }) async {
     final services = await fakeServices(
       photos ?? FakePhotos(40),
@@ -28,6 +29,7 @@ void main() {
       actions: actions,
       map: map,
       memory: memory,
+      problems: problems,
     );
     unawaited(services.stars.load());
     await tester.pumpWidget(SimplyPhotoApp(services: Future.value(services)));
@@ -135,6 +137,85 @@ void main() {
     await tester.tap(find.text('Hide'));
     await tester.pumpAndSettle();
     expect(actions.screenSaver, isNull);
+  });
+
+  testWidgets('STA-7 after a crash the next start offers the report once, and shows the text before sharing', (
+    tester,
+  ) async {
+    final actions = FakeActions();
+    final problems = FakeProblemSource()
+      ..exits = [(time: DateTime(2026, 12, 27), isNative: true, description: null, trace: null)];
+    await start(tester, actions: actions, problems: problems);
+    expect(find.text('The app closed unexpectedly'), findsOneWidget);
+    await tester.tap(find.text('Share report'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Native crash'), findsOneWidget);
+    expect(actions.sharedText, isNull);
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(actions.sharedText, contains('Native crash'));
+    await tester.pumpWidget(const SizedBox());
+    await start(tester, problems: problems);
+    expect(find.text('The app closed unexpectedly'), findsNothing);
+  });
+
+  testWidgets('STA-7 "Not now" only closes the question', (tester) async {
+    final problems = FakeProblemSource()
+      ..exits = [(time: DateTime(2026, 12, 27), isNative: true, description: null, trace: null)];
+    await start(tester, problems: problems);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(currentTab(tester), MainTab.camera.index);
+    expect(problems.files, hasLength(2));
+  });
+
+  group('sharing', () {
+    Future<void> shareTwo(WidgetTester tester) async {
+      await tester.longPress(find.byType(PhotoPreview).at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(PhotoPreview).at(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share').last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('BAK-18 says that entered data is not included, and shares only if the user agrees', (tester) async {
+      final actions = FakeActions();
+      final photos = FakePhotos(40);
+      photos.incomplete = {for (var id = 0; id < 50; id++) id};
+      await start(tester, photos: photos, actions: actions);
+      await shareTwo(tester);
+      expect(find.textContaining('For 2 of the photos'), findsOneWidget);
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+      expect(actions.calls.where((call) => call.startsWith('share')), isEmpty);
+      await tester.tap(find.text('Share').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Share')));
+      await tester.pumpAndSettle();
+      expect(actions.calls.where((call) => call.startsWith('share')), hasLength(1));
+    });
+
+    testWidgets('BAK-18 nothing is asked if all is in the files', (tester) async {
+      final actions = FakeActions();
+      await start(tester, actions: actions);
+      await shareTwo(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(actions.calls.where((call) => call.startsWith('share')), hasLength(1));
+    });
+
+    testWidgets('BAK-19, SEL-7 says how many photos can be shared at once', (tester) async {
+      await start(tester, photos: FakePhotos(150));
+      await tester.longPress(find.byType(PhotoPreview).at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('More').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select all'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share').last);
+      await tester.pumpAndSettle();
+      expect(find.text('At most 100 photos can be shared at once. Select fewer.'), findsOneWidget);
+    });
   });
 
   testWidgets('PRM-1, PRM-4 explains all-files access, and says when access is missing', (tester) async {

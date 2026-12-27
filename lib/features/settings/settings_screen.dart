@@ -6,10 +6,12 @@ import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/settings/camera_folders_screen.dart';
 import 'package:simplyphoto/features/settings/hidden_albums_screen.dart';
+import 'package:simplyphoto/features/settings/problem_reports_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
+import 'package:simplyphoto/shared/problem_reports.dart';
 
 /// Languages by their own name. A language is offered once its texts exist (NFR-15).
 const _languageNames = {'en': 'English'};
@@ -25,6 +27,8 @@ class SettingsScreen extends StatefulWidget {
     required this.photos,
     required this.tagger,
     required this.onBatterySettings,
+    required this.problems,
+    required this.onShareText,
     super.key,
   });
 
@@ -39,6 +43,12 @@ class SettingsScreen extends StatefulWidget {
 
   /// Opens the page of the system where work in the background is allowed.
   final AsyncCallback onBatterySettings;
+
+  /// Reports of crashes.
+  final ProblemReports problems;
+
+  /// Passes the text of a report on.
+  final ShareText onShareText;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -147,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(texts.settings)),
       body: ListenableBuilder(
-        listenable: _settings,
+        listenable: Listenable.merge([_settings, widget.problems]),
         builder: (context, _) {
           final language = _settings.language;
           final delay = _settings.toolbarDelay;
@@ -281,6 +291,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : null,
                 onTap: () => unawaited(_rebuild()),
               ),
+              if (widget.problems.reports.isNotEmpty)
+                ListTile(
+                  title: Text(texts.problemReports),
+                  onTap: () => unawaited(
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (context) =>
+                            ProblemReportsScreen(problems: widget.problems, onShare: widget.onShareText),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           );
         },

@@ -647,6 +647,19 @@ class LibraryRepository implements PhotoRepository {
       (await _rowsOf(ids)).values.where((row) => !_holdsMetadata(row)).length;
 
   @override
+  Future<int> incompleteCount(List<PhotoId> ids) async => (await _rowsOf(ids)).values.where((row) {
+    if (_holdsMetadata(row)) return false;
+    // Nothing is read from these files, so it all comes from the user, but the date only if that is noted.
+    final PhotoMetadata(:title, :description, :latitude, :rating, :tags) = metadataOf(row);
+    return title != null ||
+        description != null ||
+        latitude != null ||
+        (rating ?? 0) > 0 ||
+        row['taken_entered'] == 1 ||
+        (tags ?? const []).any((tag) => !isSameTag(tag, favoriteTag));
+  }).length;
+
+  @override
   Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids, {bool everyFormat = false}) async {
     final (rows, roots) = await (_rowsOf(ids), _index.volumes()).wait;
     final files = [
@@ -1135,16 +1148,27 @@ class LibraryRepository implements PhotoRepository {
   }
 
   @override
-  Future<PhotoAddress> address(PhotoId id) async {
-    final row = await _db.getOptional('SELECT media_id, kind, mime_type, volume, path FROM photo WHERE id = ?', [
-      id.value,
-    ]);
-    if (row == null) throw const PhotoUnavailable('not in the library');
-    final isVideo = row['kind'] == PhotoKind.video.index;
-    return PhotoAddress(
-      uri: await _uriOf(row),
-      mimeType: row['mime_type'] as String? ?? (isVideo ? 'video/*' : 'image/*'),
-    );
+  Future<PhotoAddress> address(PhotoId id) async => (await addressesOf([id])).single;
+
+  @override
+  Future<List<PhotoAddress>> addressesOf(List<PhotoId> ids) async {
+    final rows = {
+      for (final row in await _db.getAll(
+        'SELECT id, media_id, kind, mime_type, volume, path FROM photo WHERE id IN (SELECT value FROM json_each(?))',
+        [_idList(ids)],
+      ))
+        row['id'] as int: row,
+    };
+    return [
+      for (final id in ids)
+        if (rows[id.value] case final row?)
+          PhotoAddress(
+            uri: await _uriOf(row),
+            mimeType: row['mime_type'] as String? ?? (row['kind'] == PhotoKind.video.index ? 'video/*' : 'image/*'),
+          )
+        else
+          throw const PhotoUnavailable('not in the library'),
+    ];
   }
 
   Future<T> _open<T>(PhotoId id, Future<T> Function(PhotoAddress address) read) async {

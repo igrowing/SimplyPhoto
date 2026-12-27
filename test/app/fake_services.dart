@@ -5,6 +5,7 @@ import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/map_memory_store.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
+import 'package:simplyphoto/shared/problem_reports.dart';
 import 'package:simplyphoto/shared/tag_list.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
 import 'package:simplyphoto/shared/word_list.dart';
@@ -19,6 +20,7 @@ Future<AppServices> fakeServices(
   FakeMap? map,
   MemorySettings? memory,
   FakePinning? pinning,
+  FakeProblemSource? problems,
 }) async {
   final store = memory ?? MemorySettings();
   final settings = await AppSettings.load(store);
@@ -46,5 +48,6 @@ Future<AppServices> fakeServices(
     pinned: PinnedMode(pinning ?? FakePinning()),
     tagger: fakeTagger(photos, settings, store),
     device: FakeDevice(),
+    problems: ProblemReports(problems ?? FakeProblemSource()),
   );
 }

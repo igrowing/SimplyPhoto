@@ -39,7 +39,7 @@
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:name="${applicationName}"
+        android:name=".SimplyPhotoApp"
         android:icon="@mipmap/ic_launcher">
         <!-- assetsPaths: a new wallpaper changes the colors of the system. Without it Android restarts
              the screen, and the user loses the place (VIE-26). -->

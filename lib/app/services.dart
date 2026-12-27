@@ -22,6 +22,7 @@ import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/map_memory_store.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
+import 'package:simplyphoto/shared/problem_reports.dart';
 import 'package:simplyphoto/shared/tag_list.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
 import 'package:simplyphoto/shared/word_list.dart';
@@ -51,6 +52,7 @@ class AppServices {
     required this.pinned,
     required this.tagger,
     required this.device,
+    required this.problems,
     this.accentColor,
     this.wasRebuilt = false,
   });
@@ -118,6 +120,9 @@ class AppServices {
   /// Battery and temperature.
   final DeviceService device;
 
+  /// Reports of crashes.
+  final ProblemReports problems;
+
   /// Colour of the system, `null` if it has none (LOK-1).
   final int? accentColor;
 
@@ -132,7 +137,7 @@ class AppServices {
       systemAccentColor(),
       LibraryServices.open(notice: notice, isBusy: () => tasks.isRunning),
     ).wait;
-    final LibraryServices(:store, :settings, :places, :photos, :tagger) = library;
+    final LibraryServices(:store, :settings, :places, :photos, :tagger, :problems) = library;
     final stars = PhotoStars(photos);
     unawaited(stars.load());
     return AppServices(
@@ -140,6 +145,7 @@ class AppServices {
       tasks: tasks,
       notice: notice,
       tagger: tagger,
+      problems: problems,
       device: const AndroidDeviceService(),
       tagList: TagList(photos: photos, store: store, file: DiskTextFile(p.join(library.folder, 'tags.txt'))),
       words: WordList(photos),

@@ -7,6 +7,7 @@ import 'package:simplyphoto/features/settings/settings_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
+import 'package:simplyphoto/shared/problem_reports.dart';
 
 import '../../fakes.dart';
 
@@ -16,12 +17,18 @@ void main() {
   late FakePhotos photos;
   late FakeDevice device;
   late AutoTagger tagger;
+  late FakeProblemSource source;
+  late ProblemReports problems;
+  late FakeActions actions;
 
   setUp(() async {
     store = MemorySettings();
     settings = await AppSettings.load(store);
     photos = FakePhotos(3);
     device = FakeDevice();
+    source = FakeProblemSource();
+    problems = ProblemReports(source);
+    actions = FakeActions();
     tagger = fakeTagger(photos, settings, store, device: device);
   });
 
@@ -39,6 +46,8 @@ void main() {
           photos: photos,
           tagger: tagger,
           onBatterySettings: device.openBatterySettings,
+          problems: problems,
+          onShareText: actions.shareText,
         ),
       ),
     );
@@ -122,6 +131,34 @@ void main() {
     await tester.tap(find.textContaining('Tap to change that'));
     expect(device.opened, 1);
     busy.dispose();
+  });
+
+  testWidgets('STA-8 there is no entry for reports while there are none', (tester) async {
+    await problems.load();
+    await open(tester);
+    await tester.scrollUntilVisible(find.text('Rebuild media database'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('Problem reports'), findsNothing);
+  });
+
+  testWidgets('STA-8 reports are listed, and each can be viewed, shared and deleted', (tester) async {
+    await problems.record(StateError('Anna.jpg'), StackTrace.fromString('#0 main'));
+    await open(tester);
+    await tester.scrollUntilVisible(find.text('Problem reports'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Problem reports'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('An error the app survived'));
+    await tester.pumpAndSettle();
+    final shown = tester.widget<SelectableText>(find.byType(SelectableText)).data;
+    expect(shown, allOf(contains('StateError\n#0 main'), isNot(contains('Anna'))));
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(actions.sharedText, shown);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('No reports'), findsOneWidget);
+    expect(source.files.keys, ['state.json']);
   });
 
   testWidgets('SET-1 times are chosen in seconds with a slider', (tester) async {

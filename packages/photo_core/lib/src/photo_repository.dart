@@ -159,6 +159,9 @@ abstract interface class PhotoRepository {
   /// Throws [PhotoUnavailable] if it is not in the library.
   Future<PhotoAddress> address(PhotoId id);
 
+  /// The [address] of each of [ids], in their order.
+  Future<List<PhotoAddress>> addressesOf(List<PhotoId> ids);
+
   /// Whether the photo at the [uri] of an earlier [address] is in the library and not hidden.
   Future<bool> isShown(String uri);
 
@@ -182,6 +185,10 @@ abstract interface class PhotoRepository {
 
   /// How many of [ids] have a format that cannot hold metadata (`EDT-14`).
   Future<int> libraryOnlyCount(List<PhotoId> ids);
+
+  /// For how many of [ids] the user entered something that is not in the file, as its format cannot hold it (`BAK-18`).
+  /// The star alone does not count.
+  Future<int> incompleteCount(List<PhotoId> ids);
 
   /// Finds out which of [ids] cannot be written (`EDT-11`, `OPS-15`). Changes nothing.
   ///

@@ -13,6 +13,7 @@ import 'package:simplyphoto/features/folders/destination_screen.dart';
 import 'package:simplyphoto/features/tags/tag_picker_controller.dart';
 import 'package:simplyphoto/features/tags/tag_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
@@ -65,20 +66,41 @@ class AppPhotoCommands implements PhotoCommands {
     final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
     if (ids.isEmpty) return false;
     try {
-      await services.actions.share([for (final id in ids) await _photos.address(id)]);
+      final incomplete = await _photos.incompleteCount(ids);
+      if (incomplete > 0) {
+        if (!context.mounted || !await _shareIncomplete(context, incomplete, ids.length)) return false;
+      }
+      await services.actions.share(await _photos.addressesOf(ids));
       return true;
+    } on TooManyToShare catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(texts.tooManyToShare(e.possible))));
+      return false;
     } on PhotoUnavailable catch (e, s) {
       _log.warning('A photo could not be shared', e, s);
     } on PlatformException catch (e, s) {
       _log.warning('Photos could not be shared: ${e.code}', e, s);
-      if (ids.length > 1 && e.code.contains('Transaction')) {
-        messenger.showSnackBar(SnackBar(content: Text(texts.tooManyToShare)));
-        return false;
-      }
     }
     messenger.showSnackBar(SnackBar(content: Text(texts.actionFailed)));
     return false;
   }
+
+  /// Says that the entered data of [count] among [total] photos stays here. Returns whether to share them so (BAK-18).
+  static Future<bool> _shareIncomplete(BuildContext context, int count, int total) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          final texts = AppLocalizations.of(context);
+          return AlertDialog(
+            title: Text(texts.notSharedTitle),
+            content: SingleChildScrollView(child: Text(total == 1 ? texts.notShared : texts.notSharedSome(count))),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.cancel)),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.share)),
+            ],
+          );
+        },
+      ) ??
+      false;
 
   @override
   Future<bool> toggleFavourite(BuildContext context, List<PhotoId> ids) async {

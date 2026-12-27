@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcel
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.plugin.common.BinaryMessenger
@@ -18,6 +19,15 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
+
+/**
+ * How large the request for the share list may be, in bytes. It holds each photo twice. Above about 500 KB the system
+ * does not open the list, and does not say so.
+ */
+private const val MAX_INTENT = 400_000
+
+/** The system can hand over only [possible] photos at once (BAK-19). */
+private class TooManyPhotos(val possible: Int) : Exception()
 
 /** Hands a photo to other apps and to the system: share, edit, wallpaper, screen saver. */
 class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger) {
@@ -32,11 +42,17 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
         // Whatever goes wrong is reported to Dart, which logs and shows it.
         fun answer(work: () -> Any?) = runCatching(work).fold(
             { result.success(if (it is Unit) null else it) },
-            { result.error(it.javaClass.simpleName, "The action failed", null) },
+            { result.error(it.javaClass.simpleName, "The action failed", (it as? TooManyPhotos)?.possible) },
         )
         when (call.method) {
             "share" -> answer {
                 share(call.argument<List<String>>("uris")!!.map(Uri::parse), call.argument<String>("mimeType")!!)
+            }
+            "shareText" -> answer {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text")!!)
+                    .putExtra(Intent.EXTRA_SUBJECT, call.argument<String>("subject")!!)
+                activity.startActivity(Intent.createChooser(send, null))
             }
             "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
             "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
@@ -62,7 +78,7 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
 
     private fun dreamSettings() = Intent(Settings.ACTION_DREAM_SETTINGS)
 
-    /** Fails with a TransactionTooLargeException if the system cannot pass on so many photos. */
+    /** Fails with [TooManyPhotos] if the system cannot pass on so many. */
     private fun share(uris: List<Uri>, mimeType: String) {
         val send = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
@@ -72,7 +88,23 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
         send.setType(mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, uris.first())
             .apply { for (uri in uris.drop(1)) addItem(ClipData.Item(uri)) }
-        activity.startActivity(Intent.createChooser(send, null))
+        val chooser = Intent.createChooser(send, null)
+        val size = sizeOf(chooser)
+        if (size > MAX_INTENT) {
+            // Rounded down, as some addresses are longer than others.
+            throw TooManyPhotos(possible = (uris.size.toLong() * MAX_INTENT / size).toInt() / 100 * 100)
+        }
+        activity.startActivity(chooser)
+    }
+
+    private fun sizeOf(intent: Intent): Int {
+        val parcel = Parcel.obtain()
+        try {
+            intent.writeToParcel(parcel, 0)
+            return parcel.dataSize()
+        } finally {
+            parcel.recycle()
+        }
     }
 
     /** False if no app can edit the photo. */

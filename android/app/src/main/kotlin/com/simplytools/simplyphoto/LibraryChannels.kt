@@ -10,6 +10,7 @@ class LibraryChannels(context: Context, messenger: BinaryMessenger, activity: Ac
     val background = BackgroundChannel(context, messenger)
     private val media = MediaChannel(context, messenger)
     private val recognition = RecognitionChannel(context, messenger)
+    private val problems = ProblemsChannel(context, messenger)
 
     init {
         DeviceChannel(context, messenger)
@@ -19,5 +20,6 @@ class LibraryChannels(context: Context, messenger: BinaryMessenger, activity: Ac
         background.dispose()
         media.dispose()
         recognition.dispose()
+        problems.dispose()
     }
 }

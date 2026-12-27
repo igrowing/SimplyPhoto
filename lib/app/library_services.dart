@@ -16,11 +16,13 @@ import 'package:simplyphoto/platform/background_work.dart';
 import 'package:simplyphoto/platform/device_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_recognizer.dart';
+import 'package:simplyphoto/platform/problem_source.dart';
 import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/label_names.dart';
+import 'package:simplyphoto/shared/problem_reports.dart';
 
 const _english = Locale('en');
 
@@ -40,6 +42,7 @@ class LibraryServices {
     required this.updater,
     required this.photos,
     required this.tagger,
+    required this.problems,
     required this.wasRebuilt,
   });
 
@@ -66,6 +69,9 @@ class LibraryServices {
   /// Recognizes what is in the photos.
   final AutoTagger tagger;
 
+  /// Reports of crashes.
+  final ProblemReports problems;
+
   /// Whether a damaged library was just replaced (LIB-18).
   final bool wasRebuilt;
 
@@ -73,6 +79,24 @@ class LibraryServices {
   ///
   /// [notice] shows long work, and [isBusy] says whether a task of the user runs. Neither exists without a screen.
   static Future<LibraryServices> open({TaskNotice? notice, bool Function()? isBusy}) async {
+    // First, so that it also notices what goes wrong from here on (STA-6).
+    final problems = ProblemReports(AndroidProblemSource())..watch();
+    try {
+      return await _open(problems, notice: notice, isBusy: isBusy);
+    }
+    // Whatever it is, the app cannot start with it. The main screen says so.
+    // ignore: avoid_catches_without_on_clauses
+    catch (e, s) {
+      await problems.record(e, s);
+      rethrow;
+    }
+  }
+
+  static Future<LibraryServices> _open(
+    ProblemReports problems, {
+    required TaskNotice? notice,
+    required bool Function()? isBusy,
+  }) async {
     final index = AndroidMediaIndex();
     const access = AndroidAccessService();
     const background = AndroidBackgroundWork();
@@ -136,6 +160,7 @@ class LibraryServices {
       updater: updater,
       photos: photos,
       tagger: tagger,
+      problems: problems,
       wasRebuilt: wasRebuilt,
     );
     // An interrupted copy is finished by the app itself, which may be starting now.
