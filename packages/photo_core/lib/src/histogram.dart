@@ -35,16 +35,17 @@ class Histogram {
   /// Counts of brightness.
   final Uint32List brightness;
 
-  /// The height the curves are drawn against. Pure black and white are left out, as they often dwarf the rest.
-  int get peak {
+  /// The height the [shown] curves are drawn against, so that the highest of them fills it (`DET-9`). Pure black and
+  /// white are left out, as they often dwarf the rest.
+  int peakOf(Iterable<Uint32List> shown) {
     var highest = 0;
-    for (final curve in [red, green, blue, brightness]) {
+    for (final curve in shown) {
       for (var i = 1; i < 255; i++) {
         if (curve[i] > highest) highest = curve[i];
       }
     }
     if (highest > 0) return highest;
-    for (final curve in [red, green, blue, brightness]) {
+    for (final curve in shown) {
       for (final count in [curve.first, curve.last]) {
         if (count > highest) highest = count;
       }

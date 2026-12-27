@@ -255,7 +255,9 @@ class _HistogramPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final histogram = this.histogram;
-    if (histogram == null || histogram.peak == 0) return;
+    if (histogram == null) return;
+    final peak = histogram.peakOf([for (final curve in curves) curve.of(histogram)]);
+    if (peak == 0) return;
     for (final curve in curves) {
       final counts = curve.of(histogram);
       final color = curve.colorIn(theme);
@@ -263,7 +265,7 @@ class _HistogramPainter extends CustomPainter {
       for (var i = 0; i < counts.length; i++) {
         final x = size.width * i / (counts.length - 1);
         // The square root keeps small counts visible beside large ones.
-        final y = size.height * (1 - 0.95 * math.sqrt(math.min(1, counts[i] / histogram.peak)));
+        final y = size.height * (1 - 0.95 * math.sqrt(math.min(1, counts[i] / peak)));
         i == 0 ? line.moveTo(x, y) : line.lineTo(x, y);
       }
       final area = Path.from(line)

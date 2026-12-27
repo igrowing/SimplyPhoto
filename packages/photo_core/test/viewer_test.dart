@@ -85,8 +85,16 @@ void main() {
     final histogram = Histogram.of(Uint8List.fromList([255, 0, 0, 255, 255, 255, 255, 255, 9, 9, 9, 0]));
     expect((histogram.red[255], histogram.red[0], histogram.green[0], histogram.blue[255]), (2, 0, 1, 1));
     expect((histogram.brightness[54], histogram.brightness[255], histogram.red[9]), (1, 1, 0));
-    expect(histogram.peak, 1);
+    expect(histogram.peakOf([histogram.red, histogram.green, histogram.blue, histogram.brightness]), 1);
     expect(() => Histogram.of(Uint8List(5)), throwsArgumentError);
+  });
+
+  test('DET-9 the height follows the shown curves only', () {
+    // Three pixels with no blue at all but one step above black, red spread out.
+    final histogram = Histogram.of(Uint8List.fromList([10, 20, 1, 255, 10, 30, 1, 255, 40, 50, 1, 255]));
+    expect(histogram.peakOf([histogram.red, histogram.blue]), 3);
+    expect(histogram.peakOf([histogram.red]), 2);
+    expect(histogram.peakOf(const []), 0);
   });
 
   test('DET-7 formats of the details', () {
