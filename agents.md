@@ -148,7 +148,7 @@ it up in the resolved package source or its documentation for *that* version.
 
 * The app may go online for two purposes only: map images from OpenFreeMap, while a map
   is open; and the address of the photo whose details are open, from the phone's own address
-  service, only after the user agreed (`requirements.md`, 18.4). Never look up addresses in
+  service, unless the user switched that off (`requirements.md`, 18.4). Never look up addresses in
   bulk or in the background. Do not add any other request, analytics, crash reporting service
   or remote configuration. Crash reports stay on the phone (`STA-6` to `STA-8`).
 * The same holds for packages and system services that may go online on the app's behalf,

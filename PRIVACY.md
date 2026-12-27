@@ -12,7 +12,7 @@ While a map is open, its images are loaded from OpenFreeMap. OpenFreeMap receive
 
 ## Addresses
 
-If you allow it, the position of a photo whose details you open is sent to the address service of your phone, to find the street and the number. This service is usually run by Google. It receives the position and the IP address of your phone, and its own privacy policy applies. The photo and its name are not sent. The town is found on the phone. You can switch this off in the settings at any time.
+The position of a photo whose details you open is sent to the address service of your phone, to find the street and the number. This service is usually run by Google. It receives the position and the IP address of your phone, and its own privacy policy applies. The photo and its name are not sent. The town is found on the phone. You can switch this off in the settings at any time.
 
 [Privacy policy of Google](https://policies.google.com/privacy)
 
