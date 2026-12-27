@@ -39,8 +39,11 @@ PhotoMarks marksOf(int marks) =>
 /// Stores [metadata] of the photos with these ids, and that their files were read.
 Future<void> saveMetadata(SqliteWriteContext tx, Iterable<(int, PhotoMetadata)> photos) async {
   await tx.executeBatch(
-    'UPDATE photo SET title = ?, description = ?, taken = ?, latitude = ?, longitude = ?, rating = ?, marks = ?, '
-    'metadata_read = 1, known = 1 WHERE id = ?',
+    // Town and address belong to the position.
+    'UPDATE photo SET title = ?1, description = ?2, taken = ?3, latitude = ?4, longitude = ?5, rating = ?6, '
+    'marks = ?7, metadata_read = 1, known = 1, '
+    'town = CASE WHEN latitude IS ?4 AND longitude IS ?5 THEN town END, '
+    'address = CASE WHEN latitude IS ?4 AND longitude IS ?5 THEN address END WHERE id = ?8',
     [
       for (final (id, metadata) in photos)
         [

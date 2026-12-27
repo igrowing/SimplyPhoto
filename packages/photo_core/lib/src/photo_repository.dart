@@ -4,6 +4,7 @@ import 'package:photo_core/src/albums.dart';
 import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/folder_tree.dart';
 import 'package:photo_core/src/library_options.dart';
+import 'package:photo_core/src/map/map_camera.dart';
 import 'package:photo_core/src/metadata/metadata_change.dart';
 import 'package:photo_core/src/photo.dart';
 import 'package:photo_core/src/photo_details.dart';
@@ -47,6 +48,21 @@ final class FilteredPhotos extends PhotoSource {
   final PhotoFilter filter;
 }
 
+/// These photos and no others, such as those of a map pin (`MAP-10`).
+final class ChosenPhotos extends PhotoSource {
+  /// Creates the source from values of [PhotoId].
+  const ChosenPhotos(this.ids);
+
+  /// Creates the source from a list.
+  ChosenPhotos.of(List<PhotoId> photos) : this(Int64List.fromList([for (final photo in photos) photo.value]));
+
+  /// Which photos.
+  final Int64List ids;
+}
+
+/// Photos taken within so many metres have the same address (`AUT-24`).
+const addressDistance = 30.0;
+
 /// The only way to read and change photos.
 abstract interface class PhotoRepository {
   /// Fires after photos were added, changed or removed.
@@ -60,6 +76,18 @@ abstract interface class PhotoRepository {
 
   /// The photos of [source] in [order].
   Future<PhotoList> photos(PhotoSource source, SortOrder order);
+
+  /// Where the photos of [source] were taken. Those without a position are left out (`MAP-6`).
+  Future<PhotoPositions> positions(PhotoSource source);
+
+  /// Stores the [address] of the photo [id], and of all others taken within [addressDistance] (`AUT-24`).
+  Future<void> saveAddress(PhotoId id, String address);
+
+  /// Whether any address is stored.
+  Future<bool> hasAddresses();
+
+  /// Forgets all addresses (`AUT-24`).
+  Future<void> deleteAddresses();
 
   /// How many photos fit [filter] (`FIL-7`).
   Future<int> countOf(PhotoFilter filter);

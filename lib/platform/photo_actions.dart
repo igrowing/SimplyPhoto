@@ -32,6 +32,12 @@ abstract interface class PhotoActions {
 
   /// Keeps the screen on, or lets the system switch it off again.
   Future<void> keepScreenOn({required bool on});
+
+  /// Shows a position in another map app. Returns `false` if there is none (MAP-11).
+  Future<bool> openInMapApp(double latitude, double longitude);
+
+  /// Opens a page in the browser. Returns `false` if there is none.
+  Future<bool> openPage(Uri page);
 }
 
 /// [PhotoActions] of Android.
@@ -83,4 +89,16 @@ class AndroidPhotoActions implements PhotoActions {
 
   @override
   Future<void> keepScreenOn({required bool on}) => _channel.invokeMethod('keepScreenOn', on);
+
+  @override
+  Future<bool> openInMapApp(double latitude, double longitude) {
+    final position = '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}';
+    return _view('geo:$position?q=$position');
+  }
+
+  @override
+  Future<bool> openPage(Uri page) => _view('$page');
+
+  static Future<bool> _view(String address) async =>
+      await _channel.invokeMethod<bool>('view', address) ?? (throw PlatformException(code: 'empty'));
 }

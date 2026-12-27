@@ -85,13 +85,16 @@ final class NameValue extends SortValue {
 /// A position.
 final class PlaceValue extends SortValue {
   /// Creates the value.
-  const PlaceValue(this.latitude, this.longitude);
+  const PlaceValue(this.latitude, this.longitude, {this.name});
 
   /// Degrees, north is positive.
   final double latitude;
 
   /// Degrees, east is positive.
   final double longitude;
+
+  /// The known name of the place, the most precise part first (`GAL-17`).
+  final String? name;
 }
 
 /// Stars.

@@ -16,6 +16,7 @@ import 'package:simplyphoto/features/viewer/wallpaper_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
+import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
@@ -50,6 +51,7 @@ class ViewerScreen extends StatefulWidget {
     required this.commands,
     required this.actions,
     required this.openVideo,
+    required this.addresses,
     required this.source,
     required this.order,
     required this.list,
@@ -81,6 +83,9 @@ class ViewerScreen extends StatefulWidget {
 
   /// Opens videos.
   final VideoOpener openVideo;
+
+  /// Looks up the address for the details.
+  final AddressLookup addresses;
 
   /// Which photos are shown.
   final PhotoSource source;
@@ -150,6 +155,9 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   int _shownIndex = 0;
   bool _isTurning = false;
   bool _isToolbarShown = true;
+
+  /// Whether another screen lies over the viewer.
+  bool _isCovered = false;
   bool _isScreenOn = false;
 
   final _pointers = <int>{};
@@ -205,6 +213,9 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   void didChangeDependencies() {
     super.didChangeDependencies();
     _controller.canHideToolbar = !MediaQuery.accessibleNavigationOf(context);
+    // Also called when another screen comes to lie over the viewer, and when it is gone.
+    _isCovered = !(ModalRoute.isCurrentOf(context) ?? true);
+    _updateSystemBars();
   }
 
   @override
@@ -255,7 +266,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     _shownIndex = _controller.index;
     if (_isToolbarShown != _controller.isToolbarShown) {
       _isToolbarShown = _controller.isToolbarShown;
-      unawaited(_showSystemBars(shown: _isToolbarShown));
+      _updateSystemBars();
     }
     _updateScreenOn();
   }
@@ -273,6 +284,9 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     if (_controller.isSlideshow) return _controller.videoFinished();
     if (mounted) _say(AppLocalizations.of(context).videoFailed);
   }
+
+  /// The bars hide with the toolbar, but not under another screen that lies over the viewer.
+  void _updateSystemBars() => unawaited(_showSystemBars(shown: _controller.isToolbarShown || _isCovered));
 
   static Future<void> _showSystemBars({required bool shown}) =>
       SystemChrome.setEnabledSystemUIMode(shown ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
@@ -564,6 +578,11 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     unawaited(_video.stop());
     unawaited(command(context, [current.id]));
   }
+
+  void _showInMap() => _command((context, ids) async {
+    await widget.commands.showInMap(context, ids);
+    return true;
+  });
 
   /// Moves the photo away. The viewer stays on it (VIE-16).
   Future<bool> _move(BuildContext context, List<PhotoId> ids) {
@@ -880,7 +899,12 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
                 constraints: isWide
                     ? BoxConstraints(maxWidth: math.min(_size.width * 0.5, 440), minHeight: _size.height)
                     : BoxConstraints(maxHeight: _size.height * 0.6),
-                child: DetailsPanel(photos: widget.photos, settings: widget.store, entry: current),
+                child: DetailsPanel(
+                  photos: widget.photos,
+                  settings: widget.store,
+                  addresses: widget.addresses,
+                  entry: current,
+                ),
               ),
       ),
     );
@@ -918,8 +942,12 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         onPressed: () => _command(widget.commands.toggleFavourite),
         onLongPress: () => _command(widget.commands.setTags),
       ),
-    // Greyed out until the map exists.
-    ToolbarButton(icon: Icons.location_on_outlined, label: texts.tabMap, description: texts.showInMap, onPressed: null),
+    ToolbarButton(
+      icon: Icons.location_on_outlined,
+      label: texts.tabMap,
+      description: texts.showInMap,
+      onPressed: _controller.hasPosition ? _showInMap : null,
+    ),
     ToolbarButton(icon: Icons.edit_outlined, label: texts.edit, onPressed: () => unawaited(_edit())),
     ToolbarButton(icon: Icons.delete_outline, label: texts.delete, onPressed: () => _command(widget.commands.delete)),
     ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),

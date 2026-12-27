@@ -18,6 +18,7 @@ class TagPickerScreen extends StatefulWidget {
     required this.photos,
     required this.list,
     required this.changeEverywhere,
+    required this.onShowIn,
     required this.ids,
     this.note,
     super.key,
@@ -29,6 +30,7 @@ class TagPickerScreen extends StatefulWidget {
     required this.photos,
     required this.list,
     required this.changeEverywhere,
+    required this.onShowIn,
     required List<String> this.current,
     super.key,
   }) : ids = const [],
@@ -36,11 +38,16 @@ class TagPickerScreen extends StatefulWidget {
        isSingle = false;
 
   /// Creates the picker for one tag.
-  const TagPickerScreen.single({required this.photos, required this.list, required this.changeEverywhere, super.key})
-    : ids = const [],
-      current = null,
-      note = null,
-      isSingle = true;
+  const TagPickerScreen.single({
+    required this.photos,
+    required this.list,
+    required this.changeEverywhere,
+    required this.onShowIn,
+    super.key,
+  }) : ids = const [],
+       current = null,
+       note = null,
+       isSingle = true;
 
   /// The library.
   final PhotoRepository photos;
@@ -50,6 +57,9 @@ class TagPickerScreen extends StatefulWidget {
 
   /// Changes a tag in all photos.
   final ChangeTagEverywhere changeEverywhere;
+
+  /// Shows the photos with a tag in another view (13.5).
+  final Future<void> Function(BuildContext context, PhotoFilter filter) onShowIn;
 
   /// The photos.
   final List<PhotoId> ids;
@@ -128,6 +138,7 @@ class _TagPickerScreenState extends State<TagPickerScreen> {
     list: widget.list,
     controller: controller,
     changeEverywhere: widget.changeEverywhere,
+    onShowIn: widget.onShowIn,
   );
 
   /// Creates the tag typed in the filter, for these photos (TAG-15).

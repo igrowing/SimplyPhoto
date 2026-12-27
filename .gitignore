@@ -39,6 +39,7 @@ build
 # release signing keystore (never commit a real one)
 *.keystore
 *.jks
+key.properties
 ship_apk.bat
 
 # local tool settings and secrets that must never be committed

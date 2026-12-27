@@ -14,6 +14,7 @@ import 'package:simplyphoto/features/viewer/twist_hint.dart';
 import 'package:simplyphoto/features/viewer/viewer_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
+import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 
@@ -24,6 +25,7 @@ void main() {
   late MemorySettings store;
   late AppSettings settings;
   late FakeActions actions;
+  late FakeAddresses addresses;
   late FakeCommands commands;
   late PhotoStars stars;
   late FakeVideo video;
@@ -39,6 +41,7 @@ void main() {
     store = MemorySettings()..values['viewer.twisted'] = 'yes';
     settings = await AppSettings.load(store);
     actions = FakeActions();
+    addresses = FakeAddresses();
     commands = FakeCommands();
     stars = PhotoStars(photos);
     video = FakeVideo();
@@ -83,6 +86,12 @@ void main() {
                     commands: commands,
                     actions: actions,
                     openVideo: openVideo,
+                    addresses: AddressLookup(
+                      photos: photos,
+                      service: addresses,
+                      settings: settings,
+                      places: FakePlaces(),
+                    ),
                     source: source,
                     order: SortOrder.initial,
                     list: list,
@@ -670,5 +679,99 @@ void main() {
     await tester.tap(find.text('Restore'));
     await tester.tap(find.text('Delete for good'));
     expect(commands.calls, ['restore 7', 'erase 7']);
+  });
+
+  testWidgets('3.6 the map button works only for a photo with a position', (tester) async {
+    await open(tester);
+    await settle(tester);
+    await tester.tap(find.text('Map'));
+    expect(commands.calls, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    photos.value = const PlaceValue(43.3, 11.3);
+    await open(tester, index: 1);
+    await settle(tester);
+    await tester.tap(find.text('Map'));
+    await settle(tester);
+    expect(commands.calls, ['map 2']);
+  });
+
+  testWidgets('VIE-11 the bars of the phone hide with the toolbar, but not under another screen', (tester) async {
+    final modes = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setEnabledSystemUIMode') modes.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    photos.value = const PlaceValue(43.3, 11.3);
+    commands.mapScreen = const Scaffold(body: Text('the map'));
+    await open(tester);
+    await settle(tester);
+    await tester.tap(find.text('Map'));
+    await settle(tester);
+    expect(find.text('the map'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    expect(modes.last, 'SystemUiMode.edgeToEdge');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(isToolbarShown(tester), isFalse);
+    expect(modes.last, 'SystemUiMode.immersiveSticky');
+  });
+
+  group('addresses', () {
+    setUp(() {
+      store.values['viewer.details'] = 'yes';
+      for (var id = 1; id <= 5; id++) {
+        photos.metadata[id] = PhotoMetadata(latitude: 43.0 + id, longitude: 11);
+      }
+    });
+
+    /// Lets the address be found.
+    Future<void> look(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 600));
+      await settle(tester);
+    }
+
+    testWidgets('AUT-22 nothing is sent before the user agreed, and nothing after a no', (tester) async {
+      await open(tester);
+      await look(tester);
+      expect(find.text('Look up street and number?'), findsOneWidget);
+      expect(find.textContaining('not the photo'), findsOneWidget);
+      expect(addresses.asked, isEmpty);
+      await tester.tap(find.text('No'));
+      await settle(tester);
+      await drag(tester, const Offset(-300, 0));
+      await look(tester);
+      expect(find.text('Look up street and number?'), findsNothing);
+      expect(addresses.asked, isEmpty);
+      expect(settings.looksUpAddresses, isFalse);
+    });
+
+    testWidgets('AUT-20, AUT-24 after a yes the address is stored', (tester) async {
+      await open(tester);
+      await look(tester);
+      await tester.tap(find.text('Allow'));
+      await look(tester);
+      expect(addresses.asked, ['44.0 11.0 en']);
+      expect(photos.addresses, {1: 'Via Roma 12'});
+      expect(settings.looksUpAddresses, isTrue);
+    });
+
+    testWidgets('AUT-23, AUT-25 only photos looked at are asked for, and a failure is tried again', (tester) async {
+      await settings.setLooksUpAddresses(value: true);
+      addresses.failure = PlatformException(code: 'IOException');
+      await open(tester);
+      // Passed by before the lookup begins.
+      await drag(tester, const Offset(-300, 0), milliseconds: 50);
+      await look(tester);
+      expect(addresses.asked, ['45.0 11.0 en']);
+      expect(photos.addresses, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      addresses.failure = null;
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, index: 1);
+      await look(tester);
+      expect(addresses.asked, hasLength(2));
+      expect(photos.addresses, {2: 'Via Roma 12'});
+    });
   });
 }

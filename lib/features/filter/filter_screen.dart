@@ -55,6 +55,8 @@ class FilterScreen extends StatefulWidget {
     required this.pickPlace,
     required this.pickDays,
     required this.pickTag,
+    required this.pickArea,
+    required this.onShowInMap,
     required this.onSave,
     required this.onSettings,
     this.initial = const PhotoFilter(),
@@ -81,6 +83,12 @@ class FilterScreen extends StatefulWidget {
 
   /// Lets the user choose a tag (TAG-17).
   final Future<String?> Function(BuildContext context) pickTag;
+
+  /// Lets the user choose an area on a map that opens at the given one.
+  final Future<PhotoArea?> Function(BuildContext context, PhotoArea area) pickArea;
+
+  /// Shows the photos that fit on a map (FIL-6). `null` if a map is open already.
+  final void Function(BuildContext context, PhotoFilter filter)? onShowInMap;
 
   /// Saves the conditions as an album (ALB-1).
   final Future<void> Function(BuildContext context, PhotoFilter filter) onSave;
@@ -147,8 +155,11 @@ class _FilterScreenState extends State<FilterScreen> {
           final filter = _check(controller);
           if (filter != null) unawaited(widget.onSave(context, filter));
         }),
-        // Greyed out until there is a map.
-        item(Icons.location_on_outlined, texts.showInMap, null),
+        if (widget.onShowInMap case final show?)
+          item(Icons.location_on_outlined, texts.showInMap, () {
+            final filter = _check(controller);
+            if (filter != null) show(context, filter);
+          }),
         item(Icons.settings_outlined, texts.settings, widget.onSettings),
       ],
     );
@@ -175,6 +186,11 @@ class _FilterScreenState extends State<FilterScreen> {
   Future<void> _pickDays(FilterController controller, FilterField from, FilterField to) async {
     final range = await widget.pickDays(context, byTaken: from == FilterField.takenFrom);
     if (range != null && mounted) controller.setDays(from, to, range);
+  }
+
+  Future<void> _pickArea(FilterController controller) async {
+    final area = await widget.pickArea(context, controller.area);
+    if (area != null && mounted) controller.setArea(area);
   }
 
   static String _label(FilterField field, AppLocalizations texts) => switch (field) {
@@ -354,11 +370,21 @@ class _FilterScreenState extends State<FilterScreen> {
           _buildPair(
             _buildField(controller, FilterField.south, hint: '41.5 N', isText: false),
             _buildField(controller, FilterField.north, hint: '43 N', isText: false),
+            action: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: IconButton(
+                icon: const Icon(Icons.map_outlined),
+                tooltip: texts.chooseArea,
+                onPressed: () => unawaited(_pickArea(controller)),
+              ),
+            ),
           ),
           space,
           _buildPair(
             _buildField(controller, FilterField.west, hint: '2.1 E', isText: false),
             _buildField(controller, FilterField.east, hint: '4 E', isText: false),
+            // As wide as the button above.
+            action: const SizedBox(width: 48),
           ),
           space,
         ],

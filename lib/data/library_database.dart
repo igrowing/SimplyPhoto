@@ -106,4 +106,22 @@ final _migrations = SqliteMigrations()
       // The index is read again, as photos in the recycle bin were left out before.
       await tx.execute("DELETE FROM setting WHERE key = 'index.state'");
     }),
+  )
+  ..add(
+    SqliteMigration(4, (tx) async {
+      // town: number in the place list, -1 if none is near, NULL if that was not looked up.
+      // address: id of the street address, NULL if it is not known.
+      await tx.execute('ALTER TABLE photo ADD COLUMN town INTEGER');
+      await tx.execute('ALTER TABLE photo ADD COLUMN address INTEGER');
+      await tx.execute('''
+        CREATE TABLE address (
+          id INTEGER PRIMARY KEY,
+          latitude REAL NOT NULL,
+          longitude REAL NOT NULL,
+          text TEXT NOT NULL
+        )''');
+      await tx.execute('CREATE INDEX address_position ON address (latitude, longitude)');
+      await tx.execute('CREATE INDEX photo_position ON photo (latitude, longitude) WHERE latitude IS NOT NULL');
+      await tx.execute('CREATE INDEX photo_without_town ON photo (id) WHERE town IS NULL AND latitude IS NOT NULL');
+    }),
   );

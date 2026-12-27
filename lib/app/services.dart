@@ -1,20 +1,27 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/data/library_database.dart';
 import 'package:simplyphoto/data/library_repository.dart';
 import 'package:simplyphoto/data/library_updater.dart';
+import 'package:simplyphoto/data/place_service.dart';
 import 'package:simplyphoto/platform/access_service.dart';
+import 'package:simplyphoto/platform/address_service.dart';
+import 'package:simplyphoto/platform/location_service.dart';
+import 'package:simplyphoto/platform/map_surface.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
+import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/input_histories.dart';
+import 'package:simplyphoto/shared/map_memory_store.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/tag_list.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
@@ -37,6 +44,11 @@ class AppServices {
     required this.tagList,
     required this.words,
     required this.histories,
+    required this.places,
+    required this.addresses,
+    required this.location,
+    required this.map,
+    required this.mapMemory,
     this.accentColor,
     this.wasRebuilt = false,
   });
@@ -80,6 +92,21 @@ class AppServices {
   /// What was typed into text fields.
   final InputHistories histories;
 
+  /// The place list.
+  final PlaceFinder places;
+
+  /// Looks up street and number.
+  final AddressLookup addresses;
+
+  /// Finds the user on the map.
+  final LocationService location;
+
+  /// Draws the map images.
+  final MapSurface map;
+
+  /// What the map picker remembers.
+  final MapMemoryStore mapMemory;
+
   /// Colour of the system, `null` if it has none (LOK-1).
   final int? accentColor;
 
@@ -94,11 +121,17 @@ class AppServices {
     final (folder, accent, hasBin) = await (libraryFolder(), systemAccentColor(), index.hasRecycleBin()).wait;
     final bin = hasBin ? SystemRecycleBin(index) : const OwnRecycleBin();
     final database = await openLibraryDatabase(p.join(folder, 'library.db'), onRebuilt: () => wasRebuilt = true);
-    final updater = LibraryUpdater(db: database, index: index, access: access, bin: bin)..start();
-    final photos = LibraryRepository(db: database, index: index, updater: updater, recycleBin: bin);
-    await photos.finishInterrupted();
     final store = DatabaseSettingsStore(database);
     final settings = await AppSettings.load(store);
+    // The language of the app, not only of those it is translated to: the place list knows more (AUT-21).
+    String language() => settings.language ?? PlatformDispatcher.instance.locale.toLanguageTag();
+    final places = PlaceService(language: language());
+    void useLanguage() => places.language = language();
+    settings.addListener(useLanguage);
+    WidgetsBinding.instance.addObserver(_LocaleObserver(useLanguage));
+    final updater = LibraryUpdater(db: database, index: index, access: access, bin: bin, places: places)..start();
+    final photos = LibraryRepository(db: database, index: index, updater: updater, recycleBin: bin, places: places);
+    await photos.finishInterrupted();
     void useLibraryOptions() => photos.options = settings.library;
     settings.addListener(useLibraryOptions);
     useLibraryOptions();
@@ -112,6 +145,16 @@ class AppServices {
       tagList: TagList(photos: photos, store: store, file: DiskTextFile(p.join(folder, 'tags.txt'))),
       words: WordList(photos),
       histories: InputHistories(store),
+      places: places,
+      addresses: AddressLookup(
+        photos: photos,
+        service: const AndroidAddressService(),
+        settings: settings,
+        places: places,
+      ),
+      location: const AndroidLocationService(),
+      map: const OpenFreeMapSurface(),
+      mapMemory: MapMemoryStore(store),
       photos: photos,
       settings: store,
       appSettings: settings,
@@ -123,4 +166,14 @@ class AppServices {
       wasRebuilt: wasRebuilt,
     );
   }
+}
+
+/// Follows the language of the phone (AUT-21).
+class _LocaleObserver with WidgetsBindingObserver {
+  _LocaleObserver(this._onChanged);
+
+  final VoidCallback _onChanged;
+
+  @override
+  void didChangeLocales(List<Locale>? locales) => _onChanged();
 }

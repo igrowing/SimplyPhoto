@@ -8,17 +8,27 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/viewer/details_style.dart';
 import 'package:simplyphoto/features/viewer/histogram_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/address_lookup.dart';
 
 /// The details of a photo, half-transparent over it (11).
 class DetailsPanel extends StatefulWidget {
   /// Creates the details of [entry].
-  const DetailsPanel({required this.photos, required this.settings, required this.entry, super.key});
+  const DetailsPanel({
+    required this.photos,
+    required this.settings,
+    required this.addresses,
+    required this.entry,
+    super.key,
+  });
 
   /// Where the details come from.
   final PhotoRepository photos;
 
   /// Remembers which curves of the histogram are shown.
   final SettingsStore settings;
+
+  /// Looks up street and number.
+  final AddressLookup addresses;
 
   /// The photo.
   final PhotoEntry entry;
@@ -49,6 +59,7 @@ class _DetailsPanelState extends State<DetailsPanel> {
 
   @override
   void dispose() {
+    _addressTimer?.cancel();
     unawaited(_changes.cancel());
     super.dispose();
   }
@@ -58,15 +69,51 @@ class _DetailsPanelState extends State<DetailsPanel> {
     final entry = widget.entry;
     try {
       final details = await widget.photos.details(entry.id);
-      if (mounted && widget.entry.id == entry.id) setState(() => _details = SynchronousFuture(details));
+      if (!mounted || widget.entry.id != entry.id) return;
+      setState(() {
+        _details = SynchronousFuture(details);
+      });
     } on Exception catch (e, s) {
       _log.severe('The details of a photo could not be read again', e, s);
     }
   }
 
+  /// Photos the user only passes by are not looked up.
+  static const _glance = Duration(milliseconds: 500);
+  Timer? _addressTimer;
+
+  void _lookUp(PhotoEntry entry, PhotoDetails details) {
+    final PhotoDetails(:latitude, :longitude, :address) = details;
+    if (latitude == null || longitude == null || address != null) return;
+    _addressTimer = Timer(
+      _glance,
+      () => unawaited(widget.addresses.lookUp(entry.id, latitude, longitude, ask: _askForAddresses)),
+    );
+  }
+
+  /// Explains what is sent to whom (AUT-22).
+  Future<bool?> _askForAddresses() => showDialog<bool>(
+    context: context,
+    builder: (context) {
+      final texts = AppLocalizations.of(context);
+      return AlertDialog(
+        title: Text(texts.askAddresses),
+        content: SingleChildScrollView(child: Text(texts.askAddressesText)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.answerNo)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.allow)),
+        ],
+      );
+    },
+  );
+
   Future<PhotoDetails?> _read() async {
+    final entry = widget.entry;
+    _addressTimer?.cancel();
     try {
-      return await widget.photos.details(widget.entry.id);
+      final details = await widget.photos.details(entry.id);
+      if (details != null && mounted && widget.entry.id == entry.id) _lookUp(entry, details);
+      return details;
     } on Exception catch (e, s) {
       _log.severe('The details of a photo could not be read', e, s);
       rethrow;
@@ -251,6 +298,9 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts) {
       cells: [
         if (latitude != null && longitude != null)
           DetailCell(texts.detailPosition, formatPosition(latitude, longitude)),
+        // The most precise part first (AUT-19).
+        if ([?details.address, ...?details.place?.parts] case final parts when parts.isNotEmpty)
+          DetailCell(texts.detailPlace, parts.join(', ')),
       ],
     ),
     (

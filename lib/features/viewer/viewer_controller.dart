@@ -54,6 +54,25 @@ class ViewerController extends ChangeNotifier {
   /// The photo shown, `null` if none is left.
   PhotoEntry? get current => _list.isEmpty ? null : _list[_index];
 
+  /// Whether the photo shown is known to have a position.
+  bool get hasPosition => _positioned == current?.id && current != null;
+  PhotoId? _positioned;
+
+  Future<void> _findPosition() async {
+    final id = current?.id;
+    if (id == null || isRecycleBin) return;
+    try {
+      final place = await _photos.sortValue(id, SortField.place);
+      if (_disposed || current?.id != id) return;
+      final positioned = place == null ? null : id;
+      if (positioned == _positioned) return;
+      _positioned = positioned;
+      notifyListeners();
+    } on Exception catch (e, s) {
+      _log.severe('It is not known whether a photo has a position', e, s);
+    }
+  }
+
   /// Whether the toolbar is there.
   bool get isToolbarShown => _isToolbarShown;
   bool _isToolbarShown = true;
@@ -79,6 +98,7 @@ class ViewerController extends ChangeNotifier {
   /// Reads what is remembered and follows changes of the library.
   Future<void> start() async {
     _subscription = _photos.changes.listen((_) => unawaited(_read()));
+    unawaited(_findPosition());
     _restartToolbarTimer();
     final (details, twisted) = await (_store.read(_detailsKey), _store.read(_twistedKey)).wait;
     if (_disposed) return;
@@ -110,6 +130,7 @@ class ViewerController extends ChangeNotifier {
     // If the photo is gone, the next one has taken its place (VIE-16).
     _index = place >= 0 ? place : _index.clamp(0, found.isEmpty ? 0 : found.length - 1);
     notifyListeners();
+    unawaited(_findPosition());
   }
 
   /// Whether there is a photo [step] places further.
@@ -125,6 +146,7 @@ class ViewerController extends ChangeNotifier {
     _index = index;
     _waitForNext();
     notifyListeners();
+    unawaited(_findPosition());
   }
 
   /// A tap on the photo (9.2).

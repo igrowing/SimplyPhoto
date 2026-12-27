@@ -11,6 +11,8 @@ import '../../fakes.dart';
 void main() {
   Object? result;
 
+  final shownIn = <PhotoFilter>[];
+
   Future<void> open(WidgetTester tester) async {
     tester.view
       ..devicePixelRatio = 1
@@ -42,7 +44,12 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => unawaited(
               Navigator.of(context)
-                  .push<PickedPlace>(MaterialPageRoute(builder: (_) => PlacePickerScreen(photos: photos)))
+                  .push<PickedPlace>(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          PlacePickerScreen(photos: photos, onShowIn: (_, filter) async => shownIn.add(filter)),
+                    ),
+                  )
                   .then((value) => result = value),
             ),
             child: const Text('open'),
@@ -106,5 +113,12 @@ void main() {
     await tap(tester, 'All videos');
     await ok(tester);
     expect((result! as PickedAlbum).album, const FixedAlbumId(FixedAlbum.allVideos));
+  });
+
+  testWidgets('FOL-14 the photos of a folder can be shown elsewhere', (tester) async {
+    await open(tester);
+    await tap(tester, 'Pictures');
+    await tester.tap(find.byTooltip('Show in …'));
+    expect(shownIn, [const PhotoFilter(place: '/Pictures/')]);
   });
 }

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
-import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 
 /// Photos found by a search or a filter, shown as a gallery above the content of a tab (GAL-37).
@@ -19,37 +18,41 @@ class TabResult {
   final bool isSearch;
 }
 
-/// The search and the filter that are active in each tab. A search lies above the filter (GAL-30, GAL-31).
-class TabResults extends ChangeNotifier {
+/// The search and the filter that are active in each `Tab`, or in another place with a gallery. A search lies above the filter (GAL-30, GAL-31).
+class TabResults<Tab extends Object> extends ChangeNotifier {
   /// Creates the state without results.
   TabResults({required this._createGallery, required this._onGallery});
 
-  final GalleryController Function(MainTab tab, PhotoSource source) _createGallery;
+  final GalleryController Function(Tab tab, PhotoSource source) _createGallery;
 
   /// Called whenever a selected photo may have changed.
   final VoidCallback _onGallery;
 
-  final _results = <MainTab, List<TabResult>>{};
+  final _results = <Tab, List<TabResult>>{};
 
   /// The results in [tab], the one on top last.
-  List<TabResult> of(MainTab tab) => _results[tab] ?? const [];
+  List<TabResult> of(Tab tab) => _results[tab] ?? const [];
 
   /// The filter that is active in [tab], an empty one if there is none (FIL-11).
-  PhotoFilter filterOf(MainTab tab) => _find(tab, isSearch: false)?.filter ?? const PhotoFilter();
+  PhotoFilter filterOf(Tab tab) => _find(tab, isSearch: false)?.filter ?? const PhotoFilter();
 
   /// The text of the search that is active in [tab], empty if there is none (SEA-4).
-  String searchOf(MainTab tab) => _find(tab, isSearch: true)?.filter.words ?? '';
+  String searchOf(Tab tab) => _find(tab, isSearch: true)?.filter.words ?? '';
 
-  TabResult? _find(MainTab tab, {required bool isSearch}) =>
+  TabResult? _find(Tab tab, {required bool isSearch}) =>
       of(tab).where((result) => result.isSearch == isSearch).firstOrNull;
 
-  /// Shows the photos with all words of [text]. An empty text ends the search (SEA-17).
-  void search(MainTab tab, String text) => _show(tab, PhotoFilter(words: text.trim()), isSearch: true);
+  /// Shows the photos with all words of [text]. An empty text ends the search (SEA-17). Only the area of [within]
+  /// applies too.
+  void search(Tab tab, String text, {PhotoFilter within = const PhotoFilter()}) {
+    final words = text.trim();
+    _show(tab, words.isEmpty ? const PhotoFilter() : PhotoFilter(words: words, area: within.area), isSearch: true);
+  }
 
   /// Shows the photos that fit [filter]. A new filter ends the search, an empty one the filter.
-  void filter(MainTab tab, PhotoFilter filter) => _show(tab, filter, isSearch: false);
+  void filter(Tab tab, PhotoFilter filter) => _show(tab, filter, isSearch: false);
 
-  void _show(MainTab tab, PhotoFilter filter, {required bool isSearch}) {
+  void _show(Tab tab, PhotoFilter filter, {required bool isSearch}) {
     if (_find(tab, isSearch: isSearch)?.filter == filter && of(tab).lastOrNull?.isSearch == isSearch) return;
     final kept = [
       for (final result in of(tab))
@@ -65,7 +68,7 @@ class TabResults extends ChangeNotifier {
   }
 
   /// Ends the result on top. Returns whether there was one.
-  bool close(MainTab tab) {
+  bool close(Tab tab) {
     final results = of(tab);
     if (results.isEmpty) return false;
     _replace(tab, results.sublist(0, results.length - 1));
@@ -74,7 +77,7 @@ class TabResults extends ChangeNotifier {
     return true;
   }
 
-  void _replace(MainTab tab, List<TabResult> results) {
+  void _replace(Tab tab, List<TabResult> results) {
     final gone = of(tab).where((result) => !results.contains(result)).toList();
     _results[tab] = results;
     notifyListeners();

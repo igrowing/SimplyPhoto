@@ -11,8 +11,11 @@ String describeFilter(PhotoFilter filter, AppLocalizations texts) {
     (null, final to?) => texts.conditionUntil(formatDay(to)),
   };
   final modified = days(filter.modified);
+  final place = filter.place.trim();
+  final placeName = place.replaceAll(RegExp(r'^/+|/+$'), '');
   return [
-    if (filter.place.trim().isNotEmpty) filter.place.trim().replaceAll(RegExp(r'^/+|/+$'), ''),
+    // The top folder has no name in its path.
+    if (place.isNotEmpty) placeName.isEmpty ? texts.internalStorage : placeName,
     if (filter.words.trim().isNotEmpty) filter.words.trim(),
     ...filter.withTags,
     for (final tag in filter.withoutTags) texts.conditionNot(tag),

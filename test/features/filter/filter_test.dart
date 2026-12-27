@@ -17,6 +17,9 @@ void main() {
   final saved = <PhotoFilter>[];
   Object? result;
 
+  PhotoFilter? shownIn;
+  PhotoArea? asked;
+
   Future<void> show(WidgetTester tester, Widget Function(BuildContext context) builder) async {
     tester.view
       ..devicePixelRatio = 1
@@ -61,6 +64,11 @@ void main() {
         pickDays: (_, {required byTaken}) async =>
             DayRange(from: DateTime.utc(2024, 5), to: DateTime.utc(2024, 5, byTaken ? 31 : 30)),
         pickTag: (_) async => 'Lake Como',
+        pickArea: (_, area) async {
+          asked = area;
+          return const PhotoArea(south: 41.123456, north: 42, west: 12, east: 13);
+        },
+        onShowInMap: (_, filter) => shownIn = filter,
         onSave: (_, filter) async => saved.add(filter),
         onSettings: () {},
       ),
@@ -176,10 +184,45 @@ void main() {
     expect(saved, [const PhotoFilter(words: 'cat')]);
   });
 
+  testWidgets('14.1 an area comes from the map', (tester) async {
+    await open(tester, initial: const PhotoFilter(area: PhotoArea(south: 40)));
+    await tester.tap(find.byTooltip('Choose an area'));
+    await tester.pumpAndSettle();
+    expect(asked, const PhotoArea(south: 40));
+    expect((await ok(tester))?.area, const PhotoArea(south: 41.12346, north: 42, west: 12, east: 13));
+  });
+
+  testWidgets('FIL-6 the photos that fit are shown on the map', (tester) async {
+    await open(tester, initial: const PhotoFilter(words: 'cat'));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show in map'));
+    await tester.pumpAndSettle();
+    expect(shownIn, const PhotoFilter(words: 'cat'));
+  });
+
+  testWidgets('FOL-14 the photos of a period can be shown elsewhere', (tester) async {
+    photos = FakePhotos(9);
+    await show(
+      tester,
+      (_) => DayTreeScreen(photos: photos, byTaken: false, onShowIn: (_, filter) async => shownIn = filter),
+    );
+    await tester.tap(find.byTooltip('Show in …').last);
+    expect(
+      shownIn,
+      PhotoFilter(
+        modified: DayRange(from: DateTime.utc(2023), to: DateTime.utc(2023, 12, 31)),
+      ),
+    );
+  });
+
   testWidgets('FOL-13 the tree of days returns a year, a month or a day', (tester) async {
     Future<void> tree() async {
       photos = FakePhotos(9);
-      await show(tester, (_) => DayTreeScreen(photos: photos, byTaken: true));
+      await show(
+        tester,
+        (_) => DayTreeScreen(photos: photos, byTaken: true, onShowIn: (_, filter) async => shownIn = filter),
+      );
     }
 
     await tree();

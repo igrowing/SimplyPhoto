@@ -19,6 +19,8 @@ class PropertiesScreen extends StatefulWidget {
     required this.histories,
     required this.pickTag,
     required this.pickTags,
+    required this.pickOnMap,
+    required this.pickFromPhoto,
     required this.onSettings,
     this.example,
     this.note,
@@ -46,6 +48,12 @@ class PropertiesScreen extends StatefulWidget {
   /// Lets the user change a list of tags.
   final Future<({List<String> added, List<String> removed})?> Function(BuildContext context, List<String> tags)
   pickTags;
+
+  /// Lets the user choose a position on a map that opens at the given one (EDT-8).
+  final Future<(double, double)?> Function(BuildContext context, (double, double)? position) pickOnMap;
+
+  /// Lets the user take the position of another photo (EDT-8).
+  final Future<(double, double)?> Function(BuildContext context) pickFromPhoto;
 
   /// Opens the settings.
   final VoidCallback onSettings;
@@ -153,6 +161,11 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
   Future<void> _pickTags() async {
     final chosen = await widget.pickTags(context, _controller.typedTags);
     if (chosen != null && mounted) _controller.changeTags(added: chosen.added, removed: chosen.removed);
+  }
+
+  Future<void> _pickPosition(Future<(double, double)?> Function(BuildContext context) pick) async {
+    final position = await pick(context);
+    if (position != null && mounted) _controller.setPosition(position);
   }
 
   Future<void> _pickDate() async {
@@ -292,6 +305,22 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
                 texts.fieldLongitude,
                 errors.contains(PropertyError.longitude) ? texts.longitudeNotReadable : null,
               ),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton.icon(
+              icon: const Icon(Icons.map_outlined),
+              label: Text(texts.fromMap),
+              onPressed: () =>
+                  unawaited(_pickPosition((context) => widget.pickOnMap(context, _controller.typedPosition))),
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.photo_outlined),
+              label: Text(texts.fromPhoto),
+              onPressed: () => unawaited(_pickPosition(widget.pickFromPhoto)),
             ),
           ],
         ),

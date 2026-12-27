@@ -493,6 +493,22 @@ void main() {
       );
     });
 
+    test('FOL-7 a folder another app hid with .nomedia can be shown again', () async {
+      await fill(['Pictures/Pets/a.jpg']);
+      final mark = File(p.join(storage.path, 'Pictures/Pets/.nomedia'))..createSync();
+      final listed = index.rows;
+      index.rows = [];
+      await updater.update();
+      expect(await photos.folderContents(), isEmpty);
+      expect(await photos.isHiddenFolder(at('Pictures/Pets')), isTrue);
+      index.onScan = () => index.rows = listed;
+      await photos.setHiddenFromAllApps(at('Pictures/Pets'), isHidden: false);
+      await updater.update();
+      expect(mark.existsSync(), isFalse);
+      expect(await photos.isHiddenFolder(at('Pictures/Pets')), isFalse);
+      expect((await photos.folderContents()).single.folder.path, 'Pictures/Pets');
+    });
+
     test('COL-23 says so if the system deletes .nomedia again', () async {
       await fill(['Pictures/Pets/a.jpg']);
       index.onScan = () => File(p.join(storage.path, 'Pictures/Pets/.nomedia')).deleteSync();

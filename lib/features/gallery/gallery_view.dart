@@ -32,6 +32,7 @@ class GalleryView extends StatefulWidget {
     required this.onFilter,
     required this.onSettings,
     this.heading,
+    this.isPicking = false,
     super.key,
   });
 
@@ -70,6 +71,9 @@ class GalleryView extends StatefulWidget {
 
   /// Name of what is shown, above the first row (GAL-37). The Camera tab has none.
   final String? heading;
+
+  /// Whether a photo is chosen here, and nothing else is done with it.
+  final bool isPicking;
 
   @override
   State<GalleryView> createState() => _GalleryViewState();
@@ -152,6 +156,7 @@ class _GalleryViewState extends State<GalleryView> {
     return switch (await widget.controller.sortValueAt(index)) {
       DayValue(:final day) => formatDay(day),
       NameValue(:final name) => name,
+      PlaceValue(name: final name?) => name,
       PlaceValue(:final latitude, :final longitude) =>
         '${latitude.toStringAsFixed(2)}, ${longitude.toStringAsFixed(2)}',
       RatingValue(:final stars) => '★' * stars + '☆' * (5 - stars),
@@ -240,6 +245,7 @@ class _GalleryViewState extends State<GalleryView> {
   }
 
   void _onLongPress(int index) {
+    if (widget.isPicking) return widget.onOpen(index);
     final photo = widget.controller.photos?[index];
     // A selected photo can still be looked at (SEL-4).
     if (photo != null && widget.controller.isSelected(photo.id)) return widget.onOpen(index);
@@ -261,6 +267,11 @@ class _GalleryViewState extends State<GalleryView> {
         if (!widget.controller.isSelecting) item(Icons.filter_alt_outlined, texts.filter, widget.onFilter),
         item(Icons.select_all, texts.selectAll, widget.controller.selectAll),
         if (widget.controller.isSelecting) ...[
+          item(
+            Icons.location_on_outlined,
+            texts.showInMap,
+            () => unawaited(commands.showInMap(context, widget.controller.selectedPhotos)),
+          ),
           item(Icons.sell_outlined, texts.setTags, () => unawaited(_onSelection(commands.setTags))),
           item(Icons.edit_note, texts.editProperties, () => unawaited(_onSelection(commands.editProperties))),
         ] else
@@ -294,7 +305,7 @@ class _GalleryViewState extends State<GalleryView> {
     }
     final name = _name(order.field, texts);
     return [
-      ToolbarButton(icon: Icons.play_arrow, label: texts.slideshow, onPressed: _startSlideshow),
+      if (!widget.isPicking) ToolbarButton(icon: Icons.play_arrow, label: texts.slideshow, onPressed: _startSlideshow),
       ToolbarButton(icon: Icons.search, label: texts.search, onPressed: widget.onSearch),
       ToolbarButton(
         icon: order.descending ? Icons.south : Icons.north,
@@ -302,7 +313,7 @@ class _GalleryViewState extends State<GalleryView> {
         description: order.descending ? texts.sortedDescending(name) : texts.sortedAscending(name),
         onPressed: () => unawaited(_chooseOrder()),
       ),
-      more,
+      if (!widget.isPicking) more,
     ];
   }
 
@@ -386,6 +397,7 @@ class _GalleryViewState extends State<GalleryView> {
                     stars: widget.stars,
                     onTap: _onTap,
                     onLongPress: _onLongPress,
+                    showsStars: !widget.isPicking,
                     onStar: (id) => unawaited(widget.commands.toggleFavourite(context, [id])),
                     onStarLongPress: (id) => unawaited(widget.commands.setTags(context, [id])),
                   ),

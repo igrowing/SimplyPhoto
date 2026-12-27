@@ -21,6 +21,9 @@ abstract interface class PhotoCommands {
   /// Opens the properties editor (15.1).
   Future<bool> editProperties(BuildContext context, List<PhotoId> ids);
 
+  /// Shows the photos on a map (3.6).
+  Future<void> showInMap(BuildContext context, List<PhotoId> ids);
+
   /// Asks for a folder and copies the photos into it (19.1).
   Future<bool> copy(BuildContext context, List<PhotoId> ids);
 

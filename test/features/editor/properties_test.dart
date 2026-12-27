@@ -84,7 +84,10 @@ void main() {
 
   group('screen', () {
     Object? result;
-    final histories = InputHistories(MemorySettings());
+    (double, double)? opened;
+    late InputHistories histories;
+
+    setUp(() => histories = InputHistories(MemorySettings()));
 
     Future<void> open(WidgetTester tester, {int count = 1}) async {
       tester.view
@@ -109,6 +112,11 @@ void main() {
                           histories: histories,
                           pickTag: (_) async => 'Lake Como',
                           pickTags: (_, _) async => (added: ['Milan'], removed: ['Rome']),
+                          pickOnMap: (_, position) async {
+                            opened = position;
+                            return (43.32, 11.33);
+                          },
+                          pickFromPhoto: (_) async => (-1.5, -2.25),
                           onSettings: () {},
                         ),
                       ),
@@ -125,6 +133,21 @@ void main() {
     }
 
     Finder field(String text) => find.widgetWithText(TextField, text);
+
+    testWidgets('EDT-7, EDT-8 the position comes from the map or from another photo', (tester) async {
+      await open(tester);
+      await tester.enterText(field('Latitude'), '10 S');
+      await tester.enterText(field('Longitude'), '20 W');
+      await tester.tap(find.text('From the map'));
+      await tester.pumpAndSettle();
+      expect(opened, (-10.0, -20.0));
+      expect(tester.widget<TextField>(field('Latitude')).controller?.text, '43.320000');
+      await tester.tap(find.text('From another photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(result, isA<MetadataChange>().having((change) => change.position?.place, 'place', (-1.5, -2.25)));
+    });
 
     testWidgets('HIS-1 the fields offer the values entered before', (tester) async {
       await open(tester);

@@ -182,6 +182,19 @@ class PropertiesController extends ChangeNotifier {
     longitude.text = both.$2;
   }
 
+  /// The position in the fields, `null` if there is none or it cannot be read.
+  (double, double)? get typedPosition =>
+      switch ((parseDegrees(latitude.text, isLatitude: true), parseDegrees(longitude.text, isLatitude: false))) {
+        (final latitude?, final longitude?) => (latitude, longitude),
+        _ => null,
+      };
+
+  /// Puts a position into the fields.
+  void setPosition((double, double) position) {
+    latitude.text = _degrees(position.$1);
+    longitude.text = _degrees(position.$2);
+  }
+
   /// Adds [tag] to the tags.
   void addTag(String tag) => tags.text = distinctTags([...typedTags, tag]).join(', ');
 

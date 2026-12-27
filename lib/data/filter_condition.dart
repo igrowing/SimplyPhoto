@@ -34,16 +34,24 @@ List<PhotoFolder> foldersNamed(String place, List<PhotoFolder> folders) {
 ///
 /// SQLite ignores the case of English letters only, so this is done in Dart, on the isolate of the database. Functions
 /// of our own inside SQL are no way: a connection is used by several isolates.
-Future<List<int>> Function(CommonDatabase) idsWithText({required String place, required String words}) => (db) async {
+///
+/// [townNames] are the names of the towns by their numbers.
+Future<List<int>> Function(CommonDatabase) idsWithText({
+  required String place,
+  required String words,
+  required Map<int, String> townNames,
+}) => (db) async {
   final (wanted, pattern) = (searchedWords(words), place.trim().isEmpty ? null : PathPattern(place));
   final texts = wanted.isEmpty
       ? ''
       : ', title, description, CASE WHEN marks > 0 THEN '
-            '(SELECT group_concat(tag, char(10)) FROM photo_tag WHERE photo_id = photo.id) END';
+            '(SELECT group_concat(tag, char(10)) FROM photo_tag WHERE photo_id = photo.id) END, '
+            '(SELECT text FROM address WHERE id = photo.address), town';
   return [
     for (final [id, path, ...others] in db.select('SELECT id, path$texts FROM photo WHERE missing_since IS NULL').rows)
       if (pattern?.fits(path! as String) ?? true)
-        if ([path, ...others.nonNulls].join('\n').toLowerCase() case final content when wanted.every(content.contains))
+        if ([path, for (final other in others) ?(other is int ? townNames[other] : other)].join('\n').toLowerCase()
+            case final content when wanted.every(content.contains))
           id! as int,
   ];
 };

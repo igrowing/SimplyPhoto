@@ -2,6 +2,7 @@ package com.simplytools.simplyphoto
 
 import android.app.Activity
 import android.app.WallpaperManager
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Rect
@@ -39,6 +40,7 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             }
             "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
             "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
+            "view" -> answer { view(Uri.parse(call.arguments as String)) }
             "hasScreenSaver" -> answer { dreamSettings().resolveActivity(activity.packageManager) != null }
             "setScreenSaver" -> answer {
                 PhotoDream.choose(activity, uriOf(call))
@@ -87,6 +89,14 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             activity.startActivity(Intent.createChooser(edit, null))
         }
         return true
+    }
+
+    /** Opens a position or a page. False if no app can. */
+    private fun view(address: Uri): Boolean = try {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, address))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 
     private fun keepScreenOn(on: Boolean) {

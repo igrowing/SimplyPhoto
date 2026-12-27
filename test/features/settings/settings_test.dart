@@ -104,6 +104,8 @@ void main() {
 
   testWidgets('SET-3 a rebuild warns first, and tells its start and end', (tester) async {
     await open(tester);
+    await tester.scrollUntilVisible(find.text('Rebuild media database'), 100);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Rebuild media database'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
@@ -168,5 +170,25 @@ void main() {
     final before = settings.deselectsAfterAction;
     await settings.setDeselectsAfterAction(value: !before);
     expect((await AppSettings.load(store)).deselectsAfterAction, !before);
+  });
+
+  testWidgets('AUT-22, AUT-24 addresses can be switched on and off, and deleted', (tester) async {
+    photos.addresses[1] = 'Via Roma 12';
+    await open(tester);
+    final button = find.text('Delete known addresses');
+    await tester.scrollUntilVisible(button, 100);
+    await tester.pumpAndSettle();
+    expect(settings.looksUpAddresses, isNull);
+    await tester.tap(find.text('Look up addresses'));
+    await tester.pumpAndSettle();
+    expect(settings.looksUpAddresses, isTrue);
+    await tester.tap(find.text('Look up addresses'));
+    await tester.pumpAndSettle();
+    expect(settings.looksUpAddresses, isFalse);
+    // Switching off keeps them.
+    expect(photos.addresses, isNotEmpty);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(photos.addresses, isEmpty);
   });
 }

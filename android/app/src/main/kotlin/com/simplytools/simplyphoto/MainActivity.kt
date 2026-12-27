@@ -9,6 +9,7 @@ class MainActivity : FlutterActivity() {
     private var media: MediaChannel? = null
     private var actions: ActionsChannel? = null
     private var tasks: TasksChannel? = null
+    private var places: PlacesChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -17,6 +18,7 @@ class MainActivity : FlutterActivity() {
         media = MediaChannel(applicationContext, messenger)
         actions = ActionsChannel(this, messenger)
         tasks = TasksChannel(this, messenger)
+        places = PlacesChannel(this, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -26,6 +28,8 @@ class MainActivity : FlutterActivity() {
         actions = null
         tasks?.dispose()
         tasks = null
+        places?.dispose()
+        places = null
         access = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -36,6 +40,7 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         access?.onPermissionResult(requestCode)
+        places?.onPermissionResult(requestCode)
     }
 
     @Deprecated("Replaced by an API that FlutterActivity does not offer")

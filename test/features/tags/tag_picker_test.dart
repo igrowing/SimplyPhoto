@@ -18,7 +18,10 @@ void main() {
   final everywhere = <String>[];
   Object? result;
 
+  final shownIn = <PhotoFilter>[];
+
   setUp(() {
+    shownIn.clear();
     photos = FakePhotos(3)
       ..metadata[1] = const PhotoMetadata(tags: ['Rome', 'summer'])
       ..metadata[2] = const PhotoMetadata(tags: ['Rome', favoriteTag]);
@@ -55,11 +58,17 @@ void main() {
                   .push<Object?>(
                     MaterialPageRoute(
                       builder: (_) => isSingle
-                          ? TagPickerScreen.single(photos: photos, list: list, changeEverywhere: changeEverywhere)
+                          ? TagPickerScreen.single(
+                              photos: photos,
+                              list: list,
+                              changeEverywhere: changeEverywhere,
+                              onShowIn: (_, filter) async => shownIn.add(filter),
+                            )
                           : TagPickerScreen.forPhotos(
                               photos: photos,
                               list: list,
                               changeEverywhere: changeEverywhere,
+                              onShowIn: (_, filter) async => shownIn.add(filter),
                               ids: [for (final id in ids) PhotoId(id)],
                             ),
                     ),
@@ -163,5 +172,16 @@ void main() {
     for (final group in ['Activities', 'People', 'Places', 'Themes', 'Projects']) {
       expect(row(group), findsOneWidget);
     }
+  });
+
+  testWidgets('FOL-14 the photos with a tag can be shown elsewhere', (tester) async {
+    await open(tester);
+    await tester.longPress(find.text('Rome'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show in …'));
+    await tester.pumpAndSettle();
+    expect(shownIn, [
+      const PhotoFilter(withTags: ['Rome']),
+    ]);
   });
 }

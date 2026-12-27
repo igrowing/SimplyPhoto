@@ -7,12 +7,27 @@ The workflow is [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 | Every push or merge, on every branch | Unit tests, format, analysis | |
 | At the same time | Known vulnerabilities, passwords in the history, outdated packages. Only informs, blocks nothing | |
 | Tests passed | Test build (`apk --split-per-abi --debug`) to GitHub Packages, as `com.simplytools:simplyphoto-debug` | Tests |
-| Tests passed on `main` | Release build (`apk --split-per-abi --release`) to GitHub Releases, tag such as `v0.0.7-12` | Tests |
+| Tests passed on `main` | Release build (`apk --split-per-abi --release`) to GitHub Releases, tag such as `v0.1.12-2` | Tests |
 
 Pull requests from forks are tested and built, but nothing is published for them.
 
-The pipeline replaces the number after `+` in the version by the number of its run, so each build can be installed over
-the one before.
+## Version
+
+`tool/bump_version.dart` raises the version in `pubspec.yaml`, for the pipeline and for `ship_apk.bat`:
+
+| Build | `0.1.11+1` becomes | Kept |
+| --- | --- | --- |
+| `ship_apk.bat` | `0.1.12+1` | In the local `pubspec.yaml`, if the build succeeds |
+| Test build | `0.1.12+1` | No |
+| Release build | `0.1.12+2` | In a commit "Release 0.1.12+2" on `main`, which starts no new run |
+
+Android looks only at the number after `+` and refuses a lower one than is installed. An equal one is fine. So **pull after
+each release**: then local builds and releases can be installed over each other.
+
+If `main` gets a newer push while a release is built, that release is left out, and the newer run makes one. If a rule
+protects `main` against direct pushes, it must let GitHub Actions through, or the release job fails.
+
+## Packages
 
 GitHub Packages has no type for single files. The APKs are therefore a Maven package; its page lists them under *Assets*.
 Test builds have the application id with `.debug` and stand beside the released app. Each is signed with a new debug key,

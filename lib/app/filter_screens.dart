@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app_photo_commands.dart';
+import 'package:simplyphoto/app/app_photo_views.dart';
 import 'package:simplyphoto/app/remembered_folder.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/features/filter/day_tree_screen.dart';
@@ -11,6 +12,7 @@ import 'package:simplyphoto/features/folders/place_picker_screen.dart';
 import 'package:simplyphoto/features/folders/save_album_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
+import 'package:simplyphoto/shared/photo_views.dart';
 
 /// Puts the filter screen, its pickers and saving as an album together.
 class FilterScreens {
@@ -18,6 +20,7 @@ class FilterScreens {
   const FilterScreens({
     required this.services,
     required this.commands,
+    required this._views,
     required this.askForFiles,
     required this.onSettings,
   });
@@ -32,6 +35,9 @@ class FilterScreens {
   /// Has the tag picker.
   final AppPhotoCommands commands;
 
+  /// Made later than this, as they need each other.
+  final AppPhotoViews Function() _views;
+
   /// Returns whether files may be written.
   final Future<bool> Function() askForFiles;
 
@@ -41,26 +47,38 @@ class FilterScreens {
   static Future<T?> _open<T>(BuildContext context, Widget screen) =>
       Navigator.of(context).push(MaterialPageRoute<T>(builder: (context) => screen));
 
-  /// Lets the user change [filter]. Returns `null` if the user went back. A saved album keeps [order].
-  Future<PhotoFilter?> edit(BuildContext context, PhotoFilter filter, {required Future<SortOrder> Function() order}) =>
-      _open(
-        context,
-        FilterScreen(
-          photos: services.photos,
-          histories: services.histories,
-          showsVideos: services.appSettings.library.showVideos,
-          initial: filter,
-          pickPlace: _pickPlace,
-          pickDays: (context, {required byTaken}) =>
-              _open(context, DayTreeScreen(photos: services.photos, byTaken: byTaken)),
-          pickTag: commands.pickTag,
-          onSave: (context, filter) => _save(context, filter, order),
-          onSettings: onSettings,
-        ),
-      );
+  /// Lets the user change [filter]. Returns `null` if the user went back. A saved album keeps [order]. Without
+  /// [hasMap] it does not offer to show the photos on a map.
+  Future<PhotoFilter?> edit(
+    BuildContext context,
+    PhotoFilter filter, {
+    required Future<SortOrder> Function() order,
+    bool hasMap = true,
+  }) => _open(
+    context,
+    FilterScreen(
+      photos: services.photos,
+      histories: services.histories,
+      showsVideos: services.appSettings.library.showVideos,
+      initial: filter,
+      pickPlace: _pickPlace,
+      pickDays: (context, {required byTaken}) =>
+          _open(context, DayTreeScreen(photos: services.photos, byTaken: byTaken, onShowIn: _showIn)),
+      pickTag: commands.pickTag,
+      pickArea: _views().pickArea,
+      onShowInMap: hasMap
+          ? (context, filter) => unawaited(_views().open(context, PhotoScreen.map, FilteredPhotos(filter), title: ''))
+          : null,
+      onSave: (context, filter) => _save(context, filter, order),
+      onSettings: onSettings,
+    ),
+  );
+
+  Future<void> _showIn(BuildContext context, PhotoFilter filter) =>
+      _views().choose(context, filter, title: describeFilter(filter, AppLocalizations.of(context)));
 
   Future<PlaceChoice?> _pickPlace(BuildContext context) async =>
-      switch (await _open<PickedPlace>(context, PlacePickerScreen(photos: services.photos))) {
+      switch (await _open<PickedPlace>(context, PlacePickerScreen(photos: services.photos, onShowIn: _showIn))) {
         PickedAlbum(:final album, :final name) => ChosenAlbum(album, name),
         PickedFolder(:final folder) => ChosenPath(pathCondition(folder)),
         PickedSavedAlbum(:final album) => ChosenFilter(album.filter),

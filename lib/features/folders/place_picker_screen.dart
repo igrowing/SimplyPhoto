@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/folders/folder_preview.dart';
 import 'package:simplyphoto/features/folders/folder_tree_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/message_view.dart';
-import 'package:simplyphoto/shared/photo_preview.dart';
 
 /// What the user picked.
 sealed class PickedPlace {
@@ -47,10 +47,13 @@ final class PickedSavedAlbum extends PickedPlace {
 /// Lets the user choose an album or a folder as a condition (13.1). Returns a [PickedPlace].
 class PlacePickerScreen extends StatefulWidget {
   /// Creates the picker.
-  const PlacePickerScreen({required this.photos, super.key});
+  const PlacePickerScreen({required this.photos, required this.onShowIn, super.key});
 
   /// The library.
   final PhotoRepository photos;
+
+  /// Shows the photos of what is chosen in another view (13.2).
+  final Future<void> Function(BuildContext context, PhotoFilter filter) onShowIn;
 
   @override
   State<PlacePickerScreen> createState() => _PlacePickerScreenState();
@@ -67,7 +70,6 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
   FolderNode? _folder;
   SavedAlbum? _savedAlbum;
   bool _isWithSubfolders = false;
-  PhotoEntry? _preview;
 
   @override
   void initState() {
@@ -117,9 +119,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
       _folder = folder;
       _savedAlbum = saved;
       _isWithSubfolders = folder != null && folder.total > folder.own;
-      _preview = null;
     });
-    unawaited(_loadPreview());
   }
 
   void _chooseFolder(FolderNode node) => _choose(folder: node);
@@ -133,18 +133,6 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
     (_, _, final saved?) => saved.filter,
     _ => null,
   };
-
-  /// A photo of the chosen place (FOL-4).
-  Future<void> _loadPreview() async {
-    final filter = _filter;
-    if (filter == null) return;
-    try {
-      final list = await widget.photos.photos(FilteredPhotos(filter), SortOrder.initial);
-      if (mounted && _filter == filter) setState(() => _preview = list.isEmpty ? null : list[0]);
-    } on Exception catch (e, s) {
-      _log.warning('The preview of a folder could not be read', e, s);
-    }
-  }
 
   void _finish(AppLocalizations texts) {
     final PickedPlace? picked = switch ((_album, _folder, _savedAlbum)) {
@@ -188,7 +176,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
   );
 
   Widget _buildChosen(List<FolderNode> volumes, AppLocalizations texts) {
-    final (node, preview) = (_folder, _preview);
+    final node = _folder;
     final name = switch ((_album, _savedAlbum)) {
       (final album?, _) => _nameOf(album, texts),
       (_, final saved?) => saved.id.name,
@@ -200,14 +188,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
         padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
         child: Row(
           children: [
-            if (preview != null)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: SizedBox.square(
-                  dimension: 64,
-                  child: PhotoPreview(photos: widget.photos, entry: preview, side: 64),
-                ),
-              ),
+            FolderPreview(photos: widget.photos, filter: _filter),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -239,6 +220,14 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
                 ],
               ),
             ),
+            IconButton(
+              icon: const Icon(Icons.visibility_outlined),
+              tooltip: texts.showIn,
+              onPressed: switch (_filter) {
+                null => null,
+                final filter => () => unawaited(widget.onShowIn(context, filter)),
+              },
+            ),
             const SizedBox(width: 8),
             FilledButton(onPressed: _filter == null ? null : () => _finish(texts), child: Text(texts.ok)),
           ],
@@ -249,7 +238,6 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
 
   void _setWithSubfolders({required bool value}) {
     setState(() => _isWithSubfolders = value);
-    unawaited(_loadPreview());
   }
 
   @override

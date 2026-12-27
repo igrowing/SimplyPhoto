@@ -7,9 +7,13 @@ import 'package:simplyphoto/app/app.dart';
 import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
+import 'package:simplyphoto/features/folders/folder_preview.dart';
 import 'package:simplyphoto/features/viewer/viewer_screen.dart';
+import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/input_histories.dart';
+import 'package:simplyphoto/shared/map_memory_store.dart';
+import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/tag_list.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
@@ -18,14 +22,33 @@ import 'package:simplyphoto/shared/word_list.dart';
 import '../fakes.dart';
 
 void main() {
-  Future<void> start(WidgetTester tester, {FakePhotos? photos, FakeAccess? access, FakeActions? actions}) async {
-    final store = MemorySettings();
+  Future<void> start(
+    WidgetTester tester, {
+    FakePhotos? photos,
+    FakeAccess? access,
+    FakeActions? actions,
+    FakeMap? map,
+    MemorySettings? memory,
+  }) async {
+    final store = memory ?? MemorySettings();
+    final settings = await AppSettings.load(store);
+    final places = FakePlaces();
     final library = photos ?? FakePhotos(40);
     final stars = PhotoStars(library);
     unawaited(stars.load());
     final notice = FakeNotice();
     final services = AppServices(
-      appSettings: await AppSettings.load(store),
+      appSettings: settings,
+      places: places,
+      addresses: AddressLookup(
+        photos: photos ?? FakePhotos(40),
+        service: FakeAddresses(),
+        settings: settings,
+        places: places,
+      ),
+      location: FakeLocation(),
+      map: map ?? FakeMap(),
+      mapMemory: MapMemoryStore(store),
       actions: actions ?? FakeActions(),
       openVideo: (_) async => FakeVideo(),
       photos: library,
@@ -415,6 +438,40 @@ void main() {
       expect(photos.bin.keys, [4]);
     });
 
+    testWidgets('VIE-29 the screen saver loses its photo when that is deleted or moved out of sight', (tester) async {
+      final photos = FakePhotos(9)..shownAddresses = {'test://2'};
+      final actions = FakeActions()..screenSaver = 'test://2';
+      await start(tester, photos: photos, actions: actions);
+      Future<void> moveTo(String folder, int id) async {
+        await select(tester, [id]);
+        await tester.tap(find.text('Move'));
+        await tester.pumpAndSettle();
+        if (find.widgetWithText(ListTile, folder).evaluate().isEmpty) {
+          await tester.tap(find.widgetWithText(ListTile, 'Pictures'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.widgetWithText(ListTile, folder));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+
+      await select(tester, [1]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(actions.screenSaver, 'test://2', reason: 'another photo');
+      photos.shownAddresses = {};
+      await moveTo('Empty', 3);
+      expect(actions.screenSaver, 'test://2', reason: 'a moved photo has no address until the system has read it');
+      await moveTo('Secret', 2);
+      expect(actions.screenSaver, isNull);
+      actions.screenSaver = 'test://4';
+      await select(tester, [4]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(actions.screenSaver, isNull);
+    });
+
     testWidgets('OPS-8 Undo stays when all photos of the open album were deleted', (tester) async {
       final photos = FakePhotos(3)..contents = [folderContent('Pictures/Pets', images: 3)];
       await start(tester, photos: photos);
@@ -456,17 +513,21 @@ void main() {
       expect(photos.commands, isEmpty);
     });
 
-    testWidgets('OPS-1, FOL-8 to FOL-11 photos are moved into a chosen folder', (tester) async {
+    testWidgets('OPS-1, FOL-4, FOL-8 to FOL-11 photos are moved into a chosen folder', (tester) async {
       final photos = FakePhotos(40)..refused.add('Pictures/Empty');
       await start(tester, photos: photos);
       await select(tester, [2, 3]);
       await tester.tap(find.text('Move'));
       await tester.pumpAndSettle();
       expect(find.text('Select where to move'), findsOneWidget);
+      final preview = find.descendant(of: find.byType(FolderPreview), matching: find.byType(PhotoPreview));
+      expect(preview, findsOneWidget);
+      photos.filtered = [];
       await tester.tap(find.widgetWithText(ListTile, 'Pictures'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Empty'));
       await tester.pumpAndSettle();
+      expect(preview, findsNothing);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(find.textContaining('does not allow the app to save in this folder'), findsOneWidget);
@@ -651,6 +712,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(photos.metadataChanges, isEmpty);
       expect(find.text('To change photos and folders, SimplyPhoto needs access to your files.'), findsOneWidget);
+    });
+  });
+
+  group('map', () {
+    FakePhotos withPositions() {
+      final photos = FakePhotos(6);
+      for (var id = 1; id <= 3; id++) {
+        photos.metadata[id] = const PhotoMetadata(latitude: 43.32, longitude: 11.33);
+      }
+      return photos;
+    }
+
+    testWidgets('COL-16, COL-17, MAP-10 the tab loads the map when it is chosen, and a pin opens a gallery', (
+      tester,
+    ) async {
+      final (photos, map) = (withPositions(), FakeMap());
+      await start(tester, photos: photos, map: map);
+      expect(map.starts, 0);
+      await tester.tap(find.text('Map'));
+      await tester.pumpAndSettle();
+      expect(map.starts, 1);
+      expect(map.view?.isPaused, isFalse);
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Photos on the map (3)'), findsOneWidget);
+      // The gallery lies on top of the map (NAV-3).
+      expect(map.view?.isPaused, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(currentTab(tester), 2);
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      expect(map.view?.isPaused, isTrue);
+      expect(map.starts, 1);
+    });
+
+    testWidgets('TAB-11 selected photos are shown on a map', (tester) async {
+      final (photos, map) = (withPositions(), FakeMap());
+      await start(tester, photos: photos, map: map);
+      await tester.longPress(find.byType(PhotoPreview).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show in map'));
+      await tester.pumpAndSettle();
+      expect(map.starts, 1);
+      expect(photos.sources.whereType<ChosenPhotos>().last.ids, [1]);
+      expect(find.text('Search a place'), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing);
+    });
+
+    testWidgets('NAV-2 Back ends the selection and the search of a gallery on top first', (tester) async {
+      await start(tester, photos: withPositions());
+      await tester.tap(find.text('Map'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byType(PhotoPreview).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel'), findsNothing);
+      expect(find.text('Photos on the map (3)'), findsOneWidget);
     });
   });
 }

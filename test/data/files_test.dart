@@ -183,6 +183,33 @@ void main() {
     await expectTagged(id);
   });
 
+  test('OPS-16 copying, moving and deleting work while the library reads the photos', () async {
+    await add([for (var i = 0; i < 600; i++) 'DCIM/Camera/$i.jpg']);
+    final [a, b, c] = [for (final name in 'abc'.split('')) 'DCIM/Camera/$name.mp4'];
+    await add([a, b, c]);
+    final ids = [
+      for (final path in [a, b, c]) await idOf(path),
+    ];
+    Future<void> whileReading(Future<ChangeReport> Function() work) async {
+      final reading = photos.rebuild();
+      while (!photos.isReading) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      final report = await work();
+      expect((report.done, report.failures.length), (1, 0));
+      await reading;
+    }
+
+    await whileReading(() => photos.copyPhotos([ids[0]], _trip));
+    await whileReading(() => photos.movePhotos([ids[1]], _trip));
+    await whileReading(() => photos.deletePhotos([ids[2]]));
+    await updater.update();
+    final now = await shown();
+    expect(now, hasLength(603));
+    expect(now.where((path) => path.endsWith('mp4')), [a, 'Pictures/Trip/a.mp4', 'Pictures/Trip/b.mp4']);
+    expect(await shown(_bin), hasLength(1));
+  });
+
   test('moving a photo into the folder it is in changes nothing', () async {
     await add(['Pictures/Trip/a.jpg']);
     final report = await photos.movePhotos([await idOf('Pictures/Trip/a.jpg')], _trip);

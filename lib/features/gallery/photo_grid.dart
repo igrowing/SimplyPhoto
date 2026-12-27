@@ -28,6 +28,7 @@ class PhotoGrid extends StatefulWidget {
     required this.onLongPress,
     required this.onStar,
     required this.onStarLongPress,
+    this.showsStars = true,
     this.heading,
     this.headingHeight = 0,
     super.key,
@@ -65,6 +66,9 @@ class PhotoGrid extends StatefulWidget {
 
   /// Called with the photo whose star the user pressed long (GAL-13).
   final ValueChanged<PhotoId> onStarLongPress;
+
+  /// Whether each photo has its star. Never in the recycle bin.
+  final bool showsStars;
 
   /// Lies above the first row and scrolls away with the photos (GAL-37).
   final Widget? heading;
@@ -228,6 +232,7 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
                       stars: widget.stars,
                       onTap: () => widget.onTap(index),
                       onLongPress: () => widget.onLongPress(index),
+                      showsStars: widget.showsStars,
                       onStar: () => widget.onStar(list[index].id),
                       onStarLongPress: () => widget.onStarLongPress(list[index].id),
                       photos: widget.photos,
@@ -250,6 +255,7 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
 
 class _Cell extends StatelessWidget {
   const _Cell({
+    required this.showsStars,
     required this.controller,
     required this.stars,
     required this.onTap,
@@ -269,6 +275,7 @@ class _Cell extends StatelessWidget {
   final VoidCallback onLongPress;
   final VoidCallback onStar;
   final VoidCallback onStarLongPress;
+  final bool showsStars;
   final PhotoRepository photos;
   final PhotoEntry entry;
   final double side;
@@ -316,7 +323,7 @@ class _Cell extends StatelessWidget {
           ),
         ),
         // Nothing is changed on a deleted photo.
-        if (!controller.source.isRecycleBin)
+        if (showsStars && !controller.source.isRecycleBin)
           PositionedDirectional(
             start: 0,
             bottom: 0,

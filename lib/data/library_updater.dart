@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -25,6 +26,7 @@ class LibraryUpdater {
     required this._index,
     required this._access,
     required this._bin,
+    this._places,
     this._readFiles = readMetadataFiles,
     this._now = DateTime.now,
   });
@@ -35,11 +37,13 @@ class LibraryUpdater {
   static const _firstPage = 200;
   static const _pageSize = 1000;
   static const _metadataBatch = 200;
+  static const _townBatch = 5000;
 
   final SqliteDatabase _db;
   final MediaIndex _index;
   final AccessService _access;
   final RecycleBin _bin;
+  final PlaceFinder? _places;
   final MetadataFileReader _readFiles;
   final DateTime Function() _now;
 
@@ -146,6 +150,42 @@ class LibraryUpdater {
       await _db.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('index.state', ?)", [state ?? '']);
     }
     await _readMetadata();
+    await _findTowns();
+  }
+
+  static const _stampKey = 'places.stamp';
+
+  /// Gives the photos with a position their town (AUT-19).
+  Future<void> _findTowns() async {
+    final places = _places;
+    if (places == null) return;
+    final stamp = await places.stamp();
+    final known = await _db.getOptional('SELECT value FROM setting WHERE key = ?', [_stampKey]);
+    if (known?['value'] != stamp) {
+      await _db.writeTransaction((tx) async {
+        await tx.execute('UPDATE photo SET town = NULL WHERE town IS NOT NULL');
+        await tx.execute('INSERT OR REPLACE INTO setting (key, value) VALUES (?, ?)', [_stampKey, stamp]);
+      });
+    }
+    var hasFound = false;
+    // An update follows after a waiting command of the user.
+    while (!_disposed && _waiting == 0) {
+      final rows = await _db.getAll(
+        'SELECT id, latitude, longitude FROM photo WHERE town IS NULL AND latitude IS NOT NULL LIMIT $_townBatch',
+      );
+      if (rows.isEmpty) break;
+      final photos = PhotoPositions(
+        ids: Int64List.fromList([for (final row in rows) row['id'] as int]),
+        latitudes: Float64List.fromList([for (final row in rows) row['latitude'] as double]),
+        longitudes: Float64List.fromList([for (final row in rows) row['longitude'] as double]),
+      );
+      final towns = await places.nearestTowns(photos);
+      await _db.executeBatch('UPDATE photo SET town = ? WHERE id = ? AND latitude IS ? AND longitude IS ?', [
+        for (final (i, town) in towns.indexed) [town ?? -1, photos.ids[i], photos.latitudes[i], photos.longitudes[i]],
+      ]);
+      hasFound = true;
+    }
+    if (hasFound) _changed(now: true);
   }
 
   Future<void> _readIndex() async {

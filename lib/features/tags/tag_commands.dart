@@ -25,6 +25,7 @@ class TagCommands {
     required this.list,
     required this.controller,
     required this.changeEverywhere,
+    required this.onShowIn,
   });
 
   static final _log = Logger('TagCommands');
@@ -40,6 +41,9 @@ class TagCommands {
 
   /// Changes a tag in all photos.
   final ChangeTagEverywhere changeEverywhere;
+
+  /// Shows the photos with a tag in another view (13.5).
+  final Future<void> Function(BuildContext context, PhotoFilter filter) onShowIn;
 
   /// Runs [work] and tells the user if it fails.
   Future<bool> _try(BuildContext context, Future<void> Function() work) async {
@@ -70,6 +74,11 @@ class TagCommands {
       title: path.replaceAll('/', ' › '),
       children: [
         if (isListed) item(Icons.add, texts.newTagBelow, () => unawaited(create(context, parent: path))),
+        item(
+          Icons.visibility_outlined,
+          texts.showIn,
+          () => unawaited(onShowIn(context, PhotoFilter(withTags: [TagTree.nameOf(path)]))),
+        ),
         item(Icons.drive_file_rename_outline, texts.rename, () => unawaited(_rename(context, path))),
         item(Icons.delete_outline, texts.delete, () => unawaited(_delete(context, path))),
         if (isListed) ...[

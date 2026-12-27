@@ -1,3 +1,4 @@
+import 'package:photo_core/src/places/fold_text.dart';
 import 'package:photo_core/src/tags.dart';
 
 final _between = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);
@@ -50,12 +51,20 @@ class _Word {
 class WordCollector {
   final _words = <String, _Word>{};
   final _folders = <String, List<String>>{};
+  final _foldedPlaces = <String, String>{};
 
   /// Adds a photo in [folder]. Each word counts once per photo, whatever its case (`SEA-9`).
-  void add({required String folder, required String name, Iterable<String> tags = const []}) {
+  ///
+  /// [places] are the names of the place where it was taken. Spellings that differ only in accents count as one.
+  void add({
+    required String folder,
+    required String name,
+    Iterable<String> tags = const [],
+    Iterable<String> places = const [],
+  }) {
     final seen = <String>{};
-    void count(String word, {required bool isTag}) {
-      final key = word.toLowerCase();
+    void count(String word, {required bool isTag, String? as}) {
+      final key = as ?? word.toLowerCase();
       final entry = _words.putIfAbsent(key, () => _Word(word));
       if (isTag) entry.isTag = true;
       if (seen.add(key)) entry.count++;
@@ -67,6 +76,9 @@ class WordCollector {
     }
     for (final word in _folders.putIfAbsent(folder, () => wordsOfFolder(folder).toList())) {
       count(word, isTag: false);
+    }
+    for (final place in places) {
+      count(place, isTag: false, as: _foldedPlaces.putIfAbsent(place, () => foldText(place)));
     }
     for (final word in wordsOfFileName(name)) {
       count(word, isTag: false);

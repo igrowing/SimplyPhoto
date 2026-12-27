@@ -1,4 +1,5 @@
 import 'package:photo_core/src/metadata/camera_data.dart';
+import 'package:photo_core/src/places/place_list.dart';
 
 /// Technical values of a video (`requirements.md`, 11).
 class VideoData {
@@ -48,6 +49,8 @@ class PhotoDetails {
     this.modified,
     this.latitude,
     this.longitude,
+    this.place,
+    this.address,
     this.title,
     this.description,
     this.tags = const [],
@@ -82,6 +85,12 @@ class PhotoDetails {
 
   /// Degrees, east is positive.
   final double? longitude;
+
+  /// Town, region and country, `null` if none is known (`AUT-19`).
+  final PlaceNames? place;
+
+  /// Street and number, `null` until they are looked up.
+  final String? address;
 
   /// Title.
   final String? title;

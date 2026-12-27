@@ -13,6 +13,16 @@
     <!-- Without it Android 10 and newer hides the position stored in photos. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
 
+    <!-- Map images and, after a question, the address of a photo (PRD-2). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- "My location" on the map. Asked for when that button is tapped. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.network" android:required="false"/>
+
     <!-- "Set as ..." of a photo. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER"/>
 
@@ -20,6 +30,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
     <application
         android:label="@string/app_name"

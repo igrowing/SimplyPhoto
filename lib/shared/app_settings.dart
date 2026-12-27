@@ -44,6 +44,10 @@ class AppSettings extends ChangeNotifier {
         (text) =>
             settings._deselectsAfterAction = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
       ),
+      read(
+        _addressesKey,
+        (text) => settings._looksUpAddresses = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
+      ),
     ].wait;
     return settings;
   }
@@ -57,6 +61,7 @@ class AppSettings extends ChangeNotifier {
   static const _libraryKey = 'settings.library';
   static const _albumsKey = 'settings.albums';
   static const _deselectKey = 'settings.deselectAfterAction';
+  static const _addressesKey = 'settings.lookUpAddresses';
   static const _never = 'never';
 
   /// Shortest and longest [slideshowInterval].
@@ -155,6 +160,16 @@ class AppSettings extends ChangeNotifier {
   Future<void> setDeselectsAfterAction({required bool value}) {
     _deselectsAfterAction = value;
     return _write(_deselectKey, '$value');
+  }
+
+  /// Whether street and number may be looked up, `null` until the user answered (AUT-22).
+  bool? get looksUpAddresses => _looksUpAddresses;
+  bool? _looksUpAddresses;
+
+  /// Changes [looksUpAddresses].
+  Future<void> setLooksUpAddresses({required bool value}) {
+    _looksUpAddresses = value;
+    return _write(_addressesKey, '$value');
   }
 
   /// What the user decided about the Albums tab (3.4).

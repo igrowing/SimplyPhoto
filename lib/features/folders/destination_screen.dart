@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/folders/folder_preview.dart';
 import 'package:simplyphoto/features/folders/folder_tree_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/message_view.dart';
@@ -128,6 +129,10 @@ class _DestinationScreenState extends State<DestinationScreen> {
           _buildNote(texts),
           Row(
             children: [
+              FolderPreview(
+                photos: widget.photos,
+                filter: PhotoFilter(album: FolderAlbumId(_folder)),
+              ),
               Expanded(
                 child: FolderPath(
                   way: wayTo(volumes, volume: _folder.volume, path: _folder.path),

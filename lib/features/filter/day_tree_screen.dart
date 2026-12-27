@@ -10,13 +10,16 @@ import 'package:simplyphoto/shared/message_view.dart';
 /// A tree of the years, months and days with photos (13.4). Returns the chosen period as a [DayRange].
 class DayTreeScreen extends StatefulWidget {
   /// Creates the tree for the date taken, or for the date modified.
-  const DayTreeScreen({required this.photos, required this.byTaken, super.key});
+  const DayTreeScreen({required this.photos, required this.byTaken, required this.onShowIn, super.key});
 
   /// The library.
   final PhotoRepository photos;
 
   /// Whether it is about the date taken.
   final bool byTaken;
+
+  /// Shows the photos of a period in another view (FOL-14).
+  final Future<void> Function(BuildContext context, PhotoFilter filter) onShowIn;
 
   @override
   State<DayTreeScreen> createState() => _DayTreeScreenState();
@@ -54,9 +57,12 @@ class _DayTreeScreenState extends State<DayTreeScreen> {
     bool? isOpen,
     VoidCallback? onToggle,
   }) {
+    void showIn() =>
+        unawaited(widget.onShowIn(context, widget.byTaken ? PhotoFilter(taken: range) : PhotoFilter(modified: range)));
+
     final numbers = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag());
     return ListTile(
-      contentPadding: EdgeInsetsDirectional.only(start: 8.0 + depth * 24, end: 16),
+      contentPadding: EdgeInsetsDirectional.only(start: 8.0 + depth * 24, end: 4),
       leading: isOpen == null
           ? const SizedBox(width: 48)
           : IconButton(
@@ -67,8 +73,19 @@ class _DayTreeScreenState extends State<DayTreeScreen> {
               onPressed: onToggle,
             ),
       title: Text(title),
-      trailing: Text(numbers.format(count)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(numbers.format(count)),
+          IconButton(
+            icon: const Icon(Icons.visibility_outlined),
+            tooltip: AppLocalizations.of(context).showIn,
+            onPressed: showIn,
+          ),
+        ],
+      ),
       onTap: () => Navigator.pop(context, range),
+      onLongPress: showIn,
     );
   }
 

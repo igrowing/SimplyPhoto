@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:simplyphoto/app/selection_line.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
 /// The tabs of the main screen, in the order shown (TAB-1).
@@ -32,7 +33,14 @@ class Selection {
 /// The main screen: a line of tabs and below it the content of the chosen one (3.1).
 class MainScreen extends StatefulWidget {
   /// Creates the main screen. It opens on the Camera tab (TAB-4).
-  const MainScreen({required this.builder, required this.selections, required this.results, this.onLeave, super.key});
+  const MainScreen({
+    required this.builder,
+    required this.selections,
+    required this.results,
+    required this.restingTab,
+    this.onLeave,
+    super.key,
+  });
 
   /// Builds the content of the tabs.
   final MainTabBuilder builder;
@@ -42,6 +50,9 @@ class MainScreen extends StatefulWidget {
 
   /// The tabs that show the result of a search or filter, which Back ends first (NAV-2).
   final ValueListenable<Set<MainTab>> results;
+
+  /// Gets the tab the user has come to rest on, `null` while the tabs move (COL-17).
+  final ValueNotifier<MainTab?> restingTab;
 
   /// Closes what is open inside a tab, such as a selection or an album. Called for Back and for a tap on the name of the current
   /// tab (NAV-2, COL-11). Returns whether there was something to close.
@@ -53,6 +64,18 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: MainTab.values.length, vsync: this);
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs.animation?.addListener(_followRest);
+    _tabs.addListener(_followRest);
+  }
+
+  void _followRest() {
+    final place = _tabs.animation?.value ?? _tabs.index.toDouble();
+    widget.restingTab.value = place == _tabs.index && !_tabs.indexIsChanging ? MainTab.values[_tabs.index] : null;
+  }
 
   @override
   void dispose() {
@@ -76,12 +99,14 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
           if (!didPop && !_leave()) _tabs.animateTo(MainTab.camera.index);
         },
         child: Scaffold(
+          // The keyboard is only used on the map, which it covers instead of moving it.
+          resizeToAvoidBottomInset: false,
           body: SafeArea(
             bottom: false,
             child: Column(
               children: [
                 if (_selection case final selection?)
-                  _SelectionLine(selection: selection)
+                  SelectionLine(count: selection.count, onCancel: selection.onCancel)
                 else
                   TabBar(
                     controller: _tabs,
@@ -123,36 +148,6 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
     MainTab.albums => texts.tabAlbums,
     MainTab.map => texts.tabMap,
   };
-}
-
-/// Takes the place of the tabs while photos are selected (TAB-6).
-class _SelectionLine extends StatelessWidget {
-  const _SelectionLine({required this.selection});
-
-  final Selection selection;
-
-  @override
-  Widget build(BuildContext context) {
-    final texts = AppLocalizations.of(context);
-    return SizedBox(
-      // As high as the tabs, so that the photos stay where they are.
-      height: kTextTabBarHeight,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                liveRegion: true,
-                child: Text(texts.selectedCount(selection.count), style: Theme.of(context).textTheme.titleMedium),
-              ),
-            ),
-            TextButton(onPressed: selection.onCancel, child: Text(texts.cancel)),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// Keeps a tab as it was left while another one is shown (TAB-3).

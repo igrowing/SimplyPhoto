@@ -1,0 +1,309 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:logging/logging.dart';
+import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/app/filter_screens.dart';
+import 'package:simplyphoto/app/gallery_screen.dart';
+import 'package:simplyphoto/app/services.dart';
+import 'package:simplyphoto/features/gallery/gallery_controller.dart';
+import 'package:simplyphoto/features/gallery/gallery_view.dart';
+import 'package:simplyphoto/features/map/map_picker_screen.dart';
+import 'package:simplyphoto/features/map/map_view.dart';
+import 'package:simplyphoto/features/search/search_screen.dart';
+import 'package:simplyphoto/features/viewer/viewer_screen.dart';
+import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/menu_sheet.dart';
+import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/photo_views.dart';
+
+/// [PhotoViews] of the app: puts the gallery, the map and the viewer together with the services.
+class AppPhotoViews implements PhotoViews {
+  /// Creates it.
+  AppPhotoViews({
+    required this.services,
+    required this._commands,
+    required this._filters,
+    required this.activeFilter,
+    required this.onSettings,
+  });
+
+  static final _log = Logger('AppPhotoViews');
+
+  /// The services of the app.
+  final AppServices services;
+
+  /// Made later than this, as they need each other.
+  final PhotoCommands Function() _commands;
+  final FilterScreens Function() _filters;
+
+  /// The filter of the tab the user is in, an empty one if there is none (FOL-15).
+  final PhotoFilter Function() activeFilter;
+
+  /// Opens the settings.
+  final VoidCallback onSettings;
+
+  /// The filter screen.
+  FilterScreens get filters => _filters();
+
+  static Future<T?> _push<T>(BuildContext context, Widget Function(BuildContext context) builder) =>
+      Navigator.of(context).push(MaterialPageRoute<T>(builder: builder));
+
+  static void _say(BuildContext context, String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  /// A gallery with the services of the app.
+  Widget buildGallery(
+    BuildContext context,
+    GalleryController gallery, {
+    required VoidCallback onSearch,
+    required VoidCallback onFilter,
+    required Widget empty,
+    String? heading,
+    ValueChanged<int>? onPicked,
+  }) => GalleryView(
+    controller: gallery,
+    photos: services.photos,
+    settings: services.appSettings,
+    stars: services.stars,
+    commands: _commands(),
+    heading: heading,
+    isPicking: onPicked != null,
+    onOpen: onPicked ?? (index) => openGalleryPhoto(context, gallery, index, isSlideshow: false),
+    onSlideshow: (index) => openGalleryPhoto(context, gallery, index, isSlideshow: true),
+    onSearch: onSearch,
+    onFilter: onFilter,
+    onSettings: onSettings,
+    empty: empty,
+  );
+
+  /// Opens the photo at [index] of [gallery] in the viewer.
+  void openGalleryPhoto(BuildContext context, GalleryController gallery, int index, {required bool isSlideshow}) {
+    final list = gallery.photos;
+    if (list == null || index >= list.length) return;
+    openViewer(
+      context,
+      list,
+      index,
+      source: gallery.source,
+      order: gallery.order,
+      scope: gallery,
+      isSlideshow: isSlideshow,
+      onShown: gallery.showPhoto,
+    );
+  }
+
+  /// Opens the photo at [index] of [list] in the viewer.
+  void openViewer(
+    BuildContext context,
+    PhotoList list,
+    int index, {
+    required PhotoSource source,
+    required SortOrder order,
+    required Object scope,
+    bool isSlideshow = false,
+    ValueChanged<PhotoId>? onShown,
+  }) => unawaited(
+    Navigator.of(context).push(
+      viewerRoute(
+        (context) => ViewerScreen(
+          photos: services.photos,
+          store: services.settings,
+          settings: services.appSettings,
+          stars: services.stars,
+          commands: _commands(),
+          actions: services.actions,
+          openVideo: services.openVideo,
+          addresses: services.addresses,
+          source: source,
+          order: order,
+          list: list,
+          index: index,
+          heroScope: scope,
+          isSlideshow: isSlideshow,
+          onShown: onShown ?? (_) {},
+          onSettings: onSettings,
+        ),
+      ),
+    ),
+  );
+
+  /// Opens the search. Returns the text to search for, `null` if the user went back.
+  Future<String?> search(BuildContext context, {required String initial, required SortOrder order}) => _push<String>(
+    context,
+    (screen) => SearchScreen(
+      photos: services.photos,
+      words: services.words,
+      histories: services.histories,
+      order: order,
+      initial: initial,
+      onOpen: (list, index, {required source, required order, required scope}) =>
+          openViewer(context, list, index, source: source, order: order, scope: scope),
+    ),
+  );
+
+  /// The photo map (17.2).
+  Widget buildMap(PhotoSource source, {bool isShown = true}) => MapView(
+    photos: services.photos,
+    places: services.places,
+    location: services.location,
+    surface: services.map,
+    actions: services.actions,
+    views: this,
+    source: source,
+    isShown: isShown,
+  );
+
+  @override
+  Future<void> open(BuildContext context, PhotoScreen view, PhotoSource source, {required String title}) async {
+    switch (view) {
+      case PhotoScreen.gallery:
+        await _push<void>(context, (context) => GalleryScreen(views: this, source: source, title: title));
+      case PhotoScreen.map:
+        await _push<void>(
+          context,
+          // It has no app bar either (GAL-35), and the keyboard does not move the map.
+          (context) =>
+              Scaffold(resizeToAvoidBottomInset: false, body: SafeArea(bottom: false, child: buildMap(source))),
+        );
+      case PhotoScreen.viewer:
+        final PhotoList list;
+        try {
+          list = await services.photos.photos(source, SortOrder.initial);
+        } on Exception catch (e, s) {
+          _log.severe('The photos could not be read', e, s);
+          if (context.mounted) _say(context, AppLocalizations.of(context).photosFailed);
+          return;
+        }
+        if (!context.mounted) return;
+        if (list.isEmpty) return _say(context, AppLocalizations.of(context).nothingToShow);
+        openViewer(context, list, 0, source: source, order: SortOrder.initial, scope: Object());
+    }
+  }
+
+  @override
+  Future<void> choose(BuildContext context, PhotoFilter filter, {required String title}) async {
+    final photos = services.photos;
+    final texts = AppLocalizations.of(context);
+    final active = activeFilter();
+    final all = FilteredPhotos(filter);
+    ChosenPhotos? within;
+    final choices = <(PhotoSource, int count, int onMap)>[];
+    try {
+      final ids = (await photos.photos(all, SortOrder.initial)).ids;
+      choices.add((all, ids.length, (await photos.positions(all)).length));
+      if (!active.isEmpty) {
+        final fitting = (await photos.photos(FilteredPhotos(active), SortOrder.initial)).ids.toSet();
+        final both = [
+          for (final id in ids)
+            if (fitting.contains(id)) PhotoId(id),
+        ];
+        // Only if it makes a difference (FOL-15).
+        if (both.isNotEmpty && both.length != ids.length) {
+          within = ChosenPhotos.of(both);
+          choices.add((within, both.length, (await photos.positions(within)).length));
+        }
+      }
+    } on Exception catch (e, s) {
+      _log.severe('The photos could not be counted', e, s);
+      if (context.mounted) _say(context, texts.photosFailed);
+      return;
+    }
+    if (!context.mounted) return;
+    final chosen = await showMenuSheet<(PhotoSource, PhotoScreen)>(
+      context,
+      title: title,
+      children: [
+        for (final (source, count, onMap) in choices) ...[
+          if (source == within)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 4),
+              child: Text(texts.withinFilter, style: Theme.of(context).textTheme.titleSmall),
+            ),
+          for (final (view, icon, name, number) in [
+            (PhotoScreen.gallery, Icons.grid_view, texts.viewGallery, count),
+            (PhotoScreen.map, Icons.map_outlined, texts.tabMap, onMap),
+            (PhotoScreen.viewer, Icons.fullscreen, texts.viewViewer, count),
+          ])
+            Builder(
+              builder: (context) => ListTile(
+                leading: Icon(icon),
+                title: Text(name),
+                trailing: Text('$number'),
+                enabled: number > 0,
+                onTap: () => Navigator.pop(context, (source, view)),
+              ),
+            ),
+        ],
+      ],
+    );
+    if (chosen == null || !context.mounted) return;
+    await open(context, chosen.$2, chosen.$1, title: title);
+  }
+
+  /// The filter of the map picker is its own, and has no "Show in map".
+  Future<PhotoFilter?> _editMapFilter(BuildContext context, PhotoFilter filter) =>
+      filters.edit(context, filter, order: () async => SortOrder.initial, hasMap: false);
+
+  /// Lets the user choose a position on the map (EDT-8).
+  Future<(double, double)?> pickPosition(
+    BuildContext context, {
+    required (double, double)? position,
+    required List<PhotoId> edited,
+  }) async {
+    final chosen = await _push<Object?>(
+      context,
+      (context) => MapPickerScreen.point(
+        photos: services.photos,
+        places: services.places,
+        location: services.location,
+        surface: services.map,
+        actions: services.actions,
+        views: this,
+        store: services.mapMemory,
+        editFilter: _editMapFilter,
+        position: position,
+        edited: edited,
+      ),
+    );
+    return chosen is ChosenPoint ? (chosen.latitude, chosen.longitude) : null;
+  }
+
+  /// Lets the user choose an area on the map (14.1).
+  Future<PhotoArea?> pickArea(BuildContext context, PhotoArea area) async {
+    final chosen = await _push<Object?>(
+      context,
+      (context) => MapPickerScreen.area(
+        photos: services.photos,
+        places: services.places,
+        location: services.location,
+        surface: services.map,
+        actions: services.actions,
+        views: this,
+        store: services.mapMemory,
+        editFilter: _editMapFilter,
+        area: area,
+      ),
+    );
+    return chosen is PhotoArea ? chosen : null;
+  }
+
+  /// Lets the user take the position of a photo (EDT-8).
+  Future<(double, double)?> pickPositionOfPhoto(BuildContext context) async {
+    final photo = await _push<PhotoId>(
+      context,
+      (screen) => GalleryScreen(
+        views: this,
+        source: const FilteredPhotos(withPosition),
+        title: AppLocalizations.of(context).choosePhoto,
+        isPicking: true,
+      ),
+    );
+    if (photo == null) return null;
+    final found = await services.photos.positions(ChosenPhotos.of([photo]));
+    return found.isEmpty ? null : (found.latitudes.first, found.longitudes.first);
+  }
+}
+
+/// Fits every photo with a position.
+const withPosition = PhotoFilter(area: PhotoArea(south: -90, north: 90));

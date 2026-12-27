@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/app/app_photo_views.dart';
 import 'package:simplyphoto/app/photo_tasks.dart';
 import 'package:simplyphoto/app/remembered_folder.dart';
 import 'package:simplyphoto/app/services.dart';
@@ -12,14 +13,23 @@ import 'package:simplyphoto/features/folders/destination_screen.dart';
 import 'package:simplyphoto/features/tags/tag_picker_controller.dart';
 import 'package:simplyphoto/features/tags/tag_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/photo_views.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
 
 /// [PhotoCommands] of the app: puts the editors, the long tasks and their messages together.
 class AppPhotoCommands implements PhotoCommands {
   /// Creates the commands.
-  AppPhotoCommands({required this.services, required this.askForFiles, required this.screen, required this.onSettings});
+  AppPhotoCommands({
+    required this.services,
+    required this.askForFiles,
+    required this.screen,
+    required this.onSettings,
+    required this.onHidden,
+    required this._views,
+  });
 
   static final _log = Logger('AppPhotoCommands');
 
@@ -37,6 +47,12 @@ class AppPhotoCommands implements PhotoCommands {
 
   /// Opens the settings.
   final VoidCallback onSettings;
+
+  /// Called after photos were deleted or moved into a hidden folder.
+  final Future<void> Function() onHidden;
+
+  /// Made later than this, as they need each other.
+  final AppPhotoViews Function() _views;
 
   PhotoRepository get _photos => services.photos;
   late final _tasks = PhotoTasks(services: services, askForFiles: askForFiles, screen: screen);
@@ -104,6 +120,7 @@ class AppPhotoCommands implements PhotoCommands {
         photos: _photos,
         list: services.tagList,
         changeEverywhere: _changeTagEverywhere,
+        onShowIn: _showIn,
         ids: ids,
         note: _noteFor(others, ids.length, texts),
       ),
@@ -149,26 +166,46 @@ class AppPhotoCommands implements PhotoCommands {
         onSettings: onSettings,
         histories: services.histories,
         pickTag: pickTag,
+        pickOnMap: (context, position) => _views().pickPosition(context, position: position, edited: ids),
+        pickFromPhoto: _views().pickPositionOfPhoto,
         pickTags: (context, tags) => _open<TagChoice>(
           context,
           (context) => TagPickerScreen.forText(
             photos: _photos,
             list: services.tagList,
             changeEverywhere: _changeTagEverywhere,
+            onShowIn: _showIn,
             current: tags,
           ),
         ),
       ),
     );
-    if (change == null || !context.mounted) return false;
+    if (change == null) return false;
+    // The next photo may have been taken there too (EDT-9).
+    if (change.position?.place case final place?) {
+      final memory = await services.mapMemory.read();
+      await services.mapMemory.write(memory.using(place));
+    }
+    if (!context.mounted) return false;
     return _begin(context, ids, change);
   }
+
+  Future<void> _showIn(BuildContext context, PhotoFilter filter) =>
+      _views().choose(context, filter, title: describeFilter(filter, AppLocalizations.of(context)));
+
+  @override
+  Future<void> showInMap(BuildContext context, List<PhotoId> ids) =>
+      _views().open(context, PhotoScreen.map, ChosenPhotos.of(ids), title: '');
 
   /// Lets the user choose one tag (TAG-17).
   Future<String?> pickTag(BuildContext context) => _open<String>(
     context,
-    (context) =>
-        TagPickerScreen.single(photos: _photos, list: services.tagList, changeEverywhere: _changeTagEverywhere),
+    (context) => TagPickerScreen.single(
+      photos: _photos,
+      list: services.tagList,
+      changeEverywhere: _changeTagEverywhere,
+      onShowIn: _showIn,
+    ),
   );
 
   /// Says that the change of [others] among [total] photos stays in the library (EDT-14).
@@ -289,6 +326,7 @@ class AppPhotoCommands implements PhotoCommands {
         ),
         if (isHidden && report.done > 0) texts.photosNowHidden(name),
       ].join('. '),
+      after: isHidden && !isCopy ? (_) => onHidden() : null,
     );
   }
 
@@ -336,6 +374,7 @@ class AppPhotoCommands implements PhotoCommands {
       message: (report) => _messageOf(report, texts, all: texts.photosDeleted, some: texts.photosDeletedOf),
       // An album whose photos are still there is still needed.
       after: (report) async {
+        await onHidden();
         if (report.done != report.total) return;
         try {
           await album?.remove();

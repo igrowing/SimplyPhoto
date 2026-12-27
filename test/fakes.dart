@@ -2,16 +2,20 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/platform/access_service.dart';
+import 'package:simplyphoto/platform/address_service.dart';
+import 'package:simplyphoto/platform/location_service.dart';
+import 'package:simplyphoto/platform/map_surface.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/photo_views.dart';
 
 /// A PNG of one pixel.
 final Uint8List onePixel = base64Decode(
@@ -209,6 +213,40 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<Uint8List?> animation(PhotoId id) async => null;
 
+  /// Street addresses of photos.
+  final addresses = <int, String>{};
+
+  /// Positions of photos come from [metadata].
+  @override
+  Future<PhotoPositions> positions(PhotoSource source) async {
+    sources.add(source);
+    final ids = [
+      for (final id in switch (source) {
+        ChosenPhotos(:final ids) => ids,
+        FilteredPhotos(:final filter) when !filter.isEmpty => filtered,
+        _ => this.ids,
+      })
+        if (metadata[id]?.latitude != null) id,
+    ];
+    return PhotoPositions(
+      ids: Int64List.fromList(ids),
+      latitudes: Float64List.fromList([for (final id in ids) metadata[id]?.latitude ?? 0]),
+      longitudes: Float64List.fromList([for (final id in ids) metadata[id]?.longitude ?? 0]),
+    );
+  }
+
+  @override
+  Future<void> saveAddress(PhotoId id, String address) async {
+    addresses[id.value] = address;
+    changed.add(null);
+  }
+
+  @override
+  Future<bool> hasAddresses() async => addresses.isNotEmpty;
+
+  @override
+  Future<void> deleteAddresses() async => addresses.clear();
+
   /// What is known about photos, by their number.
   final metadata = <int, PhotoMetadata>{};
   final metadataChanges = <(List<int>, MetadataChange)>[];
@@ -232,6 +270,8 @@ class FakePhotos implements PhotoRepository {
       taken: known.taken,
       latitude: known.latitude,
       longitude: known.longitude,
+      place: known.latitude == null ? null : const PlaceNames(town: 'Siena', region: 'Tuscany', country: 'Italy'),
+      address: addresses[id.value],
       rating: known.rating,
       tags: _tagsOf(id.value),
     );
@@ -558,7 +598,11 @@ class FakePhotos implements PhotoRepository {
     if (source case AlbumPhotos(album: FolderAlbumId(:final folder)) when emptyFolders.contains(folder.key)) {
       return PhotoList.empty();
     }
-    final ids = source.isRecycleBin ? bin.keys.toList() : (source is FilteredPhotos ? filtered : this.ids);
+    final ids = switch (source) {
+      ChosenPhotos(:final ids) => ids.where(this.ids.contains).toList(),
+      FilteredPhotos() => filtered,
+      _ => source.isRecycleBin ? bin.keys.toList() : this.ids,
+    };
     return PhotoList(
       ids: Int64List.fromList(ids),
       kinds: Uint8List.fromList([for (final id in ids) videos.contains(id) ? 1 : 0]),
@@ -573,6 +617,183 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<Uint8List> preview(PhotoId id, int size) async =>
       unreadable.contains(id.value) ? throw const PhotoUnavailable('test') : onePixel;
+}
+
+/// Knows Siena and Rome.
+class FakePlaces implements PlaceFinder {
+  String list = 'one';
+  final asked = <String>[];
+  final _renamed = StreamController<void>.broadcast();
+
+  static const _towns = [
+    (43.32, 11.33, PlaceNames(town: 'Siena', region: 'Tuscany', country: 'Italy')),
+    (41.9, 12.5, PlaceNames(town: 'Rome', region: 'Lazio', country: 'Italy')),
+  ];
+
+  @override
+  String get language => _language;
+  String _language = 'en';
+  @override
+  set language(String value) {
+    _language = value;
+    _renamed.add(null);
+  }
+
+  @override
+  Stream<void> get renamed => _renamed.stream;
+
+  @override
+  Future<String> stamp() async => list;
+
+  @override
+  Future<List<int?>> nearestTowns(PhotoPositions photos) async {
+    asked.add('towns ${photos.length}');
+    return [
+      for (var i = 0; i < photos.length; i++)
+        switch (_towns.indexWhere(
+          (town) => distanceBetween(town.$1, town.$2, photos.latitudes[i], photos.longitudes[i]) <= townDistance,
+        )) {
+          -1 => null,
+          final town => town,
+        },
+    ];
+  }
+
+  @override
+  Future<List<PlaceNames>> namesOfTowns(List<int> towns, {bool isEnglish = false}) async => [
+    for (final town in towns)
+      if (language == 'it' && !isEnglish && town == 1)
+        const PlaceNames(town: 'Roma', region: 'Lazio', country: 'Italia')
+      else
+        _towns[town].$3,
+  ];
+
+  @override
+  Future<void> prepareSearch() async => asked.add('prepare');
+
+  @override
+  Future<List<PlaceHit>> search(String text, {required int limit}) async {
+    asked.add('search $text');
+    return [
+      for (final (latitude, longitude, names) in _towns)
+        if (names.town?.toLowerCase().startsWith(text.toLowerCase()) ?? false)
+          PlaceHit(names: names, area: areaAround(latitude, longitude, 3000)),
+    ];
+  }
+}
+
+/// Answers what the test says.
+class FakeAddresses implements AddressService {
+  final asked = <String>[];
+  String? street = 'Via Roma 12';
+  Object? failure;
+
+  /// Holds the answer back.
+  Future<void>? wait;
+
+  @override
+  Future<String?> streetAt(double latitude, double longitude, {required String language}) async {
+    asked.add('$latitude $longitude $language');
+    await wait;
+    if (failure case final failure?) throw failure;
+    return street;
+  }
+}
+
+class FakeLocation implements LocationService {
+  /// One for each time somebody began to listen.
+  final followers = <StreamController<LocationState>>[];
+
+  bool get isFollowed => followers.isNotEmpty && followers.last.hasListener;
+
+  @override
+  Stream<LocationState> follow() {
+    final controller = StreamController<LocationState>();
+    followers.add(controller);
+    return controller.stream;
+  }
+}
+
+/// A map without images. It moves at once.
+class FakeMap implements MapSurface, MapControl {
+  bool isPossible = true;
+
+  /// How often a map was put on the screen.
+  int starts = 0;
+  MapSurfaceView? view;
+  MapCamera? camera;
+
+  @override
+  Future<bool> isSupported() async => isPossible;
+
+  @override
+  Widget build(MapSurfaceView view) {
+    this.view = view;
+    return _FakeMapWidget(this, view);
+  }
+
+  @override
+  Future<void> moveTo(MapCamera camera, {required bool isAnimated}) async {
+    this.camera = camera;
+    view?.onCamera(camera);
+  }
+}
+
+class _FakeMapWidget extends StatefulWidget {
+  const _FakeMapWidget(this.map, this.view);
+
+  final FakeMap map;
+  final MapSurfaceView view;
+
+  @override
+  State<_FakeMapWidget> createState() => _FakeMapWidgetState();
+}
+
+class _FakeMapWidgetState extends State<_FakeMapWidget> {
+  @override
+  void initState() {
+    super.initState();
+    widget.map
+      ..starts += 1
+      ..camera = widget.view.start;
+    widget.view.onReady(widget.map);
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => GestureDetector(
+      key: const ValueKey('map'),
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (details) {
+        final (latitude, longitude) = (widget.map.camera ?? widget.view.start).positionAt(
+          details.localPosition.dx,
+          details.localPosition.dy,
+          width: box.maxWidth,
+          height: box.maxHeight,
+        );
+        widget.view.onTap(latitude, longitude);
+      },
+    ),
+  );
+}
+
+/// Remembers what is to be shown.
+class FakeViews implements PhotoViews {
+  final calls = <String>[];
+
+  static String _name(PhotoSource source) => switch (source) {
+    ChosenPhotos(:final ids) => ids.join(' '),
+    FilteredPhotos(:final filter) => '${filter.toJson()}',
+    _ => '$source',
+  };
+
+  @override
+  Future<void> open(BuildContext context, PhotoScreen view, PhotoSource source, {required String title}) async =>
+      calls.add('${view.name}: ${_name(source)}');
+
+  @override
+  Future<void> choose(BuildContext context, PhotoFilter filter, {required String title}) async =>
+      calls.add('choose: ${filter.toJson()}');
 }
 
 class FakeActions implements PhotoActions {
@@ -620,6 +841,20 @@ class FakeActions implements PhotoActions {
 
   @override
   Future<void> keepScreenOn({required bool on}) async => calls.add('screen on $on');
+
+  bool hasOtherApp = true;
+
+  @override
+  Future<bool> openInMapApp(double latitude, double longitude) async {
+    calls.add('map app $latitude $longitude');
+    return hasOtherApp;
+  }
+
+  @override
+  Future<bool> openPage(Uri page) async {
+    calls.add('page $page');
+    return hasOtherApp;
+  }
 }
 
 class MemoryFile implements TextFile {
@@ -655,6 +890,17 @@ class FakeCommands implements PhotoCommands {
 
   @override
   Future<bool> editProperties(BuildContext context, List<PhotoId> ids) => _call('properties', ids);
+
+  /// The screen that a map opens, if any.
+  Widget? mapScreen;
+
+  @override
+  Future<void> showInMap(BuildContext context, List<PhotoId> ids) async {
+    await _call('map', ids);
+    final screen = mapScreen;
+    if (screen == null || !context.mounted) return;
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (context) => screen));
+  }
 
   @override
   Future<bool> copy(BuildContext context, List<PhotoId> ids) => _call('copy', ids);

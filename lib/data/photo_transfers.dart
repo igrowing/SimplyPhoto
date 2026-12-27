@@ -42,7 +42,7 @@ class PhotoTransfers {
   static const _noteKey = 'files.transfer';
   static const _copied =
       'kind, mime_type, size, width, height, duration, modified, index_taken, taken, latitude, longitude, rating, '
-      'metadata_read, seen, title, description, known, taken_entered, marks';
+      'metadata_read, seen, title, description, known, taken_entered, marks, town, address';
 
   final SqliteDatabase _db;
   final RecycleBin _bin;

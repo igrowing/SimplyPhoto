@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 
 /** Keeps the app alive while a long task runs, and shows how far it is. The work itself is done in Dart. */
 class TaskService : Service() {
@@ -31,6 +32,7 @@ class TaskService : Service() {
             startForeground(ID, notification)
         }
         isRunning = true
+        keepAwake(this)
         if (isStopping) stopSelf()
     }
 
@@ -39,6 +41,8 @@ class TaskService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        awake?.release()
+        awake = null
         super.onDestroy()
     }
 
@@ -56,9 +60,24 @@ class TaskService : Service() {
         /** Whether the task ended before the service had begun. Stopping it then would crash the app. */
         private var isStopping = false
 
+        /** Without it the phone would sleep while the screen is off, and the task would stand still (OPS-11). */
+        private var awake: PowerManager.WakeLock? = null
+
+        /** Longer than the pause between two steps of a task. If the task hangs, the phone may sleep again. */
+        private const val AWAKE_TIME = 10 * 60 * 1000L
+
+        private fun keepAwake(context: Context) {
+            val lock = awake ?: context.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SimplyPhoto:task")
+                .apply { setReferenceCounted(false) }
+            awake = lock
+            lock.acquire(AWAKE_TIME)
+        }
+
         fun update(context: Context, values: Bundle) {
             isStopping = false
             if (isRunning) {
+                keepAwake(context)
                 context.getSystemService(NotificationManager::class.java).notify(ID, build(context, values))
             } else {
                 context.startForegroundService(Intent(context, TaskService::class.java).putExtras(values))

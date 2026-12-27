@@ -34,6 +34,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static final _log = Logger('SettingsScreen');
 
   bool _isRebuilding = false;
+  bool _hasAddresses = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_findAddresses());
+  }
 
   AppSettings get _settings => widget.settings;
 
@@ -66,6 +73,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ],
     );
     if (chosen != null) await set(chosen.$1);
+  }
+
+  Future<void> _findAddresses() async {
+    try {
+      final hasAddresses = await widget.photos.hasAddresses();
+      if (mounted) setState(() => _hasAddresses = hasAddresses);
+    } on Exception catch (e, s) {
+      _log.severe('It is not known whether there are addresses', e, s);
+    }
+  }
+
+  Future<void> _deleteAddresses() async {
+    final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    await widget.photos.deleteAddresses();
+    messenger.showSnackBar(SnackBar(content: Text(texts.addressesDeleted)));
+    await _findAddresses();
   }
 
   Future<void> _rebuild() async {
@@ -207,6 +230,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: Text(texts.deselectAfterAction),
                 value: _settings.deselectsAfterAction,
                 onChanged: (value) => unawaited(_settings.setDeselectsAfterAction(value: value)),
+              ),
+              _Group(texts.groupAddresses),
+              SwitchListTile(
+                title: Text(texts.lookUpAddresses),
+                subtitle: Text(texts.lookUpAddressesHint),
+                value: _settings.looksUpAddresses ?? false,
+                onChanged: (value) => unawaited(_settings.setLooksUpAddresses(value: value)),
+              ),
+              ListTile(
+                title: Text(texts.deleteAddresses),
+                enabled: _hasAddresses,
+                onTap: () => unawaited(_deleteAddresses()),
               ),
               _Group(texts.groupMaintenance),
               ListTile(

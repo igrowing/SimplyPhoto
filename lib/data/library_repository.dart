@@ -40,12 +40,17 @@ class LibraryRepository implements PhotoRepository {
     required this._index,
     required this._updater,
     required this._recycleBin,
+    this._places,
     this._readCameraData = readCameraDataFile,
     this._writeFile = writeMetadataFile,
     this._checkFiles = checkWritableFiles,
     this._now = DateTime.now,
   }) {
     _updates = _updater.changes.listen(_changes.add);
+    _renames = _places?.renamed.listen((_) {
+      _townNames.clear();
+      _changes.add(null);
+    });
   }
 
   static final _log = Logger('LibraryRepository');
@@ -54,6 +59,7 @@ class LibraryRepository implements PhotoRepository {
   final MediaIndex _index;
   final LibraryUpdater _updater;
   final RecycleBin _recycleBin;
+  final PlaceFinder? _places;
   final DateTime Function() _now;
   late final _transfers = PhotoTransfers(_db, _recycleBin);
   final Future<CameraData> Function(String path) _readCameraData;
@@ -61,6 +67,8 @@ class LibraryRepository implements PhotoRepository {
   final Future<Map<int, FailureReason>> Function(List<String> paths) _checkFiles;
   final _changes = StreamController<void>.broadcast();
   late final StreamSubscription<void> _updates;
+  late final StreamSubscription<void>? _renames;
+  final _townNames = <int, PlaceNames>{};
   LibraryOptions _options = const LibraryOptions();
 
   @override
@@ -79,6 +87,7 @@ class LibraryRepository implements PhotoRepository {
   /// Stops following the updater.
   Future<void> dispose() async {
     await _updates.cancel();
+    await _renames?.cancel();
     await _changes.close();
   }
 
@@ -114,8 +123,121 @@ class LibraryRepository implements PhotoRepository {
     );
   };
 
+  @override
+  Future<PhotoPositions> positions(PhotoSource source) async {
+    final (shown, hidden) = await _shown();
+    final (where, chosen) = await _condition(source);
+    final sql =
+        'SELECT id, latitude, longitude FROM photo WHERE $shown AND $where AND latitude IS NOT NULL ORDER BY id';
+    final columns = await _db.readLock((tx) => tx.computeWithDatabase(_packPositions(sql, [...hidden, ...chosen])));
+    return PhotoPositions(ids: columns.$1, latitudes: columns.$2, longitudes: columns.$3);
+  }
+
+  static Future<(Int64List, Float64List, Float64List)> Function(CommonDatabase) _packPositions(
+    String sql,
+    List<Object?> parameters,
+  ) => (db) async {
+    final rows = db.select(sql, parameters).rows;
+    return (
+      Int64List.fromList([for (final row in rows) row[0]! as int]),
+      Float64List.fromList([for (final row in rows) row[1]! as double]),
+      Float64List.fromList([for (final row in rows) row[2]! as double]),
+    );
+  };
+
+  /// The names of [towns] in the language of the user.
+  Future<Map<int, PlaceNames>> _namesOf(Iterable<int> towns) async {
+    final missing = {
+      for (final town in towns)
+        if (town >= 0 && !_townNames.containsKey(town)) town,
+    }.toList();
+    final places = _places;
+    if (places != null && missing.isNotEmpty) {
+      _townNames.addAll(Map.fromIterables(missing, await places.namesOfTowns(missing)));
+    }
+    return _townNames;
+  }
+
+  Future<List<int>> _usedTowns() async => [
+    for (final row in await _db.getAll('SELECT DISTINCT town FROM photo WHERE town >= 0')) row['town'] as int,
+  ];
+
+  /// What a search finds a town by: its names in the language of the user and in English (AUT-21).
+  Future<Map<int, String>> _townTexts() async {
+    final places = _places;
+    final towns = await _usedTowns();
+    if (places == null || towns.isEmpty) return const {};
+    final (own, english) = await (_namesOf(towns), places.namesOfTowns(towns, isEnglish: true)).wait;
+    return {
+      for (final (i, town) in towns.indexed) town: [...?own[town]?.parts, ...english[i].parts].join('\n'),
+    };
+  }
+
+  /// The address at a position, or the nearest one within [addressDistance] (AUT-24).
+  Future<({int id, String text})?> _addressAt(double latitude, double longitude) async {
+    ({int id, String text})? nearest;
+    var distance = addressDistance;
+    for (final row in await _rowsAround('address', latitude, longitude)) {
+      final next = distanceBetween(latitude, longitude, row['latitude'] as double, row['longitude'] as double);
+      if (next <= distance) (nearest, distance) = ((id: row['id'] as int, text: row['text'] as String), next);
+    }
+    return nearest;
+  }
+
+  /// The rows of [table] whose position is at most [addressDistance] away, and some more.
+  Future<List<Map<String, dynamic>>> _rowsAround(String table, double latitude, double longitude) {
+    final area = areaAround(latitude, longitude, addressDistance);
+    final (west, east) = (area.west ?? -180, area.east ?? 180);
+    return _db.getAll(
+      'SELECT * FROM $table WHERE latitude BETWEEN ? AND ? '
+      'AND ${west <= east ? 'longitude BETWEEN ? AND ?' : '(longitude >= ? OR longitude <= ?)'}',
+      [area.south, area.north, west, east],
+    );
+  }
+
+  @override
+  Future<void> saveAddress(PhotoId id, String address) async {
+    final row = await _db.getOptional('SELECT latitude, longitude FROM photo WHERE id = ?', [id.value]);
+    // The position may have been taken away meanwhile.
+    if ((row?['latitude'], row?['longitude']) case (final double latitude, final double longitude)) {
+      final near = [
+        for (final other in await _rowsAround('photo', latitude, longitude))
+          if ((other['latitude'], other['longitude']) case (final double otherLatitude, final double otherLongitude)
+              when other['id'] == id.value ||
+                  other['address'] == null &&
+                      distanceBetween(latitude, longitude, otherLatitude, otherLongitude) <= addressDistance)
+            other['id'] as int,
+      ];
+      await _db.writeTransaction((tx) async {
+        final added = await tx.execute(
+          'INSERT INTO address (latitude, longitude, text) VALUES (?, ?, ?) RETURNING id',
+          [latitude, longitude, address],
+        );
+        await tx.execute('UPDATE photo SET address = ? WHERE id IN (SELECT value FROM json_each(?))', [
+          added.first['id'],
+          jsonEncode(near),
+        ]);
+      });
+      _changes.add(null);
+    }
+  }
+
+  @override
+  Future<bool> hasAddresses() async => await _db.getOptional('SELECT 1 FROM address LIMIT 1') != null;
+
+  @override
+  Future<void> deleteAddresses() async {
+    await _db.writeTransaction((tx) async {
+      await tx.execute('UPDATE photo SET address = NULL WHERE address IS NOT NULL');
+      await tx.execute('DELETE FROM address');
+    });
+    _changes.add(null);
+  }
+
   Future<Condition> _condition(PhotoSource source) async {
     switch (source) {
+      case ChosenPhotos(:final ids):
+        return ('id IN (SELECT value FROM json_each(?))', [jsonEncode(ids)]);
       case FilteredPhotos(:final filter):
         return _filterCondition(filter);
       case AlbumPhotos(album: SavedAlbumId(:final key)):
@@ -155,7 +277,9 @@ class LibraryRepository implements PhotoRepository {
       }
     }
     if (place.trim().isNotEmpty || filter.words.trim().isNotEmpty) {
-      final ids = await _db.readLock((tx) => tx.computeWithDatabase(idsWithText(place: place, words: filter.words)));
+      final townNames = filter.words.trim().isEmpty ? const <int, String>{} : await _townTexts();
+      final find = idsWithText(place: place, words: filter.words, townNames: townNames);
+      final ids = await _db.readLock((tx) => tx.computeWithDatabase(find));
       conditions.add(('id IN (SELECT value FROM json_each(?))', [jsonEncode(ids)]));
     }
     return (
@@ -185,23 +309,29 @@ class LibraryRepository implements PhotoRepository {
     final (shown, parameters) = await _shown();
     final sql =
         'SELECT folder, path, CASE WHEN marks > 0 THEN '
-        '(SELECT group_concat(tag, char(31)) FROM photo_tag WHERE photo_id = photo.id) END '
+        '(SELECT group_concat(tag, char(31)) FROM photo_tag WHERE photo_id = photo.id) END, town '
         'FROM photo WHERE $shown';
-    return _db.readLock((tx) => tx.computeWithDatabase(_collectWords(sql, parameters)));
+    final names = await _namesOf(await _usedTowns());
+    final places = {for (final MapEntry(:key, :value) in names.entries) key: value.parts};
+    return _db.readLock((tx) => tx.computeWithDatabase(_collectWords(sql, parameters, places)));
   }
 
-  static Future<List<SearchWord>> Function(CommonDatabase) _collectWords(String sql, List<Object?> parameters) =>
-      (db) async {
-        final collector = WordCollector();
-        for (final row in db.select(sql, parameters).rows) {
-          collector.add(
-            folder: row[0]! as String,
-            name: p.posix.basename(row[1]! as String),
-            tags: (row[2] as String?)?.split('\u001F') ?? const [],
-          );
-        }
-        return collector.words;
-      };
+  static Future<List<SearchWord>> Function(CommonDatabase) _collectWords(
+    String sql,
+    List<Object?> parameters,
+    Map<int, List<String>> places,
+  ) => (db) async {
+    final collector = WordCollector();
+    for (final row in db.select(sql, parameters).rows) {
+      collector.add(
+        folder: row[0]! as String,
+        name: p.posix.basename(row[1]! as String),
+        tags: (row[2] as String?)?.split('\u001F') ?? const [],
+        places: places[row[3]] ?? const [],
+      );
+    }
+    return collector.words;
+  };
 
   @override
   Future<Map<DateTime, int>> days({required bool byTaken}) async {
@@ -877,7 +1007,10 @@ class LibraryRepository implements PhotoRepository {
         return NameValue(p.posix.split(path).reversed.take(2).toList().reversed.join('/'));
       case SortField.place:
         final (latitude, longitude) = (row['latitude'] as double?, row['longitude'] as double?);
-        return latitude == null || longitude == null ? null : PlaceValue(latitude, longitude);
+        if (latitude == null || longitude == null) return null;
+        final (place, address) = await _placeOf(row, looksAround: false);
+        final parts = [?address, ...?place?.parts];
+        return PlaceValue(latitude, longitude, name: parts.isEmpty ? null : parts.take(2).join(', '));
       case SortField.rating:
         return RatingValue(row['rating'] as int? ?? 0);
       case SortField.width:
@@ -887,6 +1020,22 @@ class LibraryRepository implements PhotoRepository {
         final size = row['size'] as int?;
         return size == null ? null : SizeValue(size);
     }
+  }
+
+  /// Town and address of a photo. The address may be that of another photo taken nearby.
+  Future<(PlaceNames?, String?)> _placeOf(Map<String, dynamic> row, {required bool looksAround}) async {
+    final town = row['town'] as int?;
+    final names = town == null || town < 0 ? null : (await _namesOf([town]))[town];
+    if (row['address'] case final int id) {
+      final known = await _db.getOptional('SELECT text FROM address WHERE id = ?', [id]);
+      return (names, known?['text'] as String?);
+    }
+    if ((row['latitude'], row['longitude']) case (final double latitude, final double longitude) when looksAround) {
+      final near = await _addressAt(latitude, longitude);
+      if (near != null) await _db.execute('UPDATE photo SET address = ? WHERE id = ?', [near.id, row['id']]);
+      return (names, near?.text);
+    }
+    return (names, null);
   }
 
   @override
@@ -951,7 +1100,7 @@ class LibraryRepository implements PhotoRepository {
   @override
   Future<PhotoDetails?> details(PhotoId id) async {
     final row = await _db.getOptional(
-      'SELECT id, volume, path, origin, kind, size, width, height, modified, media_id, $metadataColumns '
+      'SELECT id, volume, path, origin, kind, size, width, height, modified, media_id, town, address, $metadataColumns '
       'FROM photo WHERE id = ?',
       [id.value],
     );
@@ -965,10 +1114,11 @@ class LibraryRepository implements PhotoRepository {
     };
     final modified = positive('modified');
     // A deleted photo is shown with the place it goes back to.
-    final place = row['origin'] as String? ?? path;
+    final file = row['origin'] as String? ?? path;
+    final (place, address) = await _placeOf(row, looksAround: true);
     return PhotoDetails(
-      folder: p.posix.dirname(place) == '.' ? '' : p.posix.dirname(place),
-      name: p.posix.basename(place),
+      folder: p.posix.dirname(file) == '.' ? '' : p.posix.dirname(file),
+      name: p.posix.basename(file),
       size: row['size'] as int?,
       width: positive('width'),
       height: positive('height'),
@@ -976,6 +1126,8 @@ class LibraryRepository implements PhotoRepository {
       modified: modified == null ? null : DateTime.fromMillisecondsSinceEpoch(modified * 1000),
       latitude: metadata.latitude,
       longitude: metadata.longitude,
+      place: place,
+      address: address,
       title: metadata.title,
       description: metadata.description,
       tags: metadata.tags ?? const [],

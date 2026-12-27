@@ -183,6 +183,24 @@ class FilterController extends ChangeNotifier {
     _set(to, range.to == null ? '' : formatDay(range.to!));
   }
 
+  /// Uses [area] of the map, to a metre.
+  void setArea(PhotoArea area) {
+    String degrees(double? value) => value == null ? '' : '${double.parse(value.toStringAsFixed(5))}';
+    _isWithoutPosition = false;
+    _set(FilterField.south, degrees(area.south));
+    _set(FilterField.north, degrees(area.north));
+    _set(FilterField.west, degrees(area.west));
+    _set(FilterField.east, degrees(area.east));
+  }
+
+  /// The area in the fields, as far as it can be read.
+  PhotoArea get area => PhotoArea(
+    south: parseDegrees(text(FilterField.south), isLatitude: true),
+    north: parseDegrees(text(FilterField.north), isLatitude: true),
+    west: parseDegrees(text(FilterField.west), isLatitude: false),
+    east: parseDegrees(text(FilterField.east), isLatitude: false),
+  );
+
   static final _comma = RegExp('[,;\n]');
 
   void _onTyped() {

@@ -102,11 +102,41 @@ void main() {
     expect((await details('a.jpg')).tags, ['favorite']);
   });
 
+  /// Takes away what version 4 added.
+  void removeVersion4(sqlite.Database db) => db
+    ..execute('DROP TABLE address')
+    ..execute('DROP INDEX photo_position')
+    ..execute('DROP INDEX photo_without_town')
+    ..execute('ALTER TABLE photo DROP COLUMN town')
+    ..execute('ALTER TABLE photo DROP COLUMN address')
+    ..execute('DELETE FROM _migrations WHERE id = 4');
+
+  test('NFR-18 the library of 0.1.10 is upgraded, keeps its photos and has room for places', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion4(old);
+    old
+      ..execute("INSERT INTO setting VALUES ('index.state', 'x')")
+      ..execute('''
+        INSERT INTO photo (media_id, volume, path, folder, kind, modified, latitude, longitude, seen)
+        VALUES (7, 'primary', 'a.jpg', '', 0, 5, 43.3, 11.3, 1)''')
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final row = await upgraded.get('SELECT * FROM photo');
+    expect((row['latitude'], row['town'], row['address']), (43.3, null, null));
+    expect(await upgraded.getAll('SELECT * FROM address'), isEmpty);
+    expect((await upgraded.get('SELECT value FROM setting'))['value'], 'x', reason: 'nothing is read again');
+    await upgraded.close();
+  });
+
   test('NFR-18 the library of 0.0.9 is upgraded, keeps its photos and reads the media index again', () async {
     final path = p.join(folder.path, 'old.db');
     await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion4(old);
     // What version 3 added is taken away again.
-    sqlite.sqlite3.open(path)
+    old
       ..execute('DROP INDEX photo_bin')
       ..execute('ALTER TABLE photo DROP COLUMN origin')
       ..execute('ALTER TABLE photo DROP COLUMN expires')
