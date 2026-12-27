@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 
 /// Looks up addresses with the service of the phone (AUT-20).
 ///
-/// The position goes to that service, so it may only be asked after the user agreed (AUT-22).
+/// The position goes to that service, so it is not asked if the user switched that off (AUT-22).
 abstract interface class AddressService {
   /// Street and number at a position, in the language with the tag [language]. `null` if there is none. Throws a
   /// [PlatformException] if the service fails, for example without internet.

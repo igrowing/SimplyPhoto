@@ -33,7 +33,7 @@ void main() {
   File file(String path) => File(p.join(root.path, path));
 
   /// The index lists what is on the disk, as after a scan. Files keep their ids.
-  void fillIndex() {
+  void fillIndex({bool hasExpiry = true}) {
     index.rows = [];
     for (final MapEntry(key: volume, value: base) in {'primary': root, '1234-ABCD': card}.entries) {
       for (final file in base.listSync(recursive: true).whereType<File>()) {
@@ -50,7 +50,7 @@ void main() {
           modified: file.lastModifiedSync().millisecondsSinceEpoch ~/ 1000,
           isVideo: path.endsWith('mp4'),
           mimeType: path.endsWith('mp4') ? 'video/mp4' : 'image/jpeg',
-          expires: binned?.expires,
+          expires: hasExpiry ? binned?.expires : null,
         );
         index.rows.add(
           MediaRow(
@@ -291,6 +291,16 @@ void main() {
       expect(Directory(p.join(root.path, ownBinFolder)).listSync(), isEmpty);
     });
 
+    test('OPS-9 a deleted video stays deleted while the index still lists its old place', () async {
+      await add(['Pictures/Trip/v.mp4', 'Pictures/Trip/w.mp4']);
+      final id = await idOf('Pictures/Trip/v.mp4');
+      index.onScan = null;
+      expect((await photos.deletePhotos([id])).done, 1);
+      await updater.update();
+      expect(await shown(), ['Pictures/Trip/w.mp4']);
+      expect((await photos.binExpiries()).keys, [id]);
+    });
+
     test('OPS-19 a missing folder is created again', () async {
       await add(['Pictures/Trip/a.jpg']);
       final id = await idOf('Pictures/Trip/a.jpg');
@@ -387,6 +397,30 @@ void main() {
       await updater.update();
       expect(await idOf('Pictures/Trip/v.mp4'), id);
       await expectTagged(id);
+    });
+
+    test('OPS-9 a deleted video stays deleted while the index still lists its old place', () async {
+      await add(['Pictures/Trip/v.mp4', 'Pictures/Trip/w.mp4']);
+      final id = await idOf('Pictures/Trip/v.mp4');
+      // The index does not follow, as when it was read before the video was deleted.
+      expect((await photos.deletePhotos([id])).done, 1);
+      await updater.update();
+      expect(await shown(), ['Pictures/Trip/w.mp4']);
+      expect((await photos.binExpiries()).keys, [id]);
+      fillIndex();
+      await updater.update();
+      expect(await shown(), ['Pictures/Trip/w.mp4']);
+      expect((await photos.binExpiries()).keys, [id]);
+    });
+
+    test('OPS-9 a deleted video stays deleted if the index does not say when it expires', () async {
+      await add(['Pictures/Trip/v.mp4', 'Pictures/Trip/w.mp4']);
+      final id = await idOf('Pictures/Trip/v.mp4');
+      await photos.deletePhotos([id]);
+      fillIndex(hasExpiry: false);
+      await updater.update();
+      expect(await shown(), ['Pictures/Trip/w.mp4']);
+      expect(await photos.binExpiries(), {id: now.millisecondsSinceEpoch ~/ 1000 + 30 * 86400});
     });
 
     test('OPS-22 a photo that cannot go into the bin stays where it is', () async {

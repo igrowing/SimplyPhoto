@@ -337,6 +337,9 @@ class FakePhotos implements PhotoRepository {
 
   /// What is known about photos, by their number.
   final metadata = <int, PhotoMetadata>{};
+
+  /// What the camera wrote into photos, by their number.
+  final cameras = <int, CameraData>{};
   final metadataChanges = <(List<int>, MetadataChange)>[];
 
   /// Photos whose files cannot be written.
@@ -362,6 +365,7 @@ class FakePhotos implements PhotoRepository {
       address: addresses[id.value],
       rating: known.rating,
       tags: _tagsOf(id.value),
+      camera: cameras[id.value] ?? const CameraData(),
     );
   }
 
@@ -735,7 +739,7 @@ class FakePhotos implements PhotoRepository {
   Future<SortValue?> sortValue(PhotoId id, SortField field) async => value;
 
   @override
-  Future<Uint8List> preview(PhotoId id, int size) async =>
+  Future<Uint8List> preview(PhotoId id, int size, {bool Function()? isWanted}) async =>
       unreadable.contains(id.value) ? throw const PhotoUnavailable('test') : onePixel;
 }
 
@@ -985,6 +989,10 @@ class FakeActions implements PhotoActions {
 
   @override
   Future<void> keepScreenOn({required bool on}) async => calls.add('screen on $on');
+
+  @override
+  Future<void> showSystemBars({required bool shown}) =>
+      SystemChrome.setEnabledSystemUIMode(systemBarsMode(36, shown: shown));
 
   bool hasOtherApp = true;
 

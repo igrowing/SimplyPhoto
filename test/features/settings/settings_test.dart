@@ -275,13 +275,12 @@ void main() {
     final button = find.text('Delete known addresses');
     await tester.scrollUntilVisible(button, 100);
     await tester.pumpAndSettle();
-    expect(settings.looksUpAddresses, isNull);
-    await tester.tap(find.text('Look up addresses'));
-    await tester.pumpAndSettle();
     expect(settings.looksUpAddresses, isTrue);
-    await tester.tap(find.text('Look up addresses'));
-    await tester.pumpAndSettle();
-    expect(settings.looksUpAddresses, isFalse);
+    for (final isOn in [false, true, false]) {
+      await tester.tap(find.text('Look up addresses'));
+      await tester.pumpAndSettle();
+      expect(settings.looksUpAddresses, isOn);
+    }
     // Switching off keeps them.
     expect(photos.addresses, isNotEmpty);
     await tester.tap(button);

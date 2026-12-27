@@ -162,9 +162,10 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   bool _isTurning = false;
   bool _isToolbarShown = true;
 
-  /// Whether another screen lies over the viewer.
-  bool _isCovered = false;
   bool _isScreenOn = false;
+
+  /// Knows whether another screen lies over the viewer.
+  ModalRoute<Object?>? _route;
 
   final _pointers = <int>{};
   Offset _down = Offset.zero;
@@ -220,7 +221,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     super.didChangeDependencies();
     _controller.canHideToolbar = !MediaQuery.accessibleNavigationOf(context);
     // Also called when another screen comes to lie over the viewer, and when it is gone.
-    _isCovered = !(ModalRoute.isCurrentOf(context) ?? true);
+    _route = ModalRoute.of(context);
     _updateSystemBars();
   }
 
@@ -292,10 +293,19 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   }
 
   /// The bars hide with the toolbar, but not under another screen that lies over the viewer.
-  void _updateSystemBars() => unawaited(_showSystemBars(shown: _controller.isToolbarShown || _isCovered));
+  void _updateSystemBars() {
+    // Asked at once, as the toolbar may hide while the closed viewer is still fading away.
+    final isOnTop = _route?.isCurrent ?? true;
+    unawaited(_showSystemBars(shown: _controller.isToolbarShown || !isOnTop));
+  }
 
-  static Future<void> _showSystemBars({required bool shown}) =>
-      SystemChrome.setEnabledSystemUIMode(shown ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
+  Future<void> _showSystemBars({required bool shown}) async {
+    try {
+      await widget.actions.showSystemBars(shown: shown);
+    } on PlatformException catch (e, s) {
+      _log.warning('The bars of the phone cannot be shown or hidden', e, s);
+    }
+  }
 
   void _updateScreenOn() {
     final on = _controller.isSlideshow || _video.state == VideoState.playing;
@@ -907,6 +917,11 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         onPlay: () {
           _controller.hideToolbar();
           unawaited(_video.play(current.id));
+        },
+        onClose: () {
+          unawaited(_video.stop());
+          // At once, also if the details are open.
+          Navigator.of(context).pop();
         },
       ),
     );

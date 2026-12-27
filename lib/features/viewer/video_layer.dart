@@ -35,6 +35,7 @@ class VideoControls extends StatelessWidget {
     required this.id,
     required this.bottom,
     required this.onPlay,
+    required this.onClose,
     super.key,
   });
 
@@ -49,6 +50,9 @@ class VideoControls extends StatelessWidget {
 
   /// Called when the play button is tapped.
   final VoidCallback onPlay;
+
+  /// Called when the user wants to go back to the photos.
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +80,7 @@ class VideoControls extends StatelessWidget {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: EdgeInsets.only(bottom: bottom),
-              child: _Controls(controller: controller, playback: playback),
+              child: _Controls(controller: controller, playback: playback, onClose: onClose),
             ),
           ),
           null => const SizedBox.shrink(),
@@ -87,10 +91,11 @@ class VideoControls extends StatelessWidget {
 }
 
 class _Controls extends StatelessWidget {
-  const _Controls({required this.controller, required this.playback});
+  const _Controls({required this.controller, required this.playback, required this.onClose});
 
   final VideoController controller;
   final VideoPlayback playback;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -155,11 +160,7 @@ class _Controls extends StatelessWidget {
                         onPressed: controller.toggle,
                         icon: const Icon(Icons.play_arrow),
                       ),
-                      IconButton(
-                        tooltip: texts.stop,
-                        onPressed: () => unawaited(controller.stop()),
-                        icon: const Icon(Icons.stop),
-                      ),
+                      IconButton(tooltip: texts.closeVideo, onPressed: onClose, icon: const Icon(Icons.close)),
                       IconButton(
                         tooltip: texts.forward10,
                         onPressed: () => unawaited(controller.jump(videoJump)),

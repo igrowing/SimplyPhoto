@@ -137,8 +137,9 @@ abstract interface class PhotoRepository {
 
   /// An encoded preview whose shorter side has about [size] pixels.
   ///
-  /// Throws [PhotoUnavailable] if there is none.
-  Future<Uint8List> preview(PhotoId id, int size);
+  /// Throws [PhotoUnavailable] if there is none, and `PreviewUnwanted` if [isWanted] says that nobody needs it any more
+  /// when it is its turn.
+  Future<Uint8List> preview(PhotoId id, int size, {bool Function()? isWanted});
 
   /// The whole photo, upright and encoded, reduced to at most [maxWidth] x [maxHeight] pixels (`VIE-3`, `VIE-4`).
   ///

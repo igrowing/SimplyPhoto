@@ -43,7 +43,7 @@ void main() {
     expect(filesWith(kotlin, kotlinTools), isEmpty);
   });
 
-  test('NFR-12, AUT-22 the address service is used only behind the question', () {
+  test('NFR-12, AUT-22 the address service is used only behind the setting', () {
     expect(filesWith(kotlin, RegExp(r'\bGeocoder\(')), [endsWith('PlacesChannel.kt')]);
     expect(filesWith(dart, RegExp(r'\.streetAt\(')), ['lib/shared/address_lookup.dart']);
     expect(filesWith(dart, RegExp(r'\bAndroidAddressService\(\),')), ['lib/app/services.dart']);

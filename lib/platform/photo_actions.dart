@@ -48,6 +48,9 @@ abstract interface class PhotoActions {
   /// Keeps the screen on, or lets the system switch it off again.
   Future<void> keepScreenOn({required bool on});
 
+  /// Shows or hides the status and navigation bars (VIE-11).
+  Future<void> showSystemBars({required bool shown});
+
   /// Shows a position in another map app. Returns `false` if there is none (MAP-11).
   Future<bool> openInMapApp(double latitude, double longitude);
 
@@ -60,6 +63,15 @@ abstract interface class PhotoActions {
   /// Opens a page in the browser. Returns `false` if there is none.
   Future<bool> openPage(Uri page);
 }
+
+/// How the bars are shown or hidden on the Android with the API level [version].
+///
+/// Flutter ignores [SystemUiMode.edgeToEdge] before Android 10 (29), so hidden bars would never come back. Asking for
+/// both bars brings back what the app starts with there.
+SystemUiMode systemBarsMode(int version, {required bool shown}) => switch (shown) {
+  false => SystemUiMode.immersiveSticky,
+  true => version < 29 ? SystemUiMode.manual : SystemUiMode.edgeToEdge,
+};
 
 /// [PhotoActions] of Android.
 class AndroidPhotoActions implements PhotoActions {
@@ -121,6 +133,16 @@ class AndroidPhotoActions implements PhotoActions {
 
   @override
   Future<void> keepScreenOn({required bool on}) => _channel.invokeMethod('keepScreenOn', on);
+
+  @override
+  Future<void> showSystemBars({required bool shown}) async {
+    final version = await _channel.invokeMethod<int>('androidVersion') ?? (throw PlatformException(code: 'empty'));
+    final mode = systemBarsMode(version, shown: shown);
+    await SystemChrome.setEnabledSystemUIMode(
+      mode,
+      overlays: mode == SystemUiMode.manual ? SystemUiOverlay.values : null,
+    );
+  }
 
   @override
   Future<bool> openInMapApp(double latitude, double longitude) {

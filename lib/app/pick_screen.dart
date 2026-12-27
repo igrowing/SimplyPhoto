@@ -270,16 +270,22 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
     unawaited(widget.services.requests.cancel());
   }
 
-  Widget _buildGallery(MainTab tab, GalleryController gallery, {required Widget empty, String? heading}) =>
-      _views.buildGallery(
-        context,
-        gallery,
-        heading: heading,
-        onPicked: (index) => unawaited(_pick(gallery, index)),
-        onSearch: () => unawaited(_search(tab)),
-        onFilter: () {},
-        empty: empty,
-      );
+  Widget _buildGallery(
+    MainTab tab,
+    GalleryController gallery, {
+    required Widget empty,
+    String? heading,
+    VoidCallback? onBack,
+  }) => _views.buildGallery(
+    context,
+    gallery,
+    heading: heading,
+    onBack: onBack,
+    onPicked: (index) => unawaited(_pick(gallery, index)),
+    onSearch: () => unawaited(_search(tab)),
+    onFilter: () {},
+    empty: empty,
+  );
 
   Widget _buildEmpty(Widget Function() other) => ListenableBuilder(
     listenable: _access,
@@ -326,7 +332,8 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
         album: album,
         createGallery: _createGallery,
         onGallery: (gallery) => _albumGallery = gallery,
-        builder: (context, gallery, heading, empty) => _buildGallery(tab, gallery, heading: heading, empty: empty),
+        builder: (context, gallery, heading, empty) =>
+            _buildGallery(tab, gallery, heading: heading, onBack: _leave, empty: empty),
       ),
       empty: _buildEmpty(() => MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow)),
     ),

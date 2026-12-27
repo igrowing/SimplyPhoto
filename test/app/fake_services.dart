@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
@@ -53,3 +55,7 @@ Future<AppServices> fakeServices(
     requests: requests ?? FakeRequests(),
   );
 }
+
+/// The tab called [name], with or without a number behind it (TAB-9).
+Finder tabNamed(String name) =>
+    find.descendant(of: find.byType(TabBar), matching: find.textContaining(RegExp('^$name( |\$)')));

@@ -387,10 +387,11 @@ void main() {
     expect(video.calls, ['play', 'pause', 'play']);
     await tester.tapAt(const Offset(200, 300));
     await settle(tester);
-    await tester.tap(find.byTooltip('Stop'));
+    expect(find.byTooltip('Stop'), findsNothing);
+    await tester.tap(find.byTooltip('Close video'));
     await settle(tester);
     expect(video.calls.last, 'close');
-    expect(find.byTooltip('Play'), findsOneWidget);
+    expect(find.byType(ViewerScreen), findsNothing);
   });
 
   testWidgets('VID-5 turning the page or leaving the app stops playing', (tester) async {
@@ -520,6 +521,46 @@ void main() {
     ], orderedEquals([file.top, taken.top, place.top, tags.top]..sort()));
   });
 
+  testWidgets('DET-11 the values of the camera and the place have fixed columns, in small rows', (tester) async {
+    // No address comes to stand before the town.
+    await settings.setLooksUpAddresses(value: false);
+    photos.metadata[1] = const PhotoMetadata(latitude: 35.5, longitude: 138.75);
+    photos.cameras[1] = const CameraData(
+      camera: 'HUAWEI VOG-L09',
+      exposureMode: ExposureMode.auto,
+      iso: 50,
+      compensation: -0.8,
+      aperture: 1.6,
+      shutter: 1 / 4386,
+      focalLength: 5.6,
+      flashFired: false,
+      isWhiteBalanceAuto: true,
+      metering: MeteringMode.pattern,
+    );
+    await open(tester, size: const Size(400, 800));
+    await drag(tester, const Offset(0, 100));
+    Rect cell(String text) => tester.getRect(find.ancestor(of: detail(text), matching: find.byType(InkWell)).first);
+    final (mode, balance, flash) = (
+      cell('Exposure mode Automatic'),
+      cell('White balance Automatic'),
+      cell('Flash Not fired'),
+    );
+    expect(mode.top, lessThan(balance.top));
+    expect(balance.top, lessThan(flash.top));
+    for (final (row, value) in [(mode, '−0.8 EV'), (balance, 'f/1.6'), (flash, '5.6 mm')]) {
+      final last = cell(value);
+      expect(last.top, row.top);
+      expect(last.left, closeTo(row.right, 1));
+      expect(last.width, closeTo(97, 1));
+    }
+    expect(cell('Favourite no').height, lessThan(18));
+    final (position, place) = (cell('35.500000, 138.750000'), cell('Siena, Tuscany, Italy'));
+    expect(position.top, place.top);
+    expect(position.width, closeTo(97, 1));
+    expect(place.width, closeTo(97 * 3, 1));
+    expect(tester.widget<Text>(detail('5.6 mm')).textSpan?.style?.fontSize, 10);
+  });
+
   testWidgets('9.3 the toolbar shows the map, greyed out until it works', (tester) async {
     final handle = tester.ensureSemantics();
     await open(tester);
@@ -548,7 +589,7 @@ void main() {
           tags: ['Rome'],
         ),
       ),
-      ['100', texts.meteringSpot, 'no'],
+      [texts.meteringSpot, 'no'],
     );
     expect(
       rowOfFavourite(
@@ -751,6 +792,25 @@ void main() {
     expect(modes.last, 'SystemUiMode.immersiveSticky');
   });
 
+  testWidgets('VIE-11 the bars of the phone are back when the viewer closes just before they hide', (tester) async {
+    final modes = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setEnabledSystemUIMode') modes.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    for (final wait in [2500, 2700, 2800, 2900, 2950, 3000, 3100]) {
+      await open(tester);
+      await tester.pump(Duration(milliseconds: wait));
+      await tester.binding.handlePopRoute();
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.byType(ViewerScreen), findsNothing);
+      expect(modes.last, 'SystemUiMode.edgeToEdge', reason: 'closed after $wait ms');
+    }
+  });
+
   group('addresses', () {
     setUp(() {
       store.values['viewer.details'] = 'yes';
@@ -765,33 +825,22 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('AUT-22 nothing is sent before the user agreed, and nothing after a no', (tester) async {
+    testWidgets('AUT-22 nothing is sent if the user switched the lookup off', (tester) async {
+      await settings.setLooksUpAddresses(value: false);
       await open(tester);
       await look(tester);
-      expect(find.text('Look up street and number?'), findsOneWidget);
-      expect(find.textContaining('not the photo'), findsOneWidget);
       expect(addresses.asked, isEmpty);
-      await tester.tap(find.text('No'));
-      await settle(tester);
-      await drag(tester, const Offset(-300, 0));
-      await look(tester);
-      expect(find.text('Look up street and number?'), findsNothing);
-      expect(addresses.asked, isEmpty);
-      expect(settings.looksUpAddresses, isFalse);
     });
 
-    testWidgets('AUT-20, AUT-24 after a yes the address is stored', (tester) async {
+    testWidgets('AUT-20, AUT-22, AUT-24 without a question the address is looked up and stored', (tester) async {
       await open(tester);
       await look(tester);
-      await tester.tap(find.text('Allow'));
-      await look(tester);
+      expect(find.byType(AlertDialog), findsNothing);
       expect(addresses.asked, ['44.0 11.0 en']);
       expect(photos.addresses, {1: 'Via Roma 12'});
-      expect(settings.looksUpAddresses, isTrue);
     });
 
     testWidgets('AUT-23, AUT-25 only photos looked at are asked for, and a failure is tried again', (tester) async {
-      await settings.setLooksUpAddresses(value: true);
       addresses.failure = PlatformException(code: 'IOException');
       await open(tester);
       // Passed by before the lookup begins.

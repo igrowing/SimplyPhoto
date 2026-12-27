@@ -1,13 +1,10 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/about/about_parts.dart';
 import 'package:simplyphoto/features/about/about_screen.dart';
-import 'package:simplyphoto/features/about/license_list.dart';
 import 'package:simplyphoto/features/about/privacy_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/l10n/app_localizations_en.dart';
@@ -56,7 +53,18 @@ void main() {
     expect(find.text('Version 1.2.3 (4)'), findsOneWidget);
     expect(
       [for (final heading in tester.widgetList<AboutHeading>(find.byType(AboutHeading))) heading.text],
-      ['Find', 'View', 'Organize', 'Privacy', 'Permissions', 'License', 'Made with', 'Translators', 'Your library'],
+      [
+        'How to',
+        'Find',
+        'View',
+        'Organize',
+        'Privacy',
+        'Permissions',
+        'License',
+        'Made with',
+        'Translators',
+        'Your library',
+      ],
     );
     expect(find.text('4 photos\n1 video\n5 photos and videos'), findsOneWidget);
   });
@@ -80,43 +88,6 @@ void main() {
     ]) {
       expect(find.textContaining(credit), findsOneWidget, reason: credit);
     }
-  });
-
-  test('ABO-3 the licenses of what is no Dart package are listed too, also if a package cannot read its own', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    LicenseRegistry.addLicense(() => Stream.error(const FormatException('A notice has no license text.')));
-    LicenseRegistry.addLicense(() => Stream.value(const LicenseEntryWithLineBreaks(['later'], 'MIT')));
-    final licenses = await readLicenses(rootBundle);
-    expect(
-      licenses.keys,
-      containsAll(['MapLibre Native', 'TinyCLIP', 'LiteRT', 'Media3', 'AndroidX', 'Rust standard library', 'later']),
-    );
-    for (final MapEntry(key: name, value: entries) in licenses.entries) {
-      expect(entries.expand((entry) => entry.paragraphs), isNotEmpty, reason: name);
-    }
-  });
-
-  test('ABO-3 notices are read with both kinds of line ends', () {
-    final text = 'a\nb\n\nOne\n\nTwo\n${'-' * 80}\nc\n\nThree\n';
-    for (final notices in [parseNotices(text), parseNotices(text.replaceAll('\n', '\r\n'))]) {
-      expect([for (final entry in notices) entry.packages.join(' ')], ['a b', 'c']);
-      expect(notices.first.paragraphs.map((paragraph) => paragraph.text), ['One', 'Two']);
-    }
-  });
-
-  testWidgets('ABO-3 the text of a license can be read', (tester) async {
-    await show(tester);
-    await tester.runAsync(() async {
-      await tester.ensureVisible(find.text('All libraries and their licenses'));
-      await tester.pump();
-      await tester.tap(find.text('All libraries and their licenses'));
-      await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('AndroidX'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Apache License'), findsWidgets);
   });
 
   testWidgets('ABO-4 a link opens in the browser, or a message says that there is none', (tester) async {

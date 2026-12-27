@@ -58,7 +58,7 @@ void main() {
     expect(currentTab(tester), MainTab.map.index);
     await swipe(tester, 400);
     expect(currentTab(tester), MainTab.map.index);
-    await tester.tap(find.text('Albums'));
+    await tester.tap(tabNamed('Albums'));
     await tester.pumpAndSettle();
     expect(currentTab(tester), MainTab.albums.index);
   });
@@ -82,9 +82,42 @@ void main() {
     expect(before, greaterThan(100));
     await tester.tap(find.text('Map'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Camera'));
+    await tester.tap(tabNamed('Camera'));
     await tester.pumpAndSettle();
     expect(offset(), before);
+  });
+
+  testWidgets('MAP-13 the keyboard of the map does not come back when a photo of another tab is closed', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Map'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.tap(tabNamed('Camera'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.tap(find.byType(PhotoPreview).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ViewerScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ViewerScreen), findsNothing);
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
+  testWidgets('TAB-9 the tabs tell how many photos and albums they have', (tester) async {
+    final photos = FakePhotos(1234)
+      ..contents = [folderContent('Pictures/Pets', images: 40), folderContent('Pictures/Trip', images: 2)];
+    await start(tester, photos: photos);
+    expect(find.text('Camera (1,234)'), findsOneWidget);
+    await tester.tap(tabNamed('Albums'));
+    await tester.pumpAndSettle();
+    final tiles = tester.widgetList<AlbumTile>(find.byType(AlbumTile, skipOffstage: false)).length;
+    expect(find.text('Albums ($tiles)'), findsOneWidget);
+    expect(find.byTooltip('Back'), findsNothing);
   });
 
   testWidgets('COL-11 an album opens inside the tab; Back or a tap on the tab name returns to the tiles', (
@@ -92,9 +125,13 @@ void main() {
   ) async {
     final photos = FakePhotos(40)..contents = [folderContent('Pictures/Pets', images: 40)];
     await start(tester, photos: photos);
-    await tester.tap(find.text('Albums'));
+    await tester.tap(tabNamed('Albums'));
     await tester.pumpAndSettle();
-    for (final leave in [tester.binding.handlePopRoute, () => tester.tap(find.text('Albums'))]) {
+    for (final leave in [
+      tester.binding.handlePopRoute,
+      () => tester.tap(tabNamed('Albums')),
+      () => tester.tap(find.byTooltip('Back')),
+    ]) {
       await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
       await tester.pumpAndSettle();
       expect(find.text('Pets (40)'), findsOneWidget);
@@ -115,7 +152,7 @@ void main() {
     final photos = FakePhotos(4)..contents = [folderContent('Pictures/Pets', images: 4)];
     final actions = FakeActions()..screenSaver = 'test://1';
     await start(tester, photos: photos, actions: actions);
-    await tester.tap(find.text('Albums'));
+    await tester.tap(tabNamed('Albums'));
     await tester.pumpAndSettle();
     photos.shownAddresses = {'test://1'};
     Future<void> hide() async {
@@ -275,7 +312,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Filter: cat (2)'), findsOneWidget);
       // NAV-5: so does a tap on the name of the tab.
-      await tester.tap(find.text('Camera'));
+      await tester.tap(tabNamed('Camera'));
       await tester.pumpAndSettle();
       expect(find.text('Filter: cat (2)'), findsNothing);
       expect(canLeaveApp(tester), isTrue);
@@ -301,7 +338,7 @@ void main() {
 
     testWidgets('SEA-1, NAV-2 the search from the Albums tab leaves the open album as it was', (tester) async {
       await start(tester, photos: FakePhotos(40)..contents = [folderContent('Pictures/Pets', images: 40)]);
-      await tester.tap(find.text('Albums'));
+      await tester.tap(tabNamed('Albums'));
       await tester.pumpAndSettle();
       await search(tester, 'dog');
       expect(find.text('Search: dog (2)'), findsOneWidget);
@@ -319,7 +356,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Pets (40)'), findsOneWidget);
-      await tester.tap(find.text('Camera'));
+      await tester.tap(tabNamed('Camera'));
       await tester.pumpAndSettle();
       expect(canLeaveApp(tester), isTrue);
     });
@@ -395,7 +432,7 @@ void main() {
       expect(photos.commands, hasLength(2));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Albums'));
+      await tester.tap(tabNamed('Albums'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(AlbumTile, 'cat'));
       await tester.pumpAndSettle();
@@ -430,7 +467,7 @@ void main() {
       await start(tester);
       await select(tester, [2, 3]);
       expect(find.text('2 selected'), findsOneWidget);
-      expect(find.text('Albums'), findsNothing);
+      expect(tabNamed('Albums'), findsNothing);
       await swipe(tester, -400);
       expect(find.text('2 selected'), findsOneWidget);
       await tester.binding.handlePopRoute();
@@ -440,13 +477,13 @@ void main() {
       expect(find.text('1 selected'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.text('Albums'), findsOneWidget);
+      expect(tabNamed('Albums'), findsOneWidget);
     });
 
     testWidgets('SEL-5 a selection in an album ends before the album closes', (tester) async {
       final photos = FakePhotos(40)..contents = [folderContent('Pictures/Pets', images: 40)];
       await start(tester, photos: photos);
-      await tester.tap(find.text('Albums'));
+      await tester.tap(tabNamed('Albums'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
       await tester.pumpAndSettle();
@@ -470,7 +507,7 @@ void main() {
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       expect(find.text('2 photos moved to the recycle bin'), findsOneWidget);
-      expect(find.text('Albums'), findsOneWidget, reason: 'the selection is over');
+      expect(tabNamed('Albums'), findsOneWidget, reason: 'the selection is over');
       expect(photo(2), findsNothing);
       await tester.pump(const Duration(seconds: 5));
       await tester.tap(find.text('Undo'));
@@ -524,7 +561,7 @@ void main() {
     testWidgets('OPS-8 Undo stays when all photos of the open album were deleted', (tester) async {
       final photos = FakePhotos(3)..contents = [folderContent('Pictures/Pets', images: 3)];
       await start(tester, photos: photos);
-      await tester.tap(find.text('Albums'));
+      await tester.tap(tabNamed('Albums'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
       await tester.pumpAndSettle();
@@ -624,7 +661,7 @@ void main() {
     testWidgets('OPS-20 deleting for good asks first and cannot be undone', (tester) async {
       final photos = FakePhotos(40)..bin.addAll({50: 1900000000, 51: 1900000001});
       await start(tester, photos: photos);
-      await tester.tap(find.text('Albums'));
+      await tester.tap(tabNamed('Albums'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(AlbumTile, 'Recycle bin'));
       await tester.pumpAndSettle();
@@ -791,7 +828,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(currentTab(tester), 2);
-      await tester.tap(find.text('Camera'));
+      await tester.tap(tabNamed('Camera'));
       await tester.pumpAndSettle();
       expect(map.view?.isPaused, isTrue);
       expect(map.starts, 1);

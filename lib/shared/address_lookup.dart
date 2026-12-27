@@ -17,27 +17,15 @@ class AddressLookup {
   /// Knows the language of the places.
   final PlaceFinder _places;
 
-  bool _isAsking = false;
-  bool _wasAsked = false;
   bool _isRunning = false;
   Future<void> Function()? _next;
 
   /// Looks up the address of [photo], which has none yet, and stores it. The library then tells that it changed.
   ///
-  /// Nothing is sent before the user agreed. If the user was not asked yet, [ask] does that (AUT-22). A failure is
-  /// only logged, and the next call tries it again (AUT-25).
-  Future<void> lookUp(PhotoId photo, double latitude, double longitude, {required Future<bool?> Function() ask}) async {
-    if (_settings.looksUpAddresses == null) {
-      // A question that was put aside comes back after the next start.
-      if (_isAsking || _wasAsked) return;
-      _isAsking = true;
-      final answer = await ask();
-      _isAsking = false;
-      _wasAsked = true;
-      if (answer == null) return;
-      await _settings.setLooksUpAddresses(value: answer);
-    }
-    if (!(_settings.looksUpAddresses ?? false)) return;
+  /// Nothing is sent if the user switched that off (AUT-22). A failure is only logged, and the next call tries it again
+  /// (AUT-25).
+  Future<void> lookUp(PhotoId photo, double latitude, double longitude) async {
+    if (!_settings.looksUpAddresses) return;
     // One at a time, and only the photo the user is looking at now (AUT-23).
     _next = () => _store(photo, latitude, longitude);
     if (_isRunning) return;

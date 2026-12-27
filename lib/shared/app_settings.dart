@@ -173,9 +173,9 @@ class AppSettings extends ChangeNotifier {
     return _write(_deselectKey, '$value');
   }
 
-  /// Whether street and number may be looked up, `null` until the user answered (AUT-22).
-  bool? get looksUpAddresses => _looksUpAddresses;
-  bool? _looksUpAddresses;
+  /// Whether street and number are looked up (AUT-22).
+  bool get looksUpAddresses => _looksUpAddresses;
+  bool _looksUpAddresses = true;
 
   /// Changes [looksUpAddresses].
   Future<void> setLooksUpAddresses({required bool value}) {

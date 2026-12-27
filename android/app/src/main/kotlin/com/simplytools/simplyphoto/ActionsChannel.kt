@@ -73,6 +73,7 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             }
             "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
             "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
+            "androidVersion" -> answer { Build.VERSION.SDK_INT }
             "view" -> answer { view(Uri.parse(call.arguments as String)) }
             "hasFileManager" -> answer { hasFileManager() }
             "openFolder" -> answer {

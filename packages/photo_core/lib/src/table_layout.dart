@@ -1,5 +1,3 @@
-import 'dart:math';
-
 /// Number of columns of the table. All rows share them, so that the cells stand below each other (`DET-11`).
 const int tableColumns = 4;
 
@@ -10,12 +8,7 @@ typedef TableCell = ({int index, int span});
 ///
 /// Each cell gets as many columns as it needs, at most all. A packed group fills as few rows as it can; a later cell
 /// may move up into a gap. Otherwise the cells stay in one row. Every row is filled to its end.
-///
-/// In a packed group the cell [pair] and the one after it always share a row, even if their text must then wrap.
-List<List<TableCell>> arrangeCells(List<double> natural, double available, {required bool isPacked, int? pair}) {
-  if (pair != null && (pair < 0 || pair + 1 >= natural.length)) {
-    throw ArgumentError.value(pair, 'pair', 'must be a cell with another one after it');
-  }
+List<List<TableCell>> arrangeCells(List<double> natural, double available, {required bool isPacked}) {
   int needed(int index) {
     for (final span in const [1, 2]) {
       if (natural[index] <= available * span / tableColumns) return span;
@@ -36,24 +29,17 @@ List<List<TableCell>> arrangeCells(List<double> natural, double available, {requ
       [(index: 0, span: first), (index: 1, span: tableColumns - first)],
     ];
   }
-  // The second cell of the pair comes with the first one.
-  final second = pair == null ? null : pair + 1;
-  final waiting = [
-    for (var i = 0; i < natural.length; i++)
-      if (i != second) i,
-  ];
+  final waiting = [for (var i = 0; i < natural.length; i++) i];
   final rows = <List<TableCell>>[];
   while (waiting.isNotEmpty) {
     final row = <TableCell>[];
     var left = tableColumns;
     for (final index in [...waiting]) {
-      final secondSpan = second != null && index == pair ? min(needed(second), tableColumns ~/ 2) : 0;
-      final span = min(needed(index), tableColumns - secondSpan);
-      if (span + secondSpan > left) continue;
+      final span = needed(index);
+      if (span > left) continue;
       row.add((index: index, span: span));
-      if (second != null && index == pair) row.add((index: second, span: secondSpan));
       waiting.remove(index);
-      left -= span + secondSpan;
+      left -= span;
       if (left == 0) break;
     }
     // The narrowest cells grow, the later ones first.
@@ -70,6 +56,20 @@ List<List<TableCell>> arrangeCells(List<double> natural, double available, {requ
     rows.add(row);
   }
   return rows;
+}
+
+/// One row of cells that take [spans] columns, whatever their text. Columns that are left go to the widest cell, so that
+/// the last cell keeps its place if one before it is missing.
+List<TableCell> fixedCells(List<int> spans) {
+  final left = tableColumns - spans.fold<int>(0, (sum, span) => sum + span);
+  if (spans.isEmpty || left < 0 || spans.any((span) => span < 1)) {
+    throw ArgumentError.value(spans, 'spans', 'must be one to $tableColumns columns together');
+  }
+  var widest = 0;
+  for (var i = 1; i < spans.length; i++) {
+    if (spans[i] > spans[widest]) widest = i;
+  }
+  return [for (final (i, span) in spans.indexed) (index: i, span: i == widest ? span + left : span)];
 }
 
 /// [value] with places to break the line after each sign that is neither a letter nor a digit (`DET-11`).

@@ -274,7 +274,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               SwitchListTile(
                 title: Text(texts.lookUpAddresses),
                 subtitle: Text(texts.lookUpAddressesHint),
-                value: _settings.looksUpAddresses ?? false,
+                value: _settings.looksUpAddresses,
                 onChanged: (value) => unawaited(_settings.setLooksUpAddresses(value: value)),
               ),
               ListTile(

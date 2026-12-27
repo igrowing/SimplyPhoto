@@ -68,6 +68,7 @@ class AppPhotoViews implements PhotoViews {
     required VoidCallback onFilter,
     required Widget empty,
     String? heading,
+    VoidCallback? onBack,
     ValueChanged<int>? onPicked,
   }) => GalleryView(
     controller: gallery,
@@ -76,6 +77,7 @@ class AppPhotoViews implements PhotoViews {
     stars: services.stars,
     commands: _commands(),
     heading: heading,
+    onBack: onBack,
     isPicking: onPicked != null,
     onOpen: onPicked ?? (index) => openGalleryPhoto(context, gallery, index, isSlideshow: false),
     onSlideshow: (index) => openGalleryPhoto(context, gallery, index, isSlideshow: true),

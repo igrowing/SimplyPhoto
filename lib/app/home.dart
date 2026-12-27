@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -101,6 +102,9 @@ class _HomeState extends State<Home> {
     ),
     onGallery: _followSelections,
   );
+
+  /// Numbers behind the names of the tabs (TAB-9).
+  final _counts = ValueNotifier<Map<MainTab, int>>(const {});
   final _tabsWithResult = ValueNotifier<Set<MainTab>>(const {});
   final _selections = ValueNotifier<Map<MainTab, Selection>>(const {});
 
@@ -114,7 +118,10 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _resume, onHide: widget.services.tagger.hide);
-    _camera.addListener(_followSelections);
+    _camera
+      ..addListener(_followSelections)
+      ..addListener(_count);
+    _albums.addListener(_count);
     _results.addListener(
       () => _tabsWithResult.value = {
         for (final tab in MainTab.values)
@@ -124,6 +131,14 @@ class _HomeState extends State<Home> {
     unawaited(_camera.load());
     unawaited(_albums.load());
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
+  }
+
+  void _count() {
+    final next = {
+      if (_camera.photos case final photos?) MainTab.camera: photos.length,
+      if (_albums.board case final board?) MainTab.albums: board.frequent.length + board.other.length,
+    };
+    if (!mapEquals(next, _counts.value)) _counts.value = next;
   }
 
   /// Looks for changes, and then for photos whose time in the recycle bin is over (OPS-18).
@@ -279,6 +294,7 @@ class _HomeState extends State<Home> {
     _requests.dispose();
     _results.dispose();
     _tabsWithResult.dispose();
+    _counts.dispose();
     _tab.dispose();
     _camera.dispose();
     _albums.dispose();
@@ -316,6 +332,7 @@ class _HomeState extends State<Home> {
         tasks: widget.services.tasks,
         child: MainScreen(
           selections: _selections,
+          counts: _counts,
           results: _tabsWithResult,
           restingTab: _tab,
           onLeave: _leave,
@@ -372,6 +389,7 @@ class _HomeState extends State<Home> {
                     context,
                     gallery,
                     heading: heading,
+                    onBack: () => _leave(tab),
                     onSearch: () => unawaited(_search(tab)),
                     onFilter: () => unawaited(_filter(tab)),
                     empty: empty,

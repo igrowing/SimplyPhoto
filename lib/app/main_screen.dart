@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:simplyphoto/app/kept_tab.dart';
 import 'package:simplyphoto/app/selection_line.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
@@ -38,6 +39,7 @@ class MainScreen extends StatefulWidget {
   const MainScreen({
     required this.builder,
     required this.selections,
+    required this.counts,
     required this.results,
     required this.restingTab,
     this.onLeave,
@@ -49,6 +51,9 @@ class MainScreen extends StatefulWidget {
 
   /// The gallery of each tab in which photos may be selected.
   final ValueListenable<Map<MainTab, Selection>> selections;
+
+  /// How many photos or albums are in a tab, if that is known (TAB-9).
+  final ValueListenable<Map<MainTab, int>> counts;
 
   /// The tabs that show the result of a search or filter, which Back ends first (NAV-2).
   final ValueListenable<Set<MainTab>> results;
@@ -111,7 +116,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([_tabs, widget.selections, widget.results]),
+      listenable: Listenable.merge([_tabs, widget.selections, widget.counts, widget.results]),
       builder: (context, _) => PopScope<void>(
         canPop: _tab == MainTab.camera && _selection == null && !widget.results.value.contains(MainTab.camera),
         onPopInvokedWithResult: (didPop, _) {
@@ -135,7 +140,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
                       // Another tab would be on its way now.
                       if (!_tabs.indexIsChanging) _leave();
                     },
-                    tabs: [for (final tab in _shown) Tab(text: _name(tab, texts))],
+                    tabs: [for (final tab in _shown) Tab(text: _title(tab, texts))],
                   ),
                 Expanded(
                   child: TabBarView(
@@ -158,6 +163,13 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
         ),
       ),
     );
+  }
+
+  String _title(MainTab tab, AppLocalizations texts) {
+    final (name, count) = (_name(tab, texts), widget.counts.value[tab] ?? 0);
+    if (count == 0) return name;
+    final number = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(count);
+    return texts.albumHeading(name, number);
   }
 
   static String _name(MainTab tab, AppLocalizations texts) => switch (tab) {

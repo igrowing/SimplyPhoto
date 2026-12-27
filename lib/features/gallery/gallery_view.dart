@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,6 +35,7 @@ class GalleryView extends StatefulWidget {
     required this.onSettings,
     required this.onAbout,
     this.heading,
+    this.onBack,
     this.isPicking = false,
     super.key,
   });
@@ -76,6 +78,9 @@ class GalleryView extends StatefulWidget {
 
   /// Name of what is shown, above the first row (GAL-37). The Camera tab has none.
   final String? heading;
+
+  /// Leaves what is shown, with an arrow before [heading]. `null` if there is no arrow.
+  final VoidCallback? onBack;
 
   /// Whether a photo is chosen here, and nothing else is done with it.
   final bool isPicking;
@@ -141,24 +146,39 @@ class _GalleryViewState extends State<GalleryView> {
     top: widget.heading == null ? 0 : _headingHeight(context),
   );
 
-  static double _headingHeight(BuildContext context) =>
-      24 + MediaQuery.textScalerOf(context).scale(Theme.of(context).textTheme.titleLarge?.fontSize ?? 22) * 1.4;
+  double _headingHeight(BuildContext context) {
+    final text = MediaQuery.textScalerOf(context).scale(Theme.of(context).textTheme.titleLarge?.fontSize ?? 22) * 1.4;
+    return math.max(24 + text, widget.onBack == null ? 0 : kMinInteractiveDimension);
+  }
 
   Widget? _buildHeading(BuildContext context, int count) {
     final heading = widget.heading;
     if (heading == null) return null;
     final number = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(count);
-    return Semantics(
-      header: true,
-      child: Container(
-        height: _headingHeight(context),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        alignment: AlignmentDirectional.centerStart,
-        child: _HeadingText(
-          name: heading,
-          number: number,
-          style: Theme.of(context).textTheme.titleLarge ?? const TextStyle(),
-        ),
+    final onBack = widget.onBack;
+    return Container(
+      height: _headingHeight(context),
+      padding: EdgeInsetsDirectional.only(start: onBack == null ? 16 : 4, end: 16),
+      alignment: AlignmentDirectional.centerStart,
+      child: Row(
+        children: [
+          if (onBack != null)
+            IconButton(
+              tooltip: AppLocalizations.of(context).back,
+              onPressed: onBack,
+              icon: const Icon(Icons.arrow_back),
+            ),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: _HeadingText(
+                name: heading,
+                number: number,
+                style: Theme.of(context).textTheme.titleLarge ?? const TextStyle(),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -130,7 +130,12 @@ class _PhotoMapState extends State<PhotoMap> {
   }
 
   void _followVisibility() {
-    if (widget.isShown) _wasShown = true;
+    if (widget.isShown) {
+      _wasShown = true;
+    } else {
+      // The tab stays alive. With the focus, its keyboard would come up over another tab (MAP-13).
+      _focus.unfocus();
+    }
     _controller.setVisible(isVisible: _isVisible);
   }
 

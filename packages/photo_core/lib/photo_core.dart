@@ -35,6 +35,7 @@ export 'package:photo_core/src/places/fold_text.dart';
 export 'package:photo_core/src/places/geo_math.dart';
 export 'package:photo_core/src/places/place_finder.dart';
 export 'package:photo_core/src/places/place_list.dart';
+export 'package:photo_core/src/preview_queue.dart';
 export 'package:photo_core/src/problems/crash_trace.dart';
 export 'package:photo_core/src/problems/problem_report.dart';
 export 'package:photo_core/src/problems/safe_error.dart';

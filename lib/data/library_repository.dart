@@ -69,6 +69,9 @@ class LibraryRepository implements PhotoRepository {
   late final StreamSubscription<void> _updates;
   late final StreamSubscription<void>? _renames;
   final _townNames = <int, PlaceNames>{};
+
+  /// As many as `MediaChannel.kt` has threads for them. What waits there cannot be put in order any more.
+  final _previews = PreviewQueue(parallel: 4);
   LibraryOptions _options = const LibraryOptions();
 
   @override
@@ -1183,7 +1186,10 @@ class LibraryRepository implements PhotoRepository {
   }
 
   @override
-  Future<Uint8List> preview(PhotoId id, int size) async {
+  Future<Uint8List> preview(PhotoId id, int size, {bool Function()? isWanted}) =>
+      _previews.add(() => _makePreview(id, size), size: size, isWanted: isWanted);
+
+  Future<Uint8List> _makePreview(PhotoId id, int size) async {
     if (_foreign[id.value] case (:final file, :final kind)?) {
       return _open(id, (_) => _index.preview(file.uri, isVideo: kind == PhotoKind.video, size: size));
     }

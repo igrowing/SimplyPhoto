@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:maplibre/maplibre.dart' as ml;
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/platform/map_colors.dart';
 
 /// Moves a map that is on the screen.
 abstract interface class MapControl {
@@ -135,6 +136,8 @@ class _OpenFreeMap extends StatelessWidget {
       loadColor: Theme.of(context).colorScheme.surfaceContainerHighest,
     ),
     onMapCreated: (controller) => view.onReady(_Control(controller)),
+    // Also called after a change of the theme.
+    onStyleLoaded: view.isDark ? lightenDarkMap : null,
     onCameraMove: (event) {
       final ml.CameraPosition(:center, :zoom) = event.camera;
       view.onCamera(MapCamera(latitude: center.lat, longitude: wrapLongitude(center.lon), zoom: zoom));

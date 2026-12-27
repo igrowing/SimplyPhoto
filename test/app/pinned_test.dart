@@ -77,7 +77,7 @@ void main() {
     await pin(tester);
     expect(buttons(tester), ['Slideshow', 'Date', 'More']);
     await tap(tester, find.text('More'));
-    expect(menu(tester), ['About', 'How to unpin']);
+    expect(menu(tester), ['About/How-to', 'How to unpin']);
     // The menu has no meaning any more.
     await pin(tester, isPinned: false);
     expect(menu(tester), isEmpty);
@@ -92,7 +92,7 @@ void main() {
     expect(find.byType(MapView), findsNothing);
     expect(find.byType(Tab), findsNWidgets(2));
     expect(find.byType(PhotoPreview), findsWidgets);
-    await tap(tester, find.text('Albums'));
+    await tap(tester, tabNamed('Albums'));
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
     expect(find.byType(AlbumTile), findsWidgets);
@@ -138,14 +138,14 @@ void main() {
 
   testWidgets('PIN-3, PIN-4 albums can be opened, but not changed', (tester) async {
     await start(tester, isPinned: true);
-    await tap(tester, find.text('Albums'));
+    await tap(tester, tabNamed('Albums'));
     expect(find.text('Search'), findsNothing);
     expect(find.byTooltip('New album'), findsNothing);
     await tester.longPress(find.widgetWithText(AlbumTile, 'Pets'));
     await tester.pumpAndSettle();
     expect(menu(tester), isEmpty);
     await tap(tester, find.byTooltip('More'));
-    expect(menu(tester), ['About', 'How to unpin']);
+    expect(menu(tester), ['About/How-to', 'How to unpin']);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tap(tester, find.widgetWithText(AlbumTile, 'Pets'));
@@ -160,18 +160,15 @@ void main() {
     await tap(tester, inViewer(find.text('More')));
     await tap(tester, find.text('Details'));
     await tester.pump(const Duration(seconds: 1));
-    // The question about addresses closes too.
-    expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.textContaining('Siena'), findsOneWidget);
     await pin(tester);
     expect(find.byType(ViewerScreen), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
     expect(inViewer(find.textContaining('jpg')), findsOneWidget);
     expect(find.textContaining('Siena'), findsNothing);
     expect(find.textContaining('43.32'), findsNothing);
     expect(buttons(tester, within: find.byType(ViewerScreen)), ['Slideshow', 'More']);
     await tap(tester, inViewer(find.text('More')));
-    expect(menu(tester), ['Details', 'About', 'How to unpin']);
+    expect(menu(tester), ['Details', 'About/How-to', 'How to unpin']);
     await leave(tester);
   });
 
@@ -192,7 +189,7 @@ void main() {
     await pin(tester);
     await scroll();
     expect(find.text('Siena'), findsNothing);
-    expect(find.textContaining('40'), findsOneWidget);
+    expect(find.textContaining('/ 40'), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 2));
   });
 
@@ -200,7 +197,7 @@ void main() {
     await start(tester);
     photos.bin.addAll({1: 4000000000, 2: 4000000000});
     photos.changed.add(null);
-    await tap(tester, find.text('Albums'));
+    await tap(tester, tabNamed('Albums'));
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
     await tester.pumpAndSettle();
     await tap(tester, find.widgetWithText(AlbumTile, 'Recycle bin'));

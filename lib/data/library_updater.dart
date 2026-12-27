@@ -202,17 +202,29 @@ class LibraryUpdater {
       for (final row in await _db.getAll('SELECT volume, origin FROM photo WHERE origin IS NOT NULL'))
         _keyOf(row['volume'] as String, row['origin'] as String),
     };
+    final roots = await _index.volumes();
     var isFirst = true;
     await for (final page in _pages()) {
       if (_disposed) return;
-      final listed = [
-        for (final row in page)
-          if (row.expires == null) (row, null) else if (binnedFileOf(row.path) case final file?) (row, file),
-      ];
+      final listed = <(MediaRow, BinnedFile?)>[];
+      final late = <List<Object?>>[];
+      for (final row in page) {
+        final file = binnedFileOf(row.path);
+        // Listed where a photo in the bin was. The index may only be late (OPS-9), so the disk decides.
+        if (file == null && binned.contains(_keyOf(row.volume, row.path))) {
+          if (!await File(p.posix.join(roots[row.volume] ?? '', row.path)).exists()) {
+            late.add([run, row.volume, row.path, row.mediaId]);
+            continue;
+          }
+        }
+        // One that expires without such a name is still being written.
+        if (row.expires == null || file != null) listed.add((row, file));
+      }
       final rows = [
         for (final (row, file) in listed)
           if (!isServingFile(file?.origin ?? row.path)) _values(row, run, file),
       ];
+      await _db.executeBatch('UPDATE photo SET seen = ? WHERE volume = ? AND origin = ? AND media_id = ?', late);
       // A photo another app deleted or restored keeps everything known about it (LIB-17).
       await _db.executeBatch(_followIntoBin, [
         for (final (row, file) in listed)
@@ -347,7 +359,8 @@ class LibraryUpdater {
       if (row.taken case final taken? when taken > 0 && _hasIndexDate(row)) _wallClock(taken) else null,
       run,
       file?.origin,
-      row.expires,
+      // Not every phone says it.
+      row.expires ?? file?.expires,
     ];
   }
 

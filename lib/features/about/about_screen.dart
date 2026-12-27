@@ -6,7 +6,6 @@ import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/about/about_links.dart';
 import 'package:simplyphoto/features/about/about_parts.dart';
-import 'package:simplyphoto/features/about/licenses_screen.dart';
 import 'package:simplyphoto/features/about/privacy_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
@@ -70,23 +69,39 @@ class _AboutScreenState extends State<AboutScreen> {
 
   Widget _link(String text, Uri page) => AboutPageLink(text, page: page, openPage: widget.openPage);
 
-  List<Widget> _buildPermissions(AppLocalizations texts) => [
-    for (final (name, use) in [
-      (texts.aboutPermissionPhotos, texts.aboutPermissionPhotosText),
-      (texts.aboutPermissionFiles, texts.aboutPermissionFilesText),
-      (texts.aboutPermissionLocation, texts.aboutPermissionLocationText),
-      (texts.aboutPermissionNotifications, texts.aboutPermissionNotificationsText),
-      (texts.aboutPermissionWallpaper, texts.aboutPermissionWallpaperText),
-      (texts.aboutPermissionBackground, texts.aboutPermissionBackgroundText),
-      (texts.aboutPermissionInternet, texts.aboutPermissionInternetText),
-    ])
+  /// How to use the app.
+  List<Widget> _buildHowTo(AppLocalizations texts) => _buildEntries([
+    (texts.howToGallery, texts.howToGalleryText),
+    (texts.howToPhoto, texts.howToPhotoText),
+    (texts.howToStar, texts.howToStarText),
+    (texts.howToSelect, texts.howToSelectText),
+    (texts.howToSearch, texts.howToSearchText),
+    (texts.howToFilter, texts.howToFilterText),
+    (texts.howToAlbums, texts.howToAlbumsText),
+    (texts.howToMap, texts.howToMapText),
+    (texts.howToBin, texts.howToBinText),
+    (texts.howToPin, texts.howToPinText),
+  ]);
+
+  List<Widget> _buildPermissions(AppLocalizations texts) => _buildEntries([
+    (texts.aboutPermissionPhotos, texts.aboutPermissionPhotosText),
+    (texts.aboutPermissionFiles, texts.aboutPermissionFilesText),
+    (texts.aboutPermissionLocation, texts.aboutPermissionLocationText),
+    (texts.aboutPermissionNotifications, texts.aboutPermissionNotificationsText),
+    (texts.aboutPermissionWallpaper, texts.aboutPermissionWallpaperText),
+    (texts.aboutPermissionBackground, texts.aboutPermissionBackgroundText),
+    (texts.aboutPermissionInternet, texts.aboutPermissionInternetText),
+  ]);
+
+  static List<Widget> _buildEntries(List<(String, String)> entries) => [
+    for (final (name, text) in entries)
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(use),
+            Text(text),
           ],
         ),
       ),
@@ -132,6 +147,8 @@ class _AboutScreenState extends State<AboutScreen> {
           child: Text(texts.aboutPromise, style: styles.titleLarge),
         ),
         Text(texts.aboutPurpose),
+        AboutHeading(texts.aboutHowTo),
+        ..._buildHowTo(texts),
         AboutHeading(texts.aboutFind),
         Text(texts.aboutFindText),
         AboutHeading(texts.aboutView),
@@ -149,7 +166,6 @@ class _AboutScreenState extends State<AboutScreen> {
         _link(texts.sourceCode, AboutLinks.source),
         AboutHeading(texts.aboutMadeWith),
         ..._buildCredits(texts),
-        AboutLink(texts.allLicenses, onTap: () => _open(const LicensesScreen())),
         AboutHeading(texts.aboutTranslators),
         Text(texts.aboutTranslatorsText),
         const SizedBox(height: 24),

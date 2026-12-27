@@ -89,25 +89,9 @@ class _DetailsPanelState extends State<DetailsPanel> {
     _addressTimer = Timer(_glance, () {
       // The address would not be shown (DET-6).
       if (PinnedScope.read(context)?.value ?? false) return;
-      unawaited(widget.addresses.lookUp(entry.id, latitude, longitude, ask: _askForAddresses));
+      unawaited(widget.addresses.lookUp(entry.id, latitude, longitude));
     });
   }
-
-  /// Explains what is sent to whom (AUT-22).
-  Future<bool?> _askForAddresses() => showDialog<bool>(
-    context: context,
-    builder: (context) {
-      final texts = AppLocalizations.of(context);
-      return AlertDialog(
-        title: Text(texts.askAddresses),
-        content: SingleChildScrollView(child: Text(texts.askAddressesText)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.answerNo)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.allow)),
-        ],
-      );
-    },
-  );
 
   Future<PhotoDetails?> _read() async {
     final entry = widget.entry;
@@ -165,10 +149,7 @@ class _DetailsPanelState extends State<DetailsPanel> {
                         child: hasFailed
                             ? Padding(
                                 padding: const EdgeInsets.all(10),
-                                child: Text(
-                                  texts.detailsFailed,
-                                  style: detailsTextStyle(context, Theme.of(context).textTheme.bodySmall),
-                                ),
+                                child: Text(texts.detailsFailed, style: detailsTableStyle(context)),
                               )
                             : _Table(
                                 rows: details == null
@@ -200,10 +181,10 @@ class _DetailsPanelState extends State<DetailsPanel> {
 @immutable
 class DetailCell {
   /// A value whose meaning is plain to see. [name] is for screen readers only.
-  const DetailCell(this.name, this.value) : isNamed = false, staysWithNext = false;
+  const DetailCell(this.name, this.value, {this.columns}) : isNamed = false;
 
   /// A value that needs its [name] beside it.
-  const DetailCell.named(this.name, this.value, {this.staysWithNext = false}) : isNamed = true;
+  const DetailCell.named(this.name, this.value, {this.columns}) : isNamed = true;
 
   /// What the value is.
   final String name;
@@ -214,11 +195,12 @@ class DetailCell {
   /// Whether the name is shown.
   final bool isNamed;
 
-  /// Whether the next cell always stands in the same row.
-  final bool staysWithNext;
+  /// How many columns it takes if its row is complete. `null` lets the text decide.
+  final int? columns;
 }
 
-/// Values that stand together. The cells of a packed row may need several lines, but as few as possible.
+/// Values that stand together. The cells of a packed row may need several lines, but as few as possible. If all cells
+/// name their columns, they stand in one row.
 typedef DetailRow = ({bool isPacked, List<DetailCell> cells});
 
 /// The known values of [details] in the rows of the table in `requirements.md`, 11 (DET-4, DET-11). Position and
@@ -253,10 +235,9 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
       ],
     ),
     (
-      isPacked: true,
+      isPacked: false,
       cells: [
-        if (camera.camera case final name?) DetailCell(texts.detailCamera, name),
-        if (camera.lens case final lens?) DetailCell(texts.detailLens, lens),
+        if (camera.camera case final name?) DetailCell(texts.detailCamera, name, columns: 1),
         if (camera.exposureMode case final mode?)
           DetailCell.named(texts.detailExposureMode, switch (mode) {
             ExposureMode.auto => texts.exposureAuto,
@@ -264,16 +245,38 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
             ExposureMode.aperturePriority => texts.exposureAperture,
             ExposureMode.shutterPriority => texts.exposureShutter,
             ExposureMode.bracket => texts.exposureBracket,
-          }),
-        if (camera.iso case final iso?) DetailCell.named(texts.detailIso, '$iso'),
-        if (camera.compensation case final value?) DetailCell(texts.detailCompensation, formatCompensation(value)),
-        if (camera.aperture case final value?) DetailCell(texts.detailAperture, formatAperture(value)),
-        if (camera.shutter case final value?) DetailCell(texts.detailShutter, formatShutter(value)),
-        if (camera.focalLength case final value?) DetailCell(texts.detailFocalLength, formatFocalLength(value)),
-        if (camera.flashFired case final fired?)
-          DetailCell.named(texts.detailFlash, fired ? texts.flashFired : texts.flashNotFired),
+          }, columns: 2),
+        if (camera.compensation case final value?)
+          DetailCell(texts.detailCompensation, formatCompensation(value), columns: 1),
+      ],
+    ),
+    (
+      isPacked: false,
+      cells: [
+        if (camera.iso case final iso?) DetailCell.named(texts.detailIso, '$iso', columns: 1),
         if (camera.isWhiteBalanceAuto case final isAuto?)
-          DetailCell.named(texts.detailWhiteBalance, isAuto ? texts.whiteBalanceAuto : texts.whiteBalanceManual),
+          DetailCell.named(
+            texts.detailWhiteBalance,
+            isAuto ? texts.whiteBalanceAuto : texts.whiteBalanceManual,
+            columns: 2,
+          ),
+        if (camera.aperture case final value?) DetailCell(texts.detailAperture, formatAperture(value), columns: 1),
+      ],
+    ),
+    (
+      isPacked: false,
+      cells: [
+        if (camera.shutter case final value?) DetailCell(texts.detailShutter, formatShutter(value), columns: 1),
+        if (camera.flashFired case final fired?)
+          DetailCell.named(texts.detailFlash, fired ? texts.flashFired : texts.flashNotFired, columns: 2),
+        if (camera.focalLength case final value?)
+          DetailCell(texts.detailFocalLength, formatFocalLength(value), columns: 1),
+      ],
+    ),
+    (isPacked: false, cells: [if (camera.lens case final lens?) DetailCell(texts.detailLens, lens)]),
+    (
+      isPacked: false,
+      cells: [
         if (camera.metering case final metering?)
           DetailCell.named(texts.detailMetering, switch (metering) {
             MeteringMode.average => texts.meteringAverage,
@@ -282,7 +285,7 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
             MeteringMode.multiSpot => texts.meteringMultiSpot,
             MeteringMode.pattern => texts.meteringPattern,
             MeteringMode.partial => texts.meteringPartial,
-          }, staysWithNext: video == null),
+          }),
         if (video == null) favourite,
       ],
     ),
@@ -308,10 +311,10 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
       isPacked: false,
       cells: [
         if (showsPlace && latitude != null && longitude != null)
-          DetailCell(texts.detailPosition, formatPosition(latitude, longitude)),
+          DetailCell(texts.detailPosition, formatPosition(latitude, longitude), columns: 1),
         // The most precise part first (AUT-19).
         if ([?details.address, ...?details.place?.parts] case final parts when showsPlace && parts.isNotEmpty)
-          DetailCell(texts.detailPlace, parts.join(', ')),
+          DetailCell(texts.detailPlace, parts.join(', '), columns: 3),
       ],
     ),
     (isPacked: false, cells: [if (tags.isNotEmpty) DetailCell.named(texts.fieldTags, tags.join(', '))]),
@@ -331,7 +334,7 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
 class _Table extends StatelessWidget {
   const _Table({required this.rows, required this.onCopy});
 
-  static const _cellPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 4);
+  static const _cellPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 1);
 
   final List<DetailRow> rows;
   final ValueChanged<String> onCopy;
@@ -365,15 +368,17 @@ class _Table extends StatelessWidget {
       final direction = Directionality.of(context);
       final scaler = MediaQuery.textScalerOf(context);
       final theme = Theme.of(context);
-      final style = detailsTextStyle(context, theme.textTheme.bodySmall);
+      final style = detailsTableStyle(context);
       final line = BorderSide(color: theme.colorScheme.onSurface.withValues(alpha: 0.35), width: 0.5);
       final column = constraints.maxWidth / tableColumns;
       final lines = <Widget>[];
       for (final (:isPacked, :cells) in rows) {
         final spans = [for (final cell in cells) _span(cell, style, direction)];
         final natural = [for (final span in spans) _widthOf(span, direction, scaler)];
-        final pair = cells.indexWhere((cell) => cell.staysWithNext);
-        final arranged = arrangeCells(natural, constraints.maxWidth, isPacked: isPacked, pair: pair < 0 ? null : pair);
+        final columns = [for (final cell in cells) ?cell.columns];
+        final arranged = columns.length == cells.length
+            ? [fixedCells(columns)]
+            : arrangeCells(natural, constraints.maxWidth, isPacked: isPacked);
         for (final row in arranged) {
           lines.add(
             DecoratedBox(
