@@ -81,7 +81,9 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
       final messengers = {for (final folder in folders) ?messengerOf(folder.path)};
       final fixed = [
         for (final album in FixedAlbum.values)
-          if (await widget.photos.countOf(PhotoFilter(album: FixedAlbumId(album))) > 0) FixedAlbumId(album),
+          if (album != FixedAlbum.recycleBin &&
+              await widget.photos.countOf(PhotoFilter(album: FixedAlbumId(album))) > 0)
+            FixedAlbumId(album),
       ];
       if (!mounted) return;
       final volumes = buildFolderTree(folders);

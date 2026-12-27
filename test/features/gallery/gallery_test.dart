@@ -51,17 +51,13 @@ void main() {
     TextDirection direction = TextDirection.ltr,
     double textScale = 1,
     String? heading,
+    PhotoSource source = const CameraPhotos(),
   }) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = size;
     addTearDown(tester.view.reset);
-    final controller = GalleryController(
-      photos: photos,
-      settings: settings,
-      source: const CameraPhotos(),
-      settingsKey: 'camera',
-    );
+    final controller = GalleryController(photos: photos, settings: settings, source: source, settingsKey: 'camera');
     addTearDown(controller.dispose);
     unawaited(controller.load());
     await tester.pumpWidget(
@@ -404,5 +400,44 @@ void main() {
     expect(commands.calls, ['favourite 4', 'tags 4']);
     expect(opened, isEmpty);
     handle.dispose();
+  });
+
+  testWidgets('SEL-8 moving and deleting always end the selection, copying only if set so', (tester) async {
+    final controller = await open(tester);
+    await appSettings.setDeselectsAfterAction(value: false);
+    for (final (label, call, ends) in [
+      ('Copy', 'copy 2', false),
+      ('Move', 'move 2', true),
+      ('Delete', 'delete 2', true),
+    ]) {
+      if (!controller.isSelecting) {
+        await tester.longPress(find.byKey(const ValueKey(2)));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect((commands.calls.last, controller.isSelecting), (call, !ends));
+    }
+  });
+
+  testWidgets('ALB-8 the recycle bin shows the days left and has its own commands only', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    photos.bin.addAll({3: now + 30 * 86400 - 5, 2: now + 100});
+    await open(tester, source: const AlbumPhotos(FixedAlbumId(FixedAlbum.recycleBin)));
+    expect(find.text('30 days'), findsOneWidget);
+    expect(find.text('1 day'), findsOneWidget);
+    for (final label in ['Slideshow', 'Search', 'More', 'Share', 'Date taken']) {
+      expect(find.text(label), findsNothing, reason: label);
+    }
+    await tester.tap(find.text('Empty recycle bin'));
+    await tester.longPress(find.byKey(const ValueKey(2)));
+    await tester.pumpAndSettle();
+    expect(find.text('Empty recycle bin'), findsNothing);
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(const ValueKey(3)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete for good'));
+    expect(commands.calls, ['erase 3 2', 'restore 2', 'erase 3']);
   });
 }

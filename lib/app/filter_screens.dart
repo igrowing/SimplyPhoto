@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app_photo_commands.dart';
+import 'package:simplyphoto/app/remembered_folder.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/features/filter/day_tree_screen.dart';
 import 'package:simplyphoto/features/filter/filter_screen.dart';
@@ -22,13 +22,12 @@ class FilterScreens {
     required this.onSettings,
   });
 
-  static final _log = Logger('FilterScreens');
-  static const _folderKey = 'savedAlbums.folder';
-  static const _camera = PhotoFolder(volume: 'primary', path: 'DCIM/Camera', count: 0);
   static const _longestName = 60;
 
   /// The services of the app.
   final AppServices services;
+
+  RememberedFolder get _lastFolder => RememberedFolder(services.settings, 'savedAlbums.folder');
 
   /// Has the tag picker.
   final AppPhotoCommands commands;
@@ -74,7 +73,7 @@ class FilterScreens {
       messenger.showSnackBar(SnackBar(content: Text(texts.needsFiles)));
       return;
     }
-    final (order, folder) = await (readOrder(), _lastFolder()).wait;
+    final (order, folder) = await (readOrder(), _lastFolder.read()).wait;
     final name = await _freeName(folder, describeFilter(filter, texts), texts);
     if (!context.mounted) return;
     final saved = await _open<String>(
@@ -85,23 +84,11 @@ class FilterScreens {
         name: name,
         onSave: (folder, name) async {
           await services.photos.saveAlbum(folder, name, filter, order);
-          await services.settings.write(_folderKey, '${folder.volume}:${folder.path}');
+          await _lastFolder.write(folder);
         },
       ),
     );
     if (saved != null) messenger.showSnackBar(SnackBar(content: Text(texts.albumSaved(saved))));
-  }
-
-  /// The folder of the last album, otherwise that of the camera (ALB-1).
-  Future<PhotoFolder> _lastFolder() async {
-    final text = await services.settings.read(_folderKey);
-    if (text == null) return _camera;
-    final at = text.indexOf(':');
-    if (at <= 0) {
-      _log.warning('The remembered folder of the last album is damaged and is not used');
-      return _camera;
-    }
-    return PhotoFolder(volume: text.substring(0, at), path: text.substring(at + 1), count: 0);
   }
 
   /// A name made of the [conditions] that no album in [folder] has yet (ALB-1).

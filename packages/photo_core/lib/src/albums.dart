@@ -40,6 +40,9 @@ enum FixedAlbum {
 
   /// All photos and videos (`COL-20`).
   everything,
+
+  /// Deleted photos (`ALB-7`). They are in no other album.
+  recycleBin,
 }
 
 /// A [FixedAlbum].
@@ -91,6 +94,12 @@ final class SavedAlbumId extends AlbumId {
 
   /// Name of the file without its extension.
   String get name => p.posix.basenameWithoutExtension(path);
+
+  /// The folder of the file, and its name without extension.
+  ({PhotoFolder folder, String name}) get place {
+    final folder = p.posix.dirname(path);
+    return (folder: PhotoFolder(volume: volume, path: folder == '.' ? '' : folder, count: 0), name: name);
+  }
 
   @override
   String get key => 'saved:$volume:$path'.toLowerCase();
@@ -414,6 +423,7 @@ AlbumBoard arrangeAlbums(
   required AlbumChoices choices,
   PhotoGroup favourites = PhotoGroup.empty,
   PhotoGroup tagged = PhotoGroup.empty,
+  PhotoGroup bin = PhotoGroup.empty,
   List<(SavedAlbum, PhotoGroup)> saved = const [],
 }) {
   final messengers = <Messenger, List<FolderContent>>{};
@@ -444,6 +454,7 @@ AlbumBoard arrangeAlbums(
   final everything = _album(const FixedAlbumId(FixedAlbum.everything), '', contents);
   final starred = _album(const FixedAlbumId(FixedAlbum.favourites), '', [favourites]);
   final withTags = _album(const FixedAlbumId(FixedAlbum.tagged), '', [tagged]);
+  final deleted = _album(const FixedAlbumId(FixedAlbum.recycleBin), '', [bin]);
   final photos = _album(const FixedAlbumId(FixedAlbum.allPhotos), '', contents, kind: PhotoKind.image);
   final videos = _album(const FixedAlbumId(FixedAlbum.allVideos), '', contents, kind: PhotoKind.video);
   bool isExcluded(Album album) => choices.excluded.contains(album.id.key);
@@ -461,7 +472,8 @@ AlbumBoard arrangeAlbums(
       if (videos.count > 0) videos,
       for (final key in choices.frequent) ?named[key],
     ],
-    other: [if (everything.count > 0) everything, ...others],
+    // The bin is last in every order (COL-19).
+    other: [if (everything.count > 0) everything, ...others, if (deleted.count > 0) deleted],
   );
 }
 

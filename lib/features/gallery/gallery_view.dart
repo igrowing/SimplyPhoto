@@ -147,6 +147,7 @@ class _GalleryViewState extends State<GalleryView> {
     final texts = AppLocalizations.of(context);
     final total = widget.controller.photos?.length ?? 0;
     final index = _grid(context).indexAt(x: 0, y: offset, count: total);
+    if (widget.controller.source.isRecycleBin) return texts.positionOf(index + 1, total);
     final field = widget.controller.order.field;
     return switch (await widget.controller.sortValueAt(index)) {
       DayValue(:final day) => formatDay(day),
@@ -192,9 +193,45 @@ class _GalleryViewState extends State<GalleryView> {
   }
 
   /// Runs a command on the selected photos and then ends the selection, if the user wants that (SEL-8).
-  Future<void> _onSelection(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) async {
+  ///
+  /// What removes photos from here [endsAlways].
+  Future<void> _onSelection(
+    Future<bool> Function(BuildContext context, List<PhotoId> ids) command, {
+    bool endsAlways = false,
+  }) async {
     final isDone = await command(context, widget.controller.selectedPhotos);
-    if (isDone && mounted && widget.settings.deselectsAfterAction) widget.controller.clearSelection();
+    if (isDone && mounted && (endsAlways || widget.settings.deselectsAfterAction)) widget.controller.clearSelection();
+  }
+
+  ToolbarButton _selectionButton(
+    IconData icon,
+    String label,
+    Future<bool> Function(BuildContext context, List<PhotoId> ids) command, {
+    bool endsAlways = false,
+  }) => ToolbarButton(
+    icon: icon,
+    label: label,
+    onPressed: () => unawaited(_onSelection(command, endsAlways: endsAlways)),
+  );
+
+  /// The recycle bin has these commands only (ALB-8).
+  List<ToolbarButton> _buildBinButtons(AppLocalizations texts) {
+    final commands = widget.commands;
+    if (widget.controller.isSelecting) {
+      return [
+        _selectionButton(Icons.restore_from_trash_outlined, texts.restore, commands.restore, endsAlways: true),
+        _selectionButton(Icons.delete_forever_outlined, texts.deleteForGood, commands.erase, endsAlways: true),
+      ];
+    }
+    return [
+      ToolbarButton(
+        icon: Icons.delete_sweep_outlined,
+        label: texts.emptyRecycleBin,
+        onPressed: () => unawaited(
+          commands.erase(context, [for (final id in widget.controller.photos?.ids ?? const <int>[]) PhotoId(id)]),
+        ),
+      ),
+    ];
   }
 
   void _onTap(int index) {
@@ -235,16 +272,16 @@ class _GalleryViewState extends State<GalleryView> {
   }
 
   List<ToolbarButton> _buildButtons(AppLocalizations texts) {
+    if (widget.controller.source.isRecycleBin) return _buildBinButtons(texts);
     final more = ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu()));
     final order = widget.controller.order;
     if (widget.controller.isSelecting) {
       final marks = widget.stars.ofAll(widget.controller.selectedPhotos);
       return [
-        ToolbarButton(
-          icon: Icons.share_outlined,
-          label: texts.share,
-          onPressed: () => unawaited(_onSelection(widget.commands.share)),
-        ),
+        _selectionButton(Icons.share_outlined, texts.share, widget.commands.share),
+        _selectionButton(Icons.copy_outlined, texts.copyTo, widget.commands.copy),
+        _selectionButton(Icons.drive_file_move_outlined, texts.moveTo, widget.commands.move, endsAlways: true),
+        _selectionButton(Icons.delete_outline, texts.delete, widget.commands.delete, endsAlways: true),
         ToolbarButton(
           picture: StarIcon(marks: marks),
           label: texts.favTags,

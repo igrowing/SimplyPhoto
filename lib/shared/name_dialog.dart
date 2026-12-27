@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
-/// Asks for the name of an album until [submit] accepts it or the user gives up.
+/// Asks for the name of an album, a folder or a photo until [submit] accepts it or the user gives up.
 ///
 /// [submit] throws a [FolderException] if the name cannot be used. The reason then appears below the field.
 Future<void> showNameDialog(
@@ -11,18 +11,28 @@ Future<void> showNameDialog(
   required String action,
   required Future<void> Function(String name) submit,
   String initial = '',
+  String? suffix,
 }) => showDialog<void>(
   context: context,
-  builder: (context) => _NameDialog(title: title, action: action, submit: submit, initial: initial),
+  builder: (context) => _NameDialog(title: title, action: action, submit: submit, initial: initial, suffix: suffix),
 );
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.action, required this.submit, required this.initial});
+  const _NameDialog({
+    required this.title,
+    required this.action,
+    required this.submit,
+    required this.initial,
+    required this.suffix,
+  });
 
   final String title;
   final String action;
   final Future<void> Function(String name) submit;
   final String initial;
+
+  /// Part of the name that stays, such as an extension.
+  final String? suffix;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -72,6 +82,7 @@ class _NameDialogState extends State<_NameDialog> {
         textInputAction: TextInputAction.done,
         decoration: InputDecoration(
           labelText: texts.albumName,
+          suffixText: widget.suffix,
           errorMaxLines: 4,
           errorText: switch (_problem) {
             FolderProblem.name => texts.nameNotAllowed,

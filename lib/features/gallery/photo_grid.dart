@@ -279,11 +279,13 @@ class _Cell extends StatelessWidget {
     final isSelecting = controller.isSelecting;
     final isSelected = controller.isSelected(entry.id);
     final isSmall = side < 72;
+    final expires = controller.expiryOf(entry.id);
+    final time = expires == null ? null : AppLocalizations.of(context).daysLeft(daysLeft(expires, DateTime.now()));
     return Stack(
       fit: StackFit.expand,
       children: [
         Semantics(
-          label: description,
+          label: time == null ? description : '$description, $time',
           image: true,
           button: true,
           selected: isSelecting ? isSelected : null,
@@ -306,23 +308,26 @@ class _Cell extends StatelessWidget {
                   ),
                   if (entry.kind == PhotoKind.video)
                     PositionedDirectional(top: 6, end: 6, child: VideoBadge(duration: isSmall ? null : entry.duration)),
+                  if (time != null) PositionedDirectional(start: 4, bottom: 4, child: _TimeLeft(time)),
                   if (isSelected) _SelectedMark(isSmall: isSmall),
                 ],
               ),
             ),
           ),
         ),
-        PositionedDirectional(
-          start: 0,
-          bottom: 0,
-          child: _Star(
-            stars: stars,
-            id: entry.id,
-            isSmall: isSmall,
-            onTap: isSelecting ? null : onStar,
-            onLongPress: isSelecting ? null : onStarLongPress,
+        // Nothing is changed on a deleted photo.
+        if (!controller.source.isRecycleBin)
+          PositionedDirectional(
+            start: 0,
+            bottom: 0,
+            child: _Star(
+              stars: stars,
+              id: entry.id,
+              isSmall: isSmall,
+              onTap: isSelecting ? null : onStar,
+              onLongPress: isSelecting ? null : onStarLongPress,
+            ),
           ),
-        ),
       ],
     );
   }
@@ -379,8 +384,26 @@ class _Star extends StatelessWidget {
   );
 }
 
+/// How long a deleted photo can be restored (ALB-8).
+class _TimeLeft extends StatelessWidget {
+  const _TimeLeft(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: DecoratedBox(
+      decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(4)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        child: Text(text, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Colors.white)),
+      ),
+    ),
+  );
+}
+
 /// Frame and mark of a selected photo. The same in both themes, as it lies on photos (SEL-1).
-const selectionColor = Color(0xFF40C4FF);
+const selectionColor = Color(0xFF00C853);
 
 /// Marks a selected photo clearly, on light and on dark photos (SEL-1).
 class _SelectedMark extends StatelessWidget {

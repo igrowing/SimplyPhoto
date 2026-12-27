@@ -556,18 +556,19 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
 
   // Tools
 
-  void _say(String text) => _messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
-
-  final _messenger = GlobalKey<ScaffoldMessengerState>();
-
-  /// Lies below the messenger, so that commands show their messages over the photo.
-  final _screen = GlobalKey();
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   void _command(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) {
-    final (current, screen) = (_controller.current, _screen.currentContext);
-    if (current == null || screen == null) return;
+    final current = _controller.current;
+    if (current == null) return;
     unawaited(_video.stop());
-    unawaited(command(screen, [current.id]));
+    unawaited(command(context, [current.id]));
+  }
+
+  /// Moves the photo away. The viewer stays on it (VIE-16).
+  Future<bool> _move(BuildContext context, List<PhotoId> ids) {
+    ids.forEach(_controller.keep);
+    return widget.commands.move(context, ids);
   }
 
   /// Does something with the photo shown. A failure is told to the user.
@@ -604,6 +605,13 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
           isChecked: _controller.isDetailsOpen,
         ),
         _menuItem(Icons.rotate_90_degrees_cw_outlined, texts.turn, () => _turnView(1), isEnabled: isImage),
+        _menuItem(
+          Icons.drive_file_rename_outline,
+          texts.rename,
+          () => _command((context, ids) => widget.commands.rename(context, ids.first)),
+        ),
+        _menuItem(Icons.copy_outlined, texts.copyTo, () => _command(widget.commands.copy)),
+        _menuItem(Icons.drive_file_move_outlined, texts.moveTo, () => _command(_move)),
         _menuItem(Icons.sell_outlined, texts.setTags, () => _command(widget.commands.setTags)),
         _menuItem(Icons.wallpaper, texts.setAs, () => unawaited(_setAs()), isEnabled: isImage),
         _menuItem(Icons.edit_note, texts.editProperties, () => _command(widget.commands.editProperties)),
@@ -686,46 +694,42 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     final bars = theme.brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
     return AnnotatedRegion(
       value: bars.copyWith(statusBarColor: Colors.transparent),
-      child: ScaffoldMessenger(
-        key: _messenger,
-        child: Scaffold(
-          key: _screen,
-          backgroundColor: Colors.transparent,
-          body: ListenableBuilder(
-            listenable: _controller,
-            builder: (context, _) => PopScope<void>(
-              // Back closes the details first (NAV-2).
-              canPop: !_controller.isDetailsOpen,
-              onPopInvokedWithResult: (didPop, _) {
-                if (didPop) {
-                  unawaited(_showSystemBars(shown: true));
-                } else {
-                  unawaited(_controller.setDetailsOpen(isOpen: false));
-                }
-              },
-              child: Listener(
-                onPointerDown: _onPointerDown,
-                onPointerUp: _onPointerUp,
-                onPointerCancel: _onPointerUp,
-                child: RawGestureDetector(
-                  gestures: {
-                    PinchRecognizer: GestureRecognizerFactoryWithHandlers<PinchRecognizer>(PinchRecognizer.new, (
-                      recognizer,
-                    ) {
-                      recognizer
-                        ..onStart = _onScaleStart
-                        ..onUpdate = _onScaleUpdate
-                        ..onEnd = _onScaleEnd;
-                    }),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: ListenableBuilder(
+          listenable: _controller,
+          builder: (context, _) => PopScope<void>(
+            // Back closes the details first (NAV-2).
+            canPop: !_controller.isDetailsOpen,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) {
+                unawaited(_showSystemBars(shown: true));
+              } else {
+                unawaited(_controller.setDetailsOpen(isOpen: false));
+              }
+            },
+            child: Listener(
+              onPointerDown: _onPointerDown,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerUp,
+              child: RawGestureDetector(
+                gestures: {
+                  PinchRecognizer: GestureRecognizerFactoryWithHandlers<PinchRecognizer>(PinchRecognizer.new, (
+                    recognizer,
+                  ) {
+                    recognizer
+                      ..onStart = _onScaleStart
+                      ..onUpdate = _onScaleUpdate
+                      ..onEnd = _onScaleEnd;
+                  }),
+                },
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    _size = box.biggest;
+                    return _controller.current == null
+                        ? ColoredBox(color: theme.colorScheme.surface)
+                        : _buildLayers(context, route);
                   },
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      _size = box.biggest;
-                      return _controller.current == null
-                          ? ColoredBox(color: theme.colorScheme.surface)
-                          : _buildLayers(context, route);
-                    },
-                  ),
                 ),
               ),
             ),
@@ -896,35 +900,42 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
             listenable: widget.stars,
             builder: (context, _) => PhotoToolbar(
               isVertical: isVertical,
-              buttons: [
-                ToolbarButton(
-                  icon: Icons.share_outlined,
-                  label: texts.share,
-                  onPressed: () => _command(widget.commands.share),
-                ),
-                if (_controller.current case final current?)
-                  ToolbarButton(
-                    picture: StarIcon(marks: widget.stars.of(current.id)),
-                    label: texts.favTags,
-                    description: StarIcon.describe(widget.stars.of(current.id), texts),
-                    onPressed: () => _command(widget.commands.toggleFavourite),
-                    onLongPress: () => _command(widget.commands.setTags),
-                  ),
-                // Greyed out until the map and the recycle bin exist.
-                ToolbarButton(
-                  icon: Icons.location_on_outlined,
-                  label: texts.tabMap,
-                  description: texts.showInMap,
-                  onPressed: null,
-                ),
-                ToolbarButton(icon: Icons.edit_outlined, label: texts.edit, onPressed: () => unawaited(_edit())),
-                ToolbarButton(icon: Icons.delete_outline, label: texts.delete, onPressed: null),
-                ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
-              ],
+              buttons: _controller.isRecycleBin ? _buildBinButtons(texts) : _buildButtons(texts),
             ),
           ),
         ),
       ),
     );
   }
+
+  List<ToolbarButton> _buildButtons(AppLocalizations texts) => [
+    ToolbarButton(icon: Icons.share_outlined, label: texts.share, onPressed: () => _command(widget.commands.share)),
+    if (_controller.current case final current?)
+      ToolbarButton(
+        picture: StarIcon(marks: widget.stars.of(current.id)),
+        label: texts.favTags,
+        description: StarIcon.describe(widget.stars.of(current.id), texts),
+        onPressed: () => _command(widget.commands.toggleFavourite),
+        onLongPress: () => _command(widget.commands.setTags),
+      ),
+    // Greyed out until the map exists.
+    ToolbarButton(icon: Icons.location_on_outlined, label: texts.tabMap, description: texts.showInMap, onPressed: null),
+    ToolbarButton(icon: Icons.edit_outlined, label: texts.edit, onPressed: () => unawaited(_edit())),
+    ToolbarButton(icon: Icons.delete_outline, label: texts.delete, onPressed: () => _command(widget.commands.delete)),
+    ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
+  ];
+
+  /// A deleted photo can only be restored or deleted for good (ALB-8).
+  List<ToolbarButton> _buildBinButtons(AppLocalizations texts) => [
+    ToolbarButton(
+      icon: Icons.restore_from_trash_outlined,
+      label: texts.restore,
+      onPressed: () => _command(widget.commands.restore),
+    ),
+    ToolbarButton(
+      icon: Icons.delete_forever_outlined,
+      label: texts.deleteForGood,
+      onPressed: () => _command(widget.commands.erase),
+    ),
+  ];
 }

@@ -8,6 +8,7 @@ String fixedAlbumName(FixedAlbum album, AppLocalizations texts) => switch (album
   FixedAlbum.allPhotos => texts.allPhotos,
   FixedAlbum.allVideos => texts.allVideos,
   FixedAlbum.everything => texts.everything,
+  FixedAlbum.recycleBin => texts.recycleBin,
 };
 
 /// The name of [album] on the screen.

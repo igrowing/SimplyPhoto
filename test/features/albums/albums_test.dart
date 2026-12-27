@@ -14,6 +14,7 @@ void main() {
   late FakePhotos photos;
   late AppSettings settings;
   late AlbumsController controller;
+  late FakeCommands commands;
   var mayChangeFiles = true;
   var hidden = 0;
   var searches = 0;
@@ -22,6 +23,7 @@ void main() {
     mayChangeFiles = true;
     hidden = 0;
     searches = 0;
+    commands = FakeCommands();
     photos = FakePhotos(4)
       ..contents = [
         folderContent('Pictures/Friends', images: 3, time: 3000),
@@ -54,6 +56,7 @@ void main() {
           body: AlbumsView(
             controller: controller,
             photos: photos,
+            commands: commands,
             empty: const Text('no albums'),
             openedBuilder: (context, album) => Text('photos of ${albumName(album, AppLocalizations.of(context))}'),
             askForFiles: () async => mayChangeFiles,
@@ -138,7 +141,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(isEnabled(tester, 'Rename'), isFalse);
     expect(find.text('Hide from all apps'), findsNothing);
-    expect(find.text('Delete'), findsNothing);
   });
 
   testWidgets('COL-13 Hide says what it does and hides the tile at once', (tester) async {
@@ -319,6 +321,7 @@ void main() {
         PhotoGroup.empty,
       ),
     ];
+    photos.filtered = [];
     await open(tester);
     await tester.longPress(tileOf('Cats'));
     await tester.pumpAndSettle();
@@ -341,5 +344,75 @@ void main() {
     await open(tester);
     await tester.tap(find.text('Search'));
     expect(searches, 1);
+  });
+
+  testWidgets('COL-12 a folder is deleted with its photos after a question, and can come back', (tester) async {
+    await settings.setAlbums(
+      settings.albums.withCreated(const PhotoFolder(volume: 'primary', path: 'Pictures/Pets', count: 0), 77),
+    );
+    await open(tester);
+    await choose(tester, 'Pets', 'Delete');
+    expect(find.text('Delete “Pets”?'), findsOneWidget);
+    expect(find.textContaining('The 4 photos in it go to the recycle bin.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(commands.calls, isEmpty);
+    await choose(tester, 'Pets', 'Delete');
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(commands.calls, ['delete 1 2 3 4']);
+    await commands.removal?.remove();
+    expect(photos.commands, ['remove Pictures/Pets']);
+    expect(settings.albums.created, isEmpty);
+    await commands.removal?.undo();
+    expect(settings.albums.created.single.time, 77);
+  });
+
+  testWidgets('ALB-10 a saved album asks whether its content is deleted too', (tester) async {
+    const id = SavedAlbumId(volume: 'primary', path: 'Pictures/Cats.spalbum');
+    const album = SavedAlbum(
+      id: id,
+      filter: PhotoFilter(words: 'cat'),
+      order: SortOrder.initial,
+      created: 1,
+    );
+    const group = PhotoGroup(images: 1, videos: 1, bytes: 1, cover: []);
+    photos
+      ..saved = [(album, group)]
+      ..filtered = [1, 2];
+    await settings.setAlbums(settings.albums.withFrequent(id, isFrequent: true));
+    await open(tester);
+    Future<void> answer(String text) async {
+      await choose(tester, 'Cats', 'Delete');
+      expect(find.text('Delete the content too?'), findsOneWidget);
+      expect(find.textContaining('“Cats” shows 1 photo and 1 video now.'), findsOneWidget);
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await answer('Cancel');
+    expect([...commands.calls, ...photos.commands], isEmpty);
+    await answer('Yes');
+    expect(commands.calls, ['delete 1 2']);
+    await commands.removal?.remove();
+    expect(photos.commands, ['delete Cats']);
+    expect(settings.albums.frequent, isEmpty);
+    await commands.removal?.undo();
+    await tester.pumpAndSettle();
+    expect(photos.saved.single.$1.filter.words, 'cat');
+    expect(settings.albums.frequent, [id.key]);
+    photos.saved = [(album, group)];
+    await answer('No');
+    expect(photos.commands.last, 'delete Cats');
+    expect(commands.calls, hasLength(1));
+  });
+
+  testWidgets('ALB-7 the recycle bin is the last tile and has no commands', (tester) async {
+    photos.bin[9] = 1;
+    await open(tester);
+    expect(tiles(tester).last, isEmpty);
+    await tester.longPress(tileOf('Recycle bin'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This album belongs to the app.'), findsOneWidget);
   });
 }

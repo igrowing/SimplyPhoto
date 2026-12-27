@@ -20,6 +20,7 @@ class FolderRows extends StatelessWidget {
     required this.onChosen,
     this.saved = const [],
     this.onSaved,
+    this.marks = const {},
     super.key,
   });
 
@@ -38,6 +39,9 @@ class FolderRows extends StatelessWidget {
   /// Called with the saved album the user tapped.
   final ValueChanged<SavedAlbum>? onSaved;
 
+  /// Folders whose photos are not shown, by [PhotoFolder.key] (FOL-6).
+  final Map<String, FolderMark> marks;
+
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
@@ -54,13 +58,21 @@ class FolderRows extends StatelessWidget {
       ];
       final hasMore = node.children.isNotEmpty || here.isNotEmpty;
       final isChosen = node.folder.key == chosen?.key;
+      final mark = switch (marks[node.folder.key]) {
+        FolderMark.hides => texts.folderHides,
+        FolderMark.hidden => texts.folderHidden,
+        FolderMark.visible || null => null,
+      };
       rows.add(
         ListTile(
           dense: true,
           selected: isChosen,
           selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
           contentPadding: EdgeInsetsDirectional.only(start: 16.0 + depth * 20, end: 16),
-          leading: Icon(isOpen ? Icons.folder_open_outlined : Icons.folder_outlined),
+          leading: Icon(
+            mark != null ? Icons.folder_off_outlined : (isOpen ? Icons.folder_open_outlined : Icons.folder_outlined),
+          ),
+          subtitle: mark == null ? null : Text(mark),
           title: Text(folderNodeName(node, texts), style: Theme.of(context).textTheme.bodyLarge),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

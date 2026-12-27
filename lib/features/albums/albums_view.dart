@@ -6,11 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
-import 'package:simplyphoto/features/albums/name_dialog.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
+import 'package:simplyphoto/shared/name_dialog.dart';
+import 'package:simplyphoto/shared/photo_commands.dart';
 
 /// Space between tiles. The setting for photos does not apply (COL-2).
 const double _tileGap = 8;
@@ -30,6 +31,7 @@ class AlbumsView extends StatefulWidget {
   const AlbumsView({
     required this.controller,
     required this.photos,
+    required this.commands,
     required this.empty,
     required this.openedBuilder,
     required this.askForFiles,
@@ -44,6 +46,9 @@ class AlbumsView extends StatefulWidget {
 
   /// Where previews come from.
   final PhotoRepository photos;
+
+  /// Deletes the photos of an album.
+  final PhotoCommands commands;
 
   /// Shown if there are no albums.
   final Widget empty;
@@ -122,7 +127,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     ..showSnackBar(SnackBar(content: Text(text)));
 
   void _tellGone() {
-    if (mounted) _tell(AppLocalizations.of(context).albumGone);
+    // The user who just emptied the album knows it, and may want to undo that.
+    if (mounted && !widget.commands.isTelling) _tell(AppLocalizations.of(context).albumGone);
   }
 
   void _open(BuildContext tile, Album album) {
@@ -222,9 +228,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                 ? null
                 : () => _rename(folder),
           ),
-          if (folder != null && album.count == 0)
-            _item(Icons.delete_outline, texts.delete, () => _delete(album, folder)),
-          if (saved != null) _item(Icons.delete_outline, texts.delete, () => _deleteSaved(saved)),
+          if (folder != null) _item(Icons.delete_outline, texts.delete, () => _delete(album, folder)),
+          if (saved != null) _item(Icons.delete_outline, texts.delete, () => _deleteSaved(album, saved)),
         ],
       ),
     );
@@ -269,14 +274,48 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     await showNameDialog(context, title: texts.rename, action: texts.rename, initial: initial, submit: submit);
   }
 
-  Future<void> _deleteSaved(SavedAlbumId album) async {
+  Future<void> _deleteSaved(Album album, SavedAlbumId id) async {
     final texts = AppLocalizations.of(context);
-    final agreed = await _ask(
-      title: texts.deleteSavedAlbum(album.name),
-      action: texts.delete,
-      text: texts.deleteSavedAlbumText,
+    final saved = album.saved;
+    final photos = await _controller.photosOf(album);
+    if (!mounted) return;
+    if (photos.isEmpty || saved == null) {
+      final agreed = await _ask(
+        title: texts.deleteSavedAlbum(id.name),
+        action: texts.delete,
+        text: texts.deleteSavedAlbumText,
+      );
+      if (agreed && await _mayChangeFiles()) await _controller.deleteSaved(id);
+      return;
+    }
+    final withContent = await _askForContent(id.name, photos);
+    if (withContent == null || !await _mayChangeFiles() || !mounted) return;
+    if (!withContent) return _controller.deleteSaved(id);
+    await widget.commands.delete(context, _idsOf(photos), album: _controller.removalOfSaved(saved));
+  }
+
+  static List<PhotoId> _idsOf(PhotoList photos) => [for (final id in photos.ids) PhotoId(id)];
+
+  /// Whether the photos a saved album shows are deleted with it (ALB-10). `null` if nothing is deleted.
+  Future<bool?> _askForContent(String name, PhotoList photos) {
+    final texts = AppLocalizations.of(context);
+    final videos = photos.kinds.where((kind) => kind == PhotoKind.video.index).length;
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(texts.deleteContent),
+        content: SingleChildScrollView(
+          child: Text(
+            texts.deleteContentText(name, texts.countPhotos(photos.length - videos), texts.countVideos(videos)),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(texts.cancel)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.answerNo)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.answerYes)),
+        ],
+      ),
     );
-    if (agreed && await _mayChangeFiles()) await _controller.deleteSaved(album);
   }
 
   Future<void> _hide(Album album) async {
@@ -325,6 +364,18 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   Future<void> _delete(Album album, PhotoFolder folder) async {
     final texts = AppLocalizations.of(context);
+    final photos = await _controller.photosOf(album);
+    if (!mounted) return;
+    if (!photos.isEmpty) {
+      final agreed = await _ask(
+        title: texts.deleteAlbum(albumName(album, texts)),
+        action: texts.delete,
+        text: texts.deleteAlbumText(photos.length),
+      );
+      if (!agreed || !mounted) return;
+      await widget.commands.delete(context, _idsOf(photos), album: _controller.removalOfFolder(folder));
+      return;
+    }
     final agreed = await _ask(title: texts.deleteEmptyAlbum(albumName(album, texts)), action: texts.delete);
     if (!agreed) return;
     final isRemoved = await _controller.deleteEmpty(folder);

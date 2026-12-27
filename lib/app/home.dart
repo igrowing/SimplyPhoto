@@ -100,8 +100,18 @@ class _HomeState extends State<Home> {
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
   }
 
+  /// Looks for changes, and then for photos whose time in the recycle bin is over (OPS-18).
+  Future<void> _refresh() async {
+    await _access.refresh();
+    try {
+      await widget.services.photos.cleanRecycleBin();
+    } on Exception catch (e, s) {
+      _log.severe('The recycle bin could not be cleaned', e, s);
+    }
+  }
+
   void _resume() {
-    unawaited(_access.refresh());
+    unawaited(_refresh());
     // Another app may have changed album files, which the system does not tell (ALB-5).
     unawaited(_albums.refresh());
   }
@@ -193,7 +203,7 @@ class _HomeState extends State<Home> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).libraryRebuilt)));
     }
     // The first photos do not wait for the end of the update.
-    unawaited(_access.refresh());
+    unawaited(_refresh());
     await _access.askAtFirstStart(_explainAllFiles);
   }
 
@@ -373,6 +383,7 @@ class _HomeState extends State<Home> {
               MainTab.albums => AlbumsView(
                 controller: _albums,
                 photos: widget.services.photos,
+                commands: _commands,
                 askForFiles: () => _access.askForFiles(_explainAllFiles),
                 onHidden: () => unawaited(_checkScreenSaver()),
                 onSearch: () => unawaited(_search(tab)),

@@ -10,6 +10,9 @@ const isFavouriteRow = '(marks > 0 AND marks & $_favourite)';
 /// Condition for photos with other tags.
 const isTaggedRow = '(marks > 0 AND marks & $_otherTags)';
 
+/// Condition for photos without any tag.
+const isUntaggedRow = '(marks = 0)';
+
 /// The columns [metadataOf] needs.
 const metadataColumns =
     'title, description, taken, latitude, longitude, rating, '

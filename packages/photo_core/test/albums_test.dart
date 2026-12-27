@@ -289,4 +289,20 @@ void main() {
     expect(moved.savedMoved(id, renamed).frequent, [renamed.key]);
     expect(moved.savedMoved(id, null).frequent, isEmpty);
   });
+
+  test('ALB-7, COL-19 the recycle bin is last in every order, and not there when empty', () {
+    final contents = [content('Pictures/Pets', 1, time: 1), content('Pictures/Trip', 3, time: 9)];
+    const bin = PhotoGroup(images: 7, videos: 2, bytes: 5000, cover: []);
+    for (final field in AlbumField.values) {
+      for (final descending in [true, false]) {
+        final choices = const AlbumChoices().ordered(AlbumOrder(field, descending: descending));
+        final found = arrangeAlbums(contents, options: options, choices: choices, bin: bin);
+        expect(
+          (found.other.last.id, found.other.last.count, found.other.last.bytes),
+          (const FixedAlbumId(FixedAlbum.recycleBin), 9, 5000),
+        );
+      }
+    }
+    expect(names(board(contents).other), isNot(contains(startsWith('fixed:recycleBin'))));
+  });
 }

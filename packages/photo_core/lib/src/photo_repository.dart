@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:photo_core/src/albums.dart';
 import 'package:photo_core/src/folder_rules.dart';
+import 'package:photo_core/src/folder_tree.dart';
 import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/metadata/metadata_change.dart';
 import 'package:photo_core/src/photo.dart';
@@ -14,6 +15,12 @@ import 'package:photo_core/src/view_geometry.dart';
 /// Which photos a gallery shows.
 sealed class PhotoSource {
   const PhotoSource();
+
+  /// Whether these are the deleted photos, which can only be restored or deleted for good (`ALB-8`).
+  bool get isRecycleBin => switch (this) {
+    AlbumPhotos(album: FixedAlbumId(album: FixedAlbum.recycleBin)) => true,
+    _ => false,
+  };
 }
 
 /// The photos of the phone's camera (`CAM-1`).
@@ -132,8 +139,71 @@ abstract interface class PhotoRepository {
   /// How many of [ids] have a format that cannot hold metadata (`EDT-14`).
   Future<int> libraryOnlyCount(List<PhotoId> ids);
 
-  /// Finds out which of [ids] cannot be written (`EDT-11`). Changes nothing.
-  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids);
+  /// Finds out which of [ids] cannot be written (`EDT-11`, `OPS-15`). Changes nothing.
+  ///
+  /// Only files that can hold metadata are looked at, or all of them with [everyFormat].
+  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids, {bool everyFormat});
+
+  /// Copies [ids] into [folder] (19.1). A taken name gets a number. The copies have all that is known of the photos.
+  Future<ChangeReport> copyPhotos(
+    List<PhotoId> ids,
+    PhotoFolder folder, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  });
+
+  /// Moves [ids] into [folder] (19.1). They keep their ids and all that is known of them. A taken name gets a number.
+  Future<ChangeReport> movePhotos(
+    List<PhotoId> ids,
+    PhotoFolder folder, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  });
+
+  /// Gives the file of [id] another [name], without its extension (`VIE-15`). Throws a [FolderException].
+  Future<void> renamePhoto(PhotoId id, String name);
+
+  /// Moves [ids] to the recycle bin (`OPS-8`). A photo for which that fails stays where it is (`OPS-22`).
+  Future<ChangeReport> deletePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  });
+
+  /// Puts those of [ids] that are in the recycle bin back to where they were (`OPS-19`).
+  Future<ChangeReport> restorePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  });
+
+  /// Deletes those of [ids] that are in the recycle bin for good (`OPS-20`).
+  Future<ChangeReport> erasePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  });
+
+  /// What the recycle bin holds (`ALB-7`).
+  Future<PhotoGroup> binContent();
+
+  /// When each photo in the recycle bin is deleted for good, in seconds since 1970 (`ALB-8`).
+  Future<Map<PhotoId, int>> binExpiries();
+
+  /// Deletes photos for good whose time in the recycle bin is over, at most once a day (`OPS-18`).
+  Future<void> cleanRecycleBin();
+
+  /// Whether any gallery may show [id] now: it is there, not deleted and not hidden.
+  Future<bool> isListed(PhotoId id);
+
+  /// All folders of the device that can hold photos, also empty and hidden ones (`FOL-8`).
+  Future<List<DeviceFolder>> deviceFolders();
+
+  /// Whether photos in [folder] are not shown, as the user or a `.nomedia` hides it (`OPS-24`).
+  Future<bool> isHiddenFolder(PhotoFolder folder);
+
+  /// Why nothing can be written into [folder], `null` if it can (`FOL-11`).
+  Future<FailureReason?> checkFolder(PhotoFolder folder);
 
   /// Changes the metadata of [ids], in the photos whose format can hold it, and in the library (15.4).
   ///
@@ -151,8 +221,10 @@ abstract interface class PhotoRepository {
   /// Whether [folder] exists now.
   Future<bool> folderExists(PhotoFolder folder);
 
-  /// Creates a folder for photos (`COL-22`). Throws a [FolderException].
-  Future<PhotoFolder> createFolder(String name);
+  /// Creates a folder for photos in [parent], or without one where new albums belong (`COL-22`, `FOL-9`).
+  ///
+  /// Throws a [FolderException].
+  Future<PhotoFolder> createFolder(String name, {PhotoFolder? parent});
 
   /// Gives [folder] another name or path (13.2). Its photos keep everything known about them (`LIB-17`).
   ///

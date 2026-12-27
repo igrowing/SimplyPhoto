@@ -48,6 +48,9 @@ class ViewerController extends ChangeNotifier {
   int get index => _index;
   int _index;
 
+  /// Whether these are deleted photos.
+  bool get isRecycleBin => source.isRecycleBin;
+
   /// The photo shown, `null` if none is left.
   PhotoEntry? get current => _list.isEmpty ? null : _list[_index];
 
@@ -67,6 +70,12 @@ class ViewerController extends ChangeNotifier {
   bool get hasTwisted => _hasTwisted;
   bool _hasTwisted = true;
 
+  /// Photos the user moved away while they were shown. The viewer stays on them (VIE-16).
+  final _kept = <int>{};
+
+  /// The photo [id] stays here even if it leaves the album it was opened from.
+  void keep(PhotoId id) => _kept.add(id.value);
+
   /// Reads what is remembered and follows changes of the library.
   Future<void> start() async {
     _subscription = _photos.changes.listen((_) => unawaited(_read()));
@@ -80,9 +89,16 @@ class ViewerController extends ChangeNotifier {
 
   Future<void> _read() async {
     final request = ++_request;
-    final PhotoList found;
+    PhotoList found;
     try {
       found = await _photos.photos(source, order);
+      final shown = current;
+      if (shown != null &&
+          _kept.contains(shown.id.value) &&
+          !found.ids.contains(shown.id.value) &&
+          await _photos.isListed(shown.id)) {
+        found = found.withEntry(shown, at: _index);
+      }
     } on Exception catch (e, s) {
       _log.severe('The photos of the viewer could not be read again', e, s);
       return;

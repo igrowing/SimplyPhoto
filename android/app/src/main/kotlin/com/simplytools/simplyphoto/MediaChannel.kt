@@ -1,6 +1,9 @@
 package com.simplytools.simplyphoto
 
+import android.annotation.TargetApi
+import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.database.ContentObserver
 import android.database.Cursor
@@ -18,6 +21,7 @@ import android.media.MediaScannerConnection
 import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -39,7 +43,12 @@ import kotlin.math.min
 
 private const val VOLUME = "external"
 private const val NO_MEDIA = ".nomedia"
+private const val FILE = "file"
+private const val MAX_VALUES = 500
 private const val MAX_ANIMATION_BYTES = 64L * 1024 * 1024
+
+/** Only from Android 11 on. */
+private val BIN_COLUMNS = arrayOf("date_expires", "is_trashed")
 
 /** Reads the system media index and its previews. Decides nothing: rules are in Dart. */
 class MediaChannel(private val context: Context, messenger: BinaryMessenger) : EventChannel.StreamHandler {
@@ -67,8 +76,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
             "next" -> run(indexThread, result) { next(call.argument<Int>("count")!!) }
             "close" -> run(indexThread, result) { closeCursor() }
             "preview" -> run(previewThreads, result) {
-                val id = (call.argument<Number>("id")!!).toLong()
-                preview(id, call.argument<Boolean>("video")!!, call.argument<Int>("size")!!)
+                preview(uriOf(call), call.argument<Boolean>("video")!!, call.argument<Int>("size")!!)
             }
             "screenImage" -> run(photoThreads, result) {
                 screenImage(uriOf(call), call.argument<Int>("maxWidth")!!, call.argument<Int>("maxHeight")!!)
@@ -79,8 +87,11 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
             "animation" -> run(photoThreads, result) { animation(uriOf(call)) }
             "videoData" -> run(photoThreads, result) { videoData(uriOf(call)) }
             "scan" -> run(scanThread, result) {
+                call.argument<List<String>>("goneFiles")!!.chunked(MAX_VALUES).forEach(::forgetFiles)
                 scan(call.argument<List<String>>("changed")!!, call.argument<List<String>>("gone")!!)
             }
+            "hasRecycleBin" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            "trash" -> run(scanThread, result) { trash(uriOf(call)) }
             "files" -> run(scanThread, result) { filesNamed(call.argument<String>("extension")!!) }
             "libraryFolder" -> result.success(context.noBackupFilesDir.path)
             "accent" -> result.success(
@@ -129,9 +140,19 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
             MediaStore.Files.FileColumns.SIZE, MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT,
             MediaStore.Files.FileColumns.DATE_MODIFIED, "datetaken", "duration",
         )
-        cursor = context.contentResolver.query(
-            files, columns, "media_type IN (1, 3)", null, "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC",
-        ) ?: throw IOException("The media index gave no answer")
+        val photos = "media_type IN (1, 3)"
+        val order = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+        val found = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val query = Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, photos)
+                putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, order)
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+            }
+            context.contentResolver.query(files, columns + BIN_COLUMNS, query, null)
+        } else {
+            context.contentResolver.query(files, columns, photos, null, order)
+        }
+        cursor = found ?: throw IOException("The media index gave no answer")
     }
 
     /** The next rows, each a list, or an empty list at the end. Rows without a usable path are left out (LIB-10). */
@@ -148,6 +169,8 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
                 // Before Android 10 the index puts other dates here if the photo has none.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) number(8) else null,
                 number(9),
+                // Files that another app is still writing expire too, but are not in the bin.
+                if (from.columnCount > 11 && from.getInt(11) == 1) number(10) else null,
             )
         }
         return rows
@@ -160,9 +183,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
 
     private fun uriOf(call: MethodCall) = Uri.parse(call.argument<String>("uri")!!)
 
-    private fun preview(id: Long, video: Boolean, size: Int): ByteArray {
-        val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val uri = ContentUris.withAppendedId(base, id)
+    private fun preview(uri: Uri, video: Boolean, size: Int): ByteArray {
         val bitmap = systemPreview(uri, size) ?: when {
             video -> oldVideoPreview(uri)
             else -> decodeUpright(context, uri) { width, height -> min(1.0, size.toDouble() / min(width, height)) }
@@ -172,7 +193,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
 
     /** The system's thumbnail, null if it has none. Its cache can hold damaged files, which it never repairs. */
     private fun systemPreview(uri: Uri, size: Int): Bitmap? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || uri.scheme == FILE) return null
         return try {
             // The system fits the longer side into the size, the grid needs the shorter one.
             context.contentResolver.loadThumbnail(uri, Size(size * 4 / 3, size * 4 / 3), null)
@@ -347,15 +368,37 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         return found
     }
 
+    /** Puts a photo into the system's recycle bin and returns the path of its file there (docs/recycle-bin.md). */
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun trash(uri: Uri): String {
+        val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }
+        if (context.contentResolver.update(uri, values, null, null) != 1) throw IOException("The photo is gone")
+        val query = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }
+        @Suppress("DEPRECATION") // The only column that gives the path.
+        val data = arrayOf(MediaStore.MediaColumns.DATA)
+        return context.contentResolver.query(uri, data, query, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: throw IOException("The photo is gone")
+    }
+
+    /** Removes the rows of [paths] whose file is not there any more. */
+    private fun forgetFiles(paths: List<String>) {
+        @Suppress("DEPRECATION") // The only column that gives the path on every version.
+        val data = MediaStore.Files.FileColumns.DATA
+        forgetRows("$data IN (${paths.joinToString { "?" }})", paths.toTypedArray())
+    }
+
     private fun forget(path: String) {
         @Suppress("DEPRECATION") // The only column that gives the path on every version.
         val data = MediaStore.Files.FileColumns.DATA
         val pattern = path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
+        forgetRows("$data = ? OR $data LIKE ? ESCAPE '\\'", arrayOf(path, pattern))
+    }
+
+    private fun forgetRows(where: String, values: Array<String>) {
+        @Suppress("DEPRECATION") // The only column that gives the path on every version.
+        val columns = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA)
         val lost = ArrayList<Long>()
-        context.contentResolver.query(
-            files, arrayOf(MediaStore.Files.FileColumns._ID, data), "$data = ? OR $data LIKE ? ESCAPE '\\'",
-            arrayOf(path, pattern), null,
-        )?.use {
+        context.contentResolver.query(files, columns, where, values, null)?.use {
             // The system deletes the file of a removed row, so only rows without a file are removed.
             while (it.moveToNext()) if (!File(it.getString(1)).exists()) lost += it.getLong(0)
         }
@@ -364,7 +407,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
 
     @Suppress("DEPRECATION") // Android 9 has no other way.
     private fun oldVideoPreview(uri: Uri): Bitmap {
-        val path = context.contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)
+        val path = if (uri.scheme == FILE) uri.path!! else context.contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: throw IOException("The video is gone")
         return ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
             ?: throw IOException("The video has no preview")

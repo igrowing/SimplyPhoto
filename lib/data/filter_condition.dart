@@ -56,8 +56,8 @@ Condition filterCondition(PhotoFilter filter) {
   const hasTag = 'id IN (SELECT photo_id FROM photo_tag WHERE tag = ?)';
   if (filter.withTags.isNotEmpty || filter.isUntagged) {
     final all = [for (final _ in filter.withTags) hasTag].join(' AND ');
-    // A photo that is only a favourite counts as without tags, as in the album Tagged (COL-5).
-    final either = [if (all.isNotEmpty) '($all)', if (filter.isUntagged) 'NOT $isTaggedRow'].join(' OR ');
+    // A favourite has the tag `favorite`, so it is not without tags.
+    final either = [if (all.isNotEmpty) '($all)', if (filter.isUntagged) isUntaggedRow].join(' OR ');
     add('($either)', filter.withTags);
   }
   for (final tag in filter.withoutTags) {

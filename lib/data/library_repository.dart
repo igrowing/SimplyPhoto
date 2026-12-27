@@ -10,9 +10,12 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/data/filter_condition.dart';
 import 'package:simplyphoto/data/library_updater.dart';
 import 'package:simplyphoto/data/metadata_rows.dart';
+import 'package:simplyphoto/data/photo_transfers.dart';
 import 'package:simplyphoto/platform/folder_files.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
+import 'package:simplyphoto/platform/photo_files.dart';
+import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:sqlite3/common.dart';
 import 'package:sqlite_async/sqlite_async.dart';
@@ -23,6 +26,12 @@ typedef MetadataFileWriter = Future<WriteResult> Function(String path, MetadataC
 /// Formats whose files hold their metadata (EDT-12).
 const _writableTypes = {'image/jpeg', 'image/jpg', 'image/png', 'image/webp'};
 
+/// Condition for photos that are there and not in the recycle bin.
+const _isPresent = 'missing_since IS NULL AND origin IS NULL';
+
+/// Condition for photos in the recycle bin.
+const _isBinned = 'missing_since IS NULL AND origin IS NOT NULL';
+
 /// [PhotoRepository] on top of the local library and the system media index.
 class LibraryRepository implements PhotoRepository {
   /// Creates the repository.
@@ -30,9 +39,11 @@ class LibraryRepository implements PhotoRepository {
     required this._db,
     required this._index,
     required this._updater,
+    required this._recycleBin,
     this._readCameraData = readCameraDataFile,
     this._writeFile = writeMetadataFile,
     this._checkFiles = checkWritableFiles,
+    this._now = DateTime.now,
   }) {
     _updates = _updater.changes.listen(_changes.add);
   }
@@ -42,6 +53,9 @@ class LibraryRepository implements PhotoRepository {
   final SqliteDatabase _db;
   final MediaIndex _index;
   final LibraryUpdater _updater;
+  final RecycleBin _recycleBin;
+  final DateTime Function() _now;
+  late final _transfers = PhotoTransfers(_db, _recycleBin);
   final Future<CameraData> Function(String path) _readCameraData;
   final MetadataFileWriter _writeFile;
   final Future<Map<int, FailureReason>> Function(List<String> paths) _checkFiles;
@@ -73,12 +87,14 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<PhotoList> photos(PhotoSource source, SortOrder order) async {
-    final (shown, hidden) = await _shown();
-    final (where, chosen) = await _condition(source);
+    final isBin = source.isRecycleBin;
+    final (shown, hidden) = isBin ? (_isBinned, const <Object?>[]) : await _shown();
+    final (where, chosen) = isBin ? ('1', const <Object?>[]) : await _condition(source);
     final parameters = [...hidden, ...chosen];
     final sql =
         'SELECT id, kind, modified, duration FROM photo WHERE $shown AND $where '
-        'ORDER BY ${_orderBy(order)}';
+        // The last deleted photo comes first (ALB-8).
+        'ORDER BY ${isBin ? 'expires DESC, id DESC' : _orderBy(order)}';
     // Packed on the database's isolate, so that a large collection does not hold up the UI.
     final columns = await _db.readLock((tx) => tx.computeWithDatabase(_pack(sql, parameters)));
     return PhotoList(ids: columns.$1, kinds: columns.$2, modified: columns.$3, durations: columns.$4);
@@ -113,6 +129,8 @@ class LibraryRepository implements PhotoRepository {
           FixedAlbum.allPhotos => 'kind = ${PhotoKind.image.index}',
           FixedAlbum.allVideos => 'kind = ${PhotoKind.video.index}',
           FixedAlbum.everything => '1',
+          // Filters never reach deleted photos (OPS-9).
+          FixedAlbum.recycleBin => '0',
         };
         return (where, const <Object?>[]);
       case AlbumPhotos(album: MessengerAlbumId(:final messenger)):
@@ -148,9 +166,7 @@ class LibraryRepository implements PhotoRepository {
 
   /// The condition for photos that are there and that the user wants to see (VID-7, COL-13).
   Future<Condition> _shown() async {
-    final shown = _options.showVideos
-        ? 'missing_since IS NULL'
-        : 'missing_since IS NULL AND kind != ${PhotoKind.video.index}';
+    final shown = _options.showVideos ? _isPresent : '$_isPresent AND kind != ${PhotoKind.video.index}';
     if (!_options.hidesAlbums) return (shown, const <Object?>[]);
     final (hidden, parameters) = inFolders((await _allFolders()).where(_options.isHidden));
     return ('$shown AND NOT $hidden', parameters);
@@ -278,7 +294,7 @@ class LibraryRepository implements PhotoRepository {
   });
 
   /// All folders with photos, the hidden ones too.
-  Future<List<PhotoFolder>> _allFolders() => _readFolders('missing_since IS NULL', const []);
+  Future<List<PhotoFolder>> _allFolders() => _readFolders(_isPresent, const []);
 
   Future<List<PhotoFolder>> _readFolders(String where, List<Object?> parameters) async {
     final rows = await _db.getAll(
@@ -411,10 +427,10 @@ class LibraryRepository implements PhotoRepository {
     return [for (final row in rows) PhotoId(row['id'] as int)];
   }
 
-  Future<Map<int, Map<String, dynamic>>> _rowsOf(List<PhotoId> ids) async => {
+  Future<Map<int, Map<String, dynamic>>> _rowsOf(List<PhotoId> ids, {String where = _isPresent}) async => {
     for (final row in await _db.getAll(
-      'SELECT id, volume, path, mime_type, known, taken_entered, $metadataColumns FROM photo '
-      'WHERE missing_since IS NULL AND id IN (SELECT value FROM json_each(?))',
+      'SELECT id, media_id, kind, volume, path, origin, mime_type, known, taken_entered, $metadataColumns FROM photo '
+      'WHERE $where AND id IN (SELECT value FROM json_each(?))',
       [_idList(ids)],
     ))
       row['id'] as int: row,
@@ -427,11 +443,11 @@ class LibraryRepository implements PhotoRepository {
       (await _rowsOf(ids)).values.where((row) => !_holdsMetadata(row)).length;
 
   @override
-  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids) async {
+  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids, {bool everyFormat = false}) async {
     final (rows, roots) = await (_rowsOf(ids), _index.volumes()).wait;
     final files = [
       for (final row in rows.values)
-        if (_holdsMetadata(row)) row,
+        if (everyFormat || _holdsMetadata(row)) row,
     ];
     final paths = [for (final row in files) p.posix.join(roots[row['volume']] ?? '', row['path'] as String)];
     return [
@@ -492,6 +508,235 @@ class LibraryRepository implements PhotoRepository {
     return ChangeReport(done: done, total: ids.length, failures: failures, libraryOnly: libraryOnly);
   });
 
+  /// Runs [work] on each of [ids] that [where] fits, until it is cancelled. A photo it fails for stays as it is.
+  ///
+  /// [work] adds the full paths the system has to look at again.
+  Future<ChangeReport> _forEach(
+    List<PhotoId> ids,
+    Future<void> Function(Map<String, dynamic> row, String root, _Paths paths) work, {
+    String where = _isPresent,
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _updater.exclusive(() async {
+    final (rows, roots) = await (_rowsOf(ids, where: where), _index.volumes()).wait;
+    final failures = <PhotoFailure>[];
+    final paths = _Paths();
+    var done = 0;
+    for (final (i, id) in ids.indexed) {
+      if (isCancelled?.call() ?? false) break;
+      final row = rows[id.value];
+      final root = roots[row?['volume']];
+      final name = (row?['origin'] ?? row?['path'] ?? '') as String;
+      if (row == null || root == null) {
+        failures.add(PhotoFailure(name, FailureReason.missing));
+      } else {
+        try {
+          await work(row, root, paths);
+          done++;
+        } on FileSystemException catch (e, s) {
+          _log.warning('A file could not be changed: ${e.osError?.message ?? e.message}', null, s);
+          failures.add(PhotoFailure(name, failureReasonOf(e)));
+        } on PlatformException catch (e, s) {
+          _log.warning('The system refused to change a photo: ${e.code}', null, s);
+          failures.add(PhotoFailure(name, FailureReason.other));
+        }
+      }
+      onProgress?.call(i + 1);
+    }
+    if (done > 0) {
+      // The library knows it all already. The system may take a while.
+      _changes.add(null);
+      if (paths.isNotEmpty) await _scan(changed: paths.changed, goneFiles: paths.gone);
+    }
+    return ChangeReport(done: done, total: ids.length, failures: failures);
+  });
+
+  /// A place in [folder] for a file called [name] that nothing is at (OPS-3).
+  static Future<String> _freePath(String root, String folder, String name) async {
+    String at(String name) => folder.isEmpty ? name : '$folder/$name';
+    return at(await freeName(name, (name) => isTaken(p.posix.join(root, at(name)))));
+  }
+
+  /// When photos in [folder] go missing: now, if a `.nomedia` hides them from the media index (OPS-24).
+  Future<int?> _missingIn(String root, String folder) async =>
+      await isInNoMedia(root, folder) ? _now().millisecondsSinceEpoch ~/ 1000 : null;
+
+  @override
+  Future<ChangeReport> copyPhotos(
+    List<PhotoId> ids,
+    PhotoFolder folder, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _transfer(ids, folder, isCopy: true, onProgress: onProgress, isCancelled: isCancelled);
+
+  @override
+  Future<ChangeReport> movePhotos(
+    List<PhotoId> ids,
+    PhotoFolder folder, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _transfer(ids, folder, isCopy: false, onProgress: onProgress, isCancelled: isCancelled);
+
+  Future<ChangeReport> _transfer(
+    List<PhotoId> ids,
+    PhotoFolder folder, {
+    required bool isCopy,
+    required void Function(int done)? onProgress,
+    required bool Function()? isCancelled,
+  }) => _forEach(ids, onProgress: onProgress, isCancelled: isCancelled, (row, root, paths) async {
+    final target = (await _index.volumes())[folder.volume];
+    if (target == null) throw const FileSystemException('The storage is not there');
+    final from = Place(row['volume'] as String, root, row['path'] as String);
+    // It is there already.
+    if (!isCopy && PhotoFolder(volume: from.volume, path: from.folder, count: 0).key == folder.key) return;
+    // It may have been removed since it was chosen.
+    await createFolderAt(p.posix.join(target, folder.path));
+    final to = Place(folder.volume, target, await _freePath(target, folder.path, p.posix.basename(from.path)));
+    final missing = await _missingIn(target, folder.path);
+    final id = row['id'] as int;
+    if (isCopy) {
+      await _transfers.copy(id, from, to, missingSince: missing);
+    } else {
+      await _transfers.move(id, from, to, missingSince: missing);
+      paths.gone.add(from.file);
+    }
+    paths.changed.add(to.file);
+  });
+
+  @override
+  Future<void> renamePhoto(PhotoId id, String name) => _change(() async {
+    final (rows, roots) = await (_rowsOf([id]), _index.volumes()).wait;
+    final row = rows[id.value];
+    final root = roots[row?['volume']];
+    if (row == null || root == null) throw const FolderException(FolderProblem.failed, 'The photo is gone');
+    final from = Place(row['volume'] as String, root, row['path'] as String);
+    final renamed = renamedPhoto(p.posix.basename(from.path), name);
+    final to = Place(from.volume, root, from.folder.isEmpty ? renamed : '${from.folder}/$renamed');
+    if (to.path == from.path) return;
+    // Another case of the same name is the same file.
+    if (to.path.toLowerCase() != from.path.toLowerCase() && await isTaken(to.file)) {
+      throw const FolderException(FolderProblem.exists);
+    }
+    await _transfers.move(id.value, from, to, missingSince: null);
+    _changes.add(null);
+    await _scan(changed: [to.file], goneFiles: [from.file]);
+  });
+
+  @override
+  Future<ChangeReport> deletePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _forEach(ids, onProgress: onProgress, isCancelled: isCancelled, (row, root, paths) async {
+    final path = row['path'] as String;
+    await _transfers.delete(row['id'] as int, root: root, path: path, uri: await _uriOf(row));
+    // The bin of the system is its own work.
+    if (!_recycleBin.cleansItself) paths.gone.add(p.posix.join(root, path));
+  });
+
+  @override
+  Future<ChangeReport> restorePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _forEach(where: _isBinned, ids, onProgress: onProgress, isCancelled: isCancelled, (row, root, paths) async {
+    final from = Place(row['volume'] as String, root, row['path'] as String);
+    final origin = Place(from.volume, root, row['origin'] as String);
+    await createFolderAt(p.posix.join(root, origin.folder));
+    final to = Place(from.volume, root, await _freePath(root, origin.folder, p.posix.basename(origin.path)));
+    await _transfers.move(row['id'] as int, from, to, missingSince: await _missingIn(root, origin.folder));
+    await _recycleBin.tidy(root, from.path);
+    paths.gone.add(from.file);
+    paths.changed.add(to.file);
+  });
+
+  @override
+  Future<ChangeReport> erasePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _forEach(where: _isBinned, ids, onProgress: onProgress, isCancelled: isCancelled, (row, root, paths) async {
+    final path = row['path'] as String;
+    // Only what lies in a bin is ever deleted for good.
+    if (binnedFileOf(path) == null) throw const FileSystemException('The photo is not in the recycle bin');
+    final file = p.posix.join(root, path);
+    await deleteFile(file);
+    await _transfers.forget(row['id'] as int);
+    await _recycleBin.tidy(root, path);
+    paths.gone.add(file);
+  });
+
+  @override
+  Future<PhotoGroup> binContent() async =>
+      (await _groups(_isBinned, const [], by: const [])).firstOrNull?.$2 ?? PhotoGroup.empty;
+
+  @override
+  Future<Map<PhotoId, int>> binExpiries() async => {
+    for (final row in await _db.getAll('SELECT id, expires FROM photo WHERE $_isBinned'))
+      PhotoId(row['id'] as int): row['expires'] as int,
+  };
+
+  static const _cleanedKey = 'bin.cleaned';
+
+  @override
+  Future<void> cleanRecycleBin() async {
+    if (_recycleBin.cleansItself) return;
+    final now = _now().millisecondsSinceEpoch ~/ 1000;
+    final last = await _db.getOptional('SELECT value FROM setting WHERE key = ?', [_cleanedKey]);
+    if (int.tryParse(last?['value'] as String? ?? '') case final last?
+        when last <= now && now - last < Duration.secondsPerDay) {
+      return;
+    }
+    final old = await _db.getAll('SELECT id FROM photo WHERE $_isBinned AND expires <= ?', [now]);
+    if (old.isNotEmpty) {
+      final report = await erasePhotos([for (final row in old) PhotoId(row['id'] as int)]);
+      _log.info('${report.done} photos were in the recycle bin for $binDays days');
+    }
+    await _db.execute('INSERT OR REPLACE INTO setting (key, value) VALUES (?, ?)', [_cleanedKey, '$now']);
+  }
+
+  /// Completes or undoes the copy or move during which the app was killed. To be called before the first update.
+  Future<void> finishInterrupted() async => _transfers.finishInterrupted(await _index.volumes());
+
+  @override
+  Future<bool> isListed(PhotoId id) async {
+    final (shown, parameters) = await _shown();
+    return await _db.getOptional('SELECT 1 FROM photo WHERE $shown AND id = ?', [...parameters, id.value]) != null;
+  }
+
+  @override
+  Future<List<DeviceFolder>> deviceFolders() async {
+    final (roots, filled) = await (_index.volumes(), _allFolders()).wait;
+    final counts = {for (final folder in filled) folder.key: folder.count};
+    PhotoFolder folder(String volume, String path) {
+      final plain = PhotoFolder(volume: volume, path: path, count: 0);
+      return PhotoFolder(volume: volume, path: path, count: counts[plain.key] ?? 0);
+    }
+
+    final found = <DeviceFolder>[];
+    for (final MapEntry(key: volume, value: root) in roots.entries) {
+      final paths = {for (final (:path, :hasNoMedia) in await foldersBelow(root)) path: hasNoMedia};
+      final marks = markFolders(paths, (path) => _options.isHidden(folder(volume, path)));
+      for (final MapEntry(key: path, value: mark) in marks.entries) {
+        found.add(DeviceFolder(folder(volume, path), mark));
+      }
+    }
+    return found;
+  }
+
+  @override
+  Future<bool> isHiddenFolder(PhotoFolder folder) async {
+    if (_options.isHidden(folder)) return true;
+    final root = (await _index.volumes())[folder.volume];
+    return root != null && await isInNoMedia(root, folder.path);
+  }
+
+  @override
+  Future<FailureReason?> checkFolder(PhotoFolder folder) async {
+    final root = (await _index.volumes())[folder.volume];
+    return root == null ? FailureReason.missing : checkWritableFolder(p.posix.join(root, folder.path));
+  }
+
   @override
   Future<bool> isShown(String uri) async {
     final mediaId = int.tryParse(p.posix.basename(uri));
@@ -516,9 +761,13 @@ class LibraryRepository implements PhotoRepository {
   });
 
   /// The change is made already. The system finds it sooner or later by itself too.
-  Future<void> _scan({List<String> changed = const [], List<String> gone = const []}) async {
+  Future<void> _scan({
+    List<String> changed = const [],
+    List<String> gone = const [],
+    List<String> goneFiles = const [],
+  }) async {
     try {
-      await _index.scan(changed: changed, gone: gone);
+      await _index.scan(changed: changed, gone: gone, goneFiles: goneFiles);
     } on PlatformException catch (e, s) {
       _log.warning('The system did not read a folder again: ${e.code}', e, s);
     }
@@ -531,9 +780,16 @@ class LibraryRepository implements PhotoRepository {
   }
 
   @override
-  Future<PhotoFolder> createFolder(String name) => _change(() async {
+  Future<PhotoFolder> createFolder(String name, {PhotoFolder? parent}) => _change(() async {
     if (!isAllowedFolderName(name)) throw const FolderException(FolderProblem.name);
-    final folder = PhotoFolder(volume: 'primary', path: 'Pictures/$name', count: 0);
+    final folder = PhotoFolder(
+      volume: parent?.volume ?? 'primary',
+      path: switch (parent?.path) {
+        '' => name,
+        final path => '${path ?? 'Pictures'}/$name',
+      },
+      count: 0,
+    );
     final path = await _pathOf(folder);
     if (await isTaken(path)) throw const FolderException(FolderProblem.exists);
     await createFolderAt(path);
@@ -635,10 +891,10 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   Future<Uint8List> preview(PhotoId id, int size) async {
-    final row = await _db.getOptional('SELECT media_id, kind FROM photo WHERE id = ?', [id.value]);
+    final row = await _db.getOptional('SELECT media_id, kind, volume, path FROM photo WHERE id = ?', [id.value]);
     if (row == null) throw const PhotoUnavailable('not in the library');
     try {
-      return await _index.preview(row['media_id'] as int, isVideo: row['kind'] == PhotoKind.video.index, size: size);
+      return await _index.preview(await _uriOf(row), isVideo: row['kind'] == PhotoKind.video.index, size: size);
     } on PlatformException catch (e) {
       // The file may be gone without a word from the system (LIB-9).
       unawaited(_updater.update());
@@ -646,13 +902,24 @@ class LibraryRepository implements PhotoRepository {
     }
   }
 
+  /// A photo the media index does not know, as in the app's own bin, is reached by its path.
+  Future<String> _uriOf(Map<String, dynamic> row) async {
+    final mediaId = row['media_id'] as int;
+    if (mediaId != 0) return _index.uriOf(mediaId, isVideo: row['kind'] == PhotoKind.video.index);
+    final root = (await _index.volumes())[row['volume']];
+    if (root == null) throw const PhotoUnavailable('its storage is not there');
+    return Uri.file(p.posix.join(root, row['path'] as String)).toString();
+  }
+
   @override
   Future<PhotoAddress> address(PhotoId id) async {
-    final row = await _db.getOptional('SELECT media_id, kind, mime_type FROM photo WHERE id = ?', [id.value]);
+    final row = await _db.getOptional('SELECT media_id, kind, mime_type, volume, path FROM photo WHERE id = ?', [
+      id.value,
+    ]);
     if (row == null) throw const PhotoUnavailable('not in the library');
     final isVideo = row['kind'] == PhotoKind.video.index;
     return PhotoAddress(
-      uri: _index.uriOf(row['media_id'] as int, isVideo: isVideo),
+      uri: await _uriOf(row),
       mimeType: row['mime_type'] as String? ?? (isVideo ? 'video/*' : 'image/*'),
     );
   }
@@ -684,7 +951,7 @@ class LibraryRepository implements PhotoRepository {
   @override
   Future<PhotoDetails?> details(PhotoId id) async {
     final row = await _db.getOptional(
-      'SELECT id, volume, path, kind, size, width, height, modified, media_id, $metadataColumns '
+      'SELECT id, volume, path, origin, kind, size, width, height, modified, media_id, $metadataColumns '
       'FROM photo WHERE id = ?',
       [id.value],
     );
@@ -697,9 +964,11 @@ class LibraryRepository implements PhotoRepository {
       _ => null,
     };
     final modified = positive('modified');
+    // A deleted photo is shown with the place it goes back to.
+    final place = row['origin'] as String? ?? path;
     return PhotoDetails(
-      folder: p.posix.dirname(path) == '.' ? '' : p.posix.dirname(path),
-      name: p.posix.basename(path),
+      folder: p.posix.dirname(place) == '.' ? '' : p.posix.dirname(place),
+      name: p.posix.basename(place),
       size: row['size'] as int?,
       width: positive('width'),
       height: positive('height'),
@@ -712,7 +981,7 @@ class LibraryRepository implements PhotoRepository {
       tags: metadata.tags ?? const [],
       rating: metadata.rating,
       camera: isVideo ? const CameraData() : await _cameraData(volume, path),
-      video: isVideo ? await _videoData(row['media_id'] as int) : null,
+      video: isVideo ? await _videoData(row) : null,
     );
   }
 
@@ -730,14 +999,25 @@ class LibraryRepository implements PhotoRepository {
     return const CameraData();
   }
 
-  Future<VideoData?> _videoData(int mediaId) async {
+  Future<VideoData?> _videoData(Map<String, dynamic> row) async {
     try {
-      return await _index.videoData(_index.uriOf(mediaId, isVideo: true));
+      return await _index.videoData(await _uriOf(row));
     } on PlatformException catch (e) {
       _log.warning('The values of a video could not be read: ${e.code}');
       return null;
     }
   }
+}
+
+/// Full paths of files for the media index.
+class _Paths {
+  /// New or changed files.
+  final changed = <String>[];
+
+  /// Files that are not there any more.
+  final gone = <String>[];
+
+  bool get isNotEmpty => changed.isNotEmpty || gone.isNotEmpty;
 }
 
 /// [SettingsStore] in the library's database.

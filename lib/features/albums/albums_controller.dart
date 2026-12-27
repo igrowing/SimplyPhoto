@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/photo_commands.dart';
 
 /// State of the Albums tab: its tiles, the opened album, and the commands on albums (3.4).
 class AlbumsController extends ChangeNotifier {
@@ -18,6 +19,7 @@ class AlbumsController extends ChangeNotifier {
   List<FolderContent>? _contents;
   PhotoGroup _favourites = PhotoGroup.empty;
   PhotoGroup _tagged = PhotoGroup.empty;
+  PhotoGroup _bin = PhotoGroup.empty;
   List<(SavedAlbum, PhotoGroup)> _saved = const [];
   Set<String> _vanished = const {};
   int _request = 0;
@@ -57,8 +59,14 @@ class AlbumsController extends ChangeNotifier {
     var vanished = const <String>{};
     var tags = (favourites: PhotoGroup.empty, tagged: PhotoGroup.empty);
     var saved = const <(SavedAlbum, PhotoGroup)>[];
+    var bin = PhotoGroup.empty;
     try {
-      (contents, tags, saved) = await (_photos.folderContents(), _photos.tagContents(), _photos.savedAlbums()).wait;
+      (contents, tags, saved, bin) = await (
+        _photos.folderContents(),
+        _photos.tagContents(),
+        _photos.savedAlbums(),
+        _photos.binContent(),
+      ).wait;
       vanished = await _findVanished(contents);
     } on Exception catch (e, s) {
       _log.severe('The albums could not be read', e, s);
@@ -73,6 +81,7 @@ class AlbumsController extends ChangeNotifier {
     _contents = contents;
     _favourites = tags.favourites;
     _tagged = tags.tagged;
+    _bin = bin;
     _saved = saved;
     _vanished = vanished;
     _arrange();
@@ -105,6 +114,7 @@ class AlbumsController extends ChangeNotifier {
       choices: choices,
       favourites: _favourites,
       tagged: _tagged,
+      bin: _bin,
       saved: _saved,
     );
     _board = board;
@@ -166,10 +176,41 @@ class AlbumsController extends ChangeNotifier {
     await _settings.setAlbums(_settings.albums.savedMoved(id, renamed));
   }
 
+  /// The photos [album] shows now.
+  Future<PhotoList> photosOf(Album album) => _photos.photos(switch (album.saved) {
+    final saved? => FilteredPhotos(saved.filter),
+    null => AlbumPhotos(album.id),
+  }, SortOrder.initial);
+
   /// Deletes a saved album, not its photos (ALB-10). Throws a [FolderException].
   Future<void> deleteSaved(SavedAlbumId id) async {
     await _photos.deleteSavedAlbum(id);
     await _settings.setAlbums(_settings.albums.savedMoved(id, null));
+  }
+
+  /// How the saved [album] is deleted together with its photos, and brought back.
+  AlbumRemoval removalOfSaved(SavedAlbum album) {
+    final (:folder, :name) = album.id.place;
+    final isFrequent = _settings.albums.frequent.contains(album.id.key);
+    return AlbumRemoval(
+      remove: () => deleteSaved(album.id),
+      undo: () async {
+        final id = await _photos.saveAlbum(folder, name, album.filter, album.order);
+        if (isFrequent) await _settings.setAlbums(_settings.albums.withFrequent(id, isFrequent: true));
+      },
+    );
+  }
+
+  /// How the album of [folder] is deleted after its photos, and brought back. The folder is removed if nothing else
+  /// is in it.
+  AlbumRemoval removalOfFolder(PhotoFolder folder) {
+    final created = _settings.albums.created.where((album) => album.folder.key == folder.key).firstOrNull;
+    return AlbumRemoval(
+      remove: () => deleteEmpty(folder),
+      undo: () async {
+        if (created != null) await _settings.setAlbums(_settings.albums.withCreated(created.folder, created.time));
+      },
+    );
   }
 
   /// Hides [album] in this app only (COL-13).

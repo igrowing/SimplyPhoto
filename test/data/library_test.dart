@@ -7,6 +7,7 @@ import 'package:simplyphoto/data/library_database.dart';
 import 'package:simplyphoto/data/library_repository.dart';
 import 'package:simplyphoto/data/library_updater.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
+import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 import '../fakes.dart';
@@ -33,11 +34,12 @@ void main() {
     access = FakeAccess(fullAccess);
     files.clear();
     readPaths.clear();
-    updater = LibraryUpdater(db: db, index: index, access: access, readFiles: readFiles);
+    updater = LibraryUpdater(db: db, index: index, access: access, readFiles: readFiles, bin: const OwnRecycleBin());
     photos = LibraryRepository(
       db: db,
       index: index,
       updater: updater,
+      recycleBin: const OwnRecycleBin(),
       readCameraData: (path) async =>
           path.endsWith('damaged.jpg') ? throw const FormatException('damaged') : const CameraData(camera: 'Acme'),
     );

@@ -4,29 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/app/photo_tasks.dart';
+import 'package:simplyphoto/app/remembered_folder.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/features/editor/properties_screen.dart';
+import 'package:simplyphoto/features/folders/destination_screen.dart';
 import 'package:simplyphoto/features/tags/tag_picker_controller.dart';
 import 'package:simplyphoto/features/tags/tag_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
-import 'package:simplyphoto/platform/task_notice.dart';
+import 'package:simplyphoto/shared/name_dialog.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/task_queue.dart';
 
 /// [PhotoCommands] of the app: puts the editors, the long tasks and their messages together.
 class AppPhotoCommands implements PhotoCommands {
   /// Creates the commands.
-  const AppPhotoCommands({
-    required this.services,
-    required this.askForFiles,
-    required this.screen,
-    required this.onSettings,
-  });
+  AppPhotoCommands({required this.services, required this.askForFiles, required this.screen, required this.onSettings});
 
   static final _log = Logger('AppPhotoCommands');
-  static const _askedKey = 'notifications.asked';
-
-  /// From this number of files on, the user is asked for the permission to show notifications (30).
-  static const _manyFiles = 20;
 
   /// Searching a photo with a date for an example must not take long.
   static const _examplesTried = 20;
@@ -44,6 +39,10 @@ class AppPhotoCommands implements PhotoCommands {
   final VoidCallback onSettings;
 
   PhotoRepository get _photos => services.photos;
+  late final _tasks = PhotoTasks(services: services, askForFiles: askForFiles, screen: screen);
+
+  @override
+  bool get isTelling => _tasks.isTelling;
 
   @override
   Future<bool> share(BuildContext context, List<PhotoId> ids) async {
@@ -195,19 +194,14 @@ class AppPhotoCommands implements PhotoCommands {
   }) => _begin(context, ids, MetadataChange(addedTags: [?to], removedTags: from));
 
   /// Begins a change that goes on by itself. Returns whether it was begun.
-  Future<bool> _begin(BuildContext context, List<PhotoId> ids, MetadataChange change) {
-    final begun = Completer<bool>();
-    final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
-    unawaited(
-      _change(context, ids, change, onBegun: begun.complete).onError((Object e, StackTrace s) {
-        _log.severe('Photos could not be changed', e, s);
-        if (!begun.isCompleted) begun.complete(false);
-        messenger.showSnackBar(SnackBar(content: Text(texts.actionFailed)));
-        return null;
-      }),
-    );
-    return begun.future;
-  }
+  Future<bool> _begin(BuildContext context, List<PhotoId> ids, MetadataChange change) => _tasks.begin(
+    context,
+    ids,
+    title: AppLocalizations.of(context).changingPhotos,
+    everyFormat: false,
+    work: _workOf(ids, change),
+    message: _changeMessage(AppLocalizations.of(context), isStar: false),
+  );
 
   /// Checks, changes and reports. Calls [onBegun] as soon as it is clear whether anything is changed.
   Future<ChangeReport?> _change(
@@ -215,117 +209,203 @@ class AppPhotoCommands implements PhotoCommands {
     List<PhotoId> ids,
     MetadataChange change, {
     required ValueChanged<bool> onBegun,
-    bool isStar = false,
-  }) async {
-    final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
-    if (!await askForFiles()) {
-      messenger.showSnackBar(SnackBar(content: Text(texts.needsFiles)));
-      onBegun(false);
-      return null;
-    }
-    // One photo is tried at once. Its failure is told in the same way.
-    final blocked = ids.length == 1 ? const <PhotoFailure>[] : await _photos.checkWritable(ids);
-    if (blocked.isNotEmpty) {
-      if (context.mounted) {
-        unawaited(showFailures(context, blocked, title: texts.notWritableTitle, text: texts.notWritableText));
-      }
-      onBegun(false);
-      return null;
-    }
-    await _askForNotifications(ids.length);
-    onBegun(true);
-    final report = await services.tasks.run(
-      text: TaskNoticeText(channel: texts.taskChannel, title: texts.changingPhotos, cancel: texts.cancel),
-      progressOf: (done) => texts.progressOf(done, ids.length),
-      total: ids.length,
-      work: ({required onProgress, required isCancelled}) =>
-          _photos.changeMetadata(ids, change, onProgress: onProgress, isCancelled: isCancelled),
-    );
-    _report(messenger, texts, report, isStar: isStar);
-    return report;
-  }
+    required bool isStar,
+  }) => _tasks.run(
+    context,
+    ids,
+    title: AppLocalizations.of(context).changingPhotos,
+    everyFormat: false,
+    onBegun: onBegun,
+    work: _workOf(ids, change),
+    message: _changeMessage(AppLocalizations.of(context), isStar: isStar),
+  );
 
-  Future<void> _askForNotifications(int files) async {
-    if (files < _manyFiles || await services.settings.read(_askedKey) != null) return;
-    await services.settings.write(_askedKey, 'yes');
-    try {
-      await services.notice.askPermission();
-    } on PlatformException catch (e, s) {
-      _log.warning('The permission for notifications could not be asked for: ${e.code}', e, s);
-    }
-  }
+  TaskWork _workOf(List<PhotoId> ids, MetadataChange change) =>
+      ({required onProgress, required isCancelled}) =>
+          _photos.changeMetadata(ids, change, onProgress: onProgress, isCancelled: isCancelled);
 
-  void _report(ScaffoldMessengerState messenger, AppLocalizations texts, ChangeReport report, {required bool isStar}) {
-    final ChangeReport(:done, :total, :failures) = report;
-    // The changed star or tag of one photo speaks for itself.
-    if (total == 1 && failures.isEmpty) return;
-    final message = switch (failures) {
-      [final only] when total == 1 && isStar => texts.starNotSaved(failureText(only.reason, texts)),
-      [final only] when total == 1 => failureText(only.reason, texts),
-      _ when done == total => texts.photosChanged(done),
-      _ => texts.photosChangedOf(done, total),
-    };
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        // A reason can be long, and its list must not vanish before it is opened.
-        duration: Duration(seconds: failures.isEmpty ? 4 : 10),
-        persist: false,
-        action: failures.isEmpty
-            ? null
-            : SnackBarAction(
-                label: texts.showFailures,
-                onPressed: () {
-                  final context = screen();
-                  if (context.mounted) unawaited(showFailures(context, failures, title: texts.failuresTitle));
-                },
-              ),
+  static String? Function(ChangeReport report) _changeMessage(AppLocalizations texts, {required bool isStar}) =>
+      (report) => switch (report) {
+        // The changed star or tag of one photo speaks for itself.
+        ChangeReport(total: 1, failures: []) => null,
+        ChangeReport(total: 1, failures: [final only]) when isStar => texts.starNotSaved(
+          failureText(only.reason, texts),
+        ),
+        _ => _messageOf(report, texts, all: texts.photosChanged, some: texts.photosChangedOf),
+      };
+
+  /// "18 of 20 photos moved" (OPS-14). For a single photo the reason of the failure.
+  static String _messageOf(
+    ChangeReport report,
+    AppLocalizations texts, {
+    required String Function(int count) all,
+    required String Function(int done, int total) some,
+  }) => switch (report) {
+    ChangeReport(total: 1, failures: [final only]) => failureText(only.reason, texts),
+    ChangeReport(:final done, :final total) => done == total ? all(done) : some(done, total),
+  };
+
+  @override
+  Future<bool> copy(BuildContext context, List<PhotoId> ids) => _transfer(context, ids, isCopy: true);
+
+  @override
+  Future<bool> move(BuildContext context, List<PhotoId> ids) => _transfer(context, ids, isCopy: false);
+
+  Future<bool> _transfer(BuildContext context, List<PhotoId> ids, {required bool isCopy}) async {
+    if (ids.isEmpty) return false;
+    final texts = AppLocalizations.of(context);
+    if (!await _mayChangeFiles(context) || !context.mounted) return false;
+    final remembered = RememberedFolder(services.settings, 'files.destination');
+    final last = await remembered.read();
+    if (!context.mounted) return false;
+    final folder = await _open<PhotoFolder>(
+      context,
+      (context) => DestinationScreen(
+        photos: _photos,
+        title: isCopy ? texts.copyDestination : texts.moveDestination,
+        folder: last,
       ),
+    );
+    if (folder == null) return false;
+    await remembered.write(folder);
+    final isHidden = await _photos.isHiddenFolder(folder);
+    if (!context.mounted) return false;
+    final name = folder.path.isEmpty ? texts.internalStorage : folder.path.split('/').last;
+    return _tasks.begin(
+      context,
+      ids,
+      title: isCopy ? texts.copyingPhotos : texts.movingPhotos,
+      // Copying does not touch the originals.
+      everyFormat: !isCopy,
+      work: ({required onProgress, required isCancelled}) => isCopy
+          ? _photos.copyPhotos(ids, folder, onProgress: onProgress, isCancelled: isCancelled)
+          : _photos.movePhotos(ids, folder, onProgress: onProgress, isCancelled: isCancelled),
+      message: (report) => [
+        _messageOf(
+          report,
+          texts,
+          all: (count) => isCopy ? texts.photosCopied(count, name) : texts.photosMoved(count, name),
+          some: isCopy ? texts.photosCopiedOf : texts.photosMovedOf,
+        ),
+        if (isHidden && report.done > 0) texts.photosNowHidden(name),
+      ].join('. '),
+    );
+  }
+
+  Future<bool> _mayChangeFiles(BuildContext context) async {
+    final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    final isAllowed = await askForFiles();
+    if (!isAllowed) messenger.showSnackBar(SnackBar(content: Text(texts.needsFiles)));
+    return isAllowed;
+  }
+
+  @override
+  Future<bool> rename(BuildContext context, PhotoId id) async {
+    final texts = AppLocalizations.of(context);
+    if (!await _mayChangeFiles(context)) return false;
+    final details = await _photos.details(id);
+    if (!context.mounted) return false;
+    if (details == null) {
+      _say(context, texts.detailsFailed);
+      return false;
+    }
+    final name = details.name;
+    final end = name.lastIndexOf('.');
+    final length = end <= 0 ? name.length : end;
+    await showNameDialog(
+      context,
+      title: texts.rename,
+      action: texts.rename,
+      initial: name.substring(0, length),
+      suffix: name.substring(length),
+      submit: (text) => _photos.renamePhoto(id, text),
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> delete(BuildContext context, List<PhotoId> ids, {AlbumRemoval? album}) async {
+    if (ids.isEmpty) return false;
+    final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    return _tasks.begin(
+      context,
+      ids,
+      title: texts.deletingPhotos,
+      work: ({required onProgress, required isCancelled}) =>
+          _photos.deletePhotos(ids, onProgress: onProgress, isCancelled: isCancelled),
+      message: (report) => _messageOf(report, texts, all: texts.photosDeleted, some: texts.photosDeletedOf),
+      // An album whose photos are still there is still needed.
+      after: (report) async {
+        if (report.done != report.total) return;
+        try {
+          await album?.remove();
+        } on FolderException catch (e, s) {
+          // The photos are deleted, which can still be undone.
+          _log.warning('An album could not be removed after its photos', e, s);
+        }
+      },
+      undo: () async {
+        await _restore(messenger, texts, ids);
+        await album?.undo();
+      },
+    );
+  }
+
+  Future<void> _restore(ScaffoldMessengerState messenger, AppLocalizations texts, List<PhotoId> ids) async {
+    // Photos that could not be deleted are where they were.
+    final binned = await _photos.binExpiries();
+    final deleted = ids.where(binned.containsKey).toList();
+    await _tasks.repeat(
+      messenger,
+      texts,
+      deleted,
+      title: texts.restoringPhotos,
+      work: ({required onProgress, required isCancelled}) =>
+          _photos.restorePhotos(deleted, onProgress: onProgress, isCancelled: isCancelled),
+      message: (report) => _messageOf(report, texts, all: texts.photosRestored, some: texts.photosRestoredOf),
+    );
+  }
+
+  @override
+  Future<bool> restore(BuildContext context, List<PhotoId> ids) async {
+    if (ids.isEmpty) return false;
+    final texts = AppLocalizations.of(context);
+    return _tasks.begin(
+      context,
+      ids,
+      title: texts.restoringPhotos,
+      // The files in the bin are not what the check looks for.
+      everyFormat: false,
+      work: ({required onProgress, required isCancelled}) =>
+          _photos.restorePhotos(ids, onProgress: onProgress, isCancelled: isCancelled),
+      message: (report) => _messageOf(report, texts, all: texts.photosRestored, some: texts.photosRestoredOf),
+    );
+  }
+
+  @override
+  Future<bool> erase(BuildContext context, List<PhotoId> ids) async {
+    if (ids.isEmpty) return false;
+    final texts = AppLocalizations.of(context);
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(texts.eraseQuestion(ids.length)),
+        content: Text(texts.eraseText),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(texts.deleteForGood)),
+        ],
+      ),
+    );
+    if (!(agreed ?? false) || !context.mounted) return false;
+    return _tasks.begin(
+      context,
+      ids,
+      title: texts.erasingPhotos,
+      everyFormat: false,
+      work: ({required onProgress, required isCancelled}) =>
+          _photos.erasePhotos(ids, onProgress: onProgress, isCancelled: isCancelled),
+      message: (report) => _messageOf(report, texts, all: texts.photosErased, some: texts.photosErasedOf),
     );
   }
 }
-
-/// Why a photo could not be changed, for the user.
-String failureText(FailureReason reason, AppLocalizations texts) => switch (reason) {
-  FailureReason.protected => texts.failureProtected,
-  FailureReason.missing => texts.failureMissing,
-  FailureReason.damaged => texts.failureDamaged,
-  FailureReason.full => texts.failureFull,
-  FailureReason.changed => texts.failureChanged,
-  FailureReason.other => texts.failureOther,
-};
-
-/// Lists photos that could not be changed, with the reasons (OPS-14, OPS-15).
-Future<void> showFailures(BuildContext context, List<PhotoFailure> failures, {required String title, String? text}) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) {
-        final texts = AppLocalizations.of(context);
-        return AlertDialog(
-          title: Text(title),
-          contentPadding: const EdgeInsets.fromLTRB(0, 16, 0, 0),
-          content: SizedBox(
-            width: 480,
-            child: CustomScrollView(
-              shrinkWrap: true,
-              slivers: [
-                if (text != null)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    sliver: SliverToBoxAdapter(child: Text(text)),
-                  ),
-                SliverList.builder(
-                  itemCount: failures.length,
-                  itemBuilder: (context, index) => ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                    title: Text(failures[index].name, textDirection: TextDirection.ltr),
-                    subtitle: Text(failureText(failures[index].reason, texts)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(texts.ok))],
-        );
-      },
-    );

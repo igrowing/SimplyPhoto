@@ -94,4 +94,16 @@ final _migrations = SqliteMigrations()
       // Titles, descriptions and tags were not read before.
       await tx.execute('UPDATE photo SET known = metadata_read, metadata_read = 0');
     }),
+  )
+  ..add(
+    SqliteMigration(3, (tx) async {
+      // media_id: 0 while the media index does not know the file, which is then reached by its path.
+      // origin: path before the photo was deleted, NULL if it is not in the recycle bin.
+      // expires: when it is deleted for good, in seconds.
+      await tx.execute('ALTER TABLE photo ADD COLUMN origin TEXT COLLATE NOCASE');
+      await tx.execute('ALTER TABLE photo ADD COLUMN expires INTEGER');
+      await tx.execute('CREATE INDEX photo_bin ON photo (expires) WHERE origin IS NOT NULL');
+      // The index is read again, as photos in the recycle bin were left out before.
+      await tx.execute("DELETE FROM setting WHERE key = 'index.state'");
+    }),
   );

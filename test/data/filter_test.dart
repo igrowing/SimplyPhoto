@@ -7,6 +7,7 @@ import 'package:simplyphoto/data/library_database.dart';
 import 'package:simplyphoto/data/library_repository.dart';
 import 'package:simplyphoto/data/library_updater.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
+import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 import '../fakes.dart';
@@ -25,6 +26,7 @@ void main() {
     index = FakeIndex()..roots = {'primary': folder.path.replaceAll(r'\', '/')};
     files.clear();
     updater = LibraryUpdater(
+      bin: const OwnRecycleBin(),
       db: db,
       index: index,
       access: FakeAccess(fullAccess),
@@ -32,7 +34,7 @@ void main() {
         for (final path in paths) MetadataFound(files[p.posix.basename(path)] ?? const PhotoMetadata()),
       ],
     );
-    photos = LibraryRepository(db: db, index: index, updater: updater);
+    photos = LibraryRepository(db: db, index: index, updater: updater, recycleBin: const OwnRecycleBin());
   });
 
   tearDown(() async {
@@ -129,8 +131,8 @@ void main() {
     expect(await found(const PhotoFilter(withTags: ['cat'])), 'a b');
     expect(await found(const PhotoFilter(withTags: ['cat', 'dog'])), 'a');
     expect(await found(const PhotoFilter(withoutTags: ['cat', 'favorite'])), 'e');
-    expect(await found(const PhotoFilter(isUntagged: true)), 'c e');
-    expect(await found(const PhotoFilter(isUntagged: true, withTags: ['cat', 'dog'])), 'a c e');
+    expect(await found(const PhotoFilter(isUntagged: true)), 'e', reason: 'a favourite is not without tags');
+    expect(await found(const PhotoFilter(isUntagged: true, withTags: ['cat', 'dog'])), 'a e');
   });
 
   test('FIL-2 both days of a range are included completely', () async {

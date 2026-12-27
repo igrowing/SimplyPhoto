@@ -54,6 +54,18 @@ class PhotoList {
   /// Milliseconds.
   final Int64List durations;
 
+  /// This list with [entry] at [at], or at the end if it is shorter.
+  PhotoList withEntry(PhotoEntry entry, {required int at}) {
+    final place = at.clamp(0, length);
+    List<int> column(List<int> values, int value) => [...values.take(place), value, ...values.skip(place)];
+    return PhotoList(
+      ids: Int64List.fromList(column(ids, entry.id.value)),
+      kinds: Uint8List.fromList(column(kinds, entry.kind.index)),
+      modified: Int64List.fromList(column(modified, entry.modified)),
+      durations: Int64List.fromList(column(durations, entry.duration?.inMilliseconds ?? 0)),
+    );
+  }
+
   /// Number of photos.
   int get length => ids.length;
 

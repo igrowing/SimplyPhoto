@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -7,6 +8,7 @@ import 'package:simplyphoto/data/metadata_rows.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
+import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 /// Reads the metadata of files. Replaced in tests.
@@ -22,6 +24,7 @@ class LibraryUpdater {
     required this._db,
     required this._index,
     required this._access,
+    required this._bin,
     this._readFiles = readMetadataFiles,
     this._now = DateTime.now,
   });
@@ -36,6 +39,7 @@ class LibraryUpdater {
   final SqliteDatabase _db;
   final MediaIndex _index;
   final AccessService _access;
+  final RecycleBin _bin;
   final MetadataFileReader _readFiles;
   final DateTime Function() _now;
 
@@ -147,24 +151,84 @@ class LibraryUpdater {
   Future<void> _readIndex() async {
     final last = await _db.get('SELECT coalesce(max(seen), 0) AS seen FROM photo');
     final run = (last['seen'] as int) + 1;
+    // Photos in the bin, which another app may have restored.
+    final binned = {
+      for (final row in await _db.getAll('SELECT volume, origin FROM photo WHERE origin IS NOT NULL'))
+        _keyOf(row['volume'] as String, row['origin'] as String),
+    };
     var isFirst = true;
     await for (final page in _pages()) {
       if (_disposed) return;
-      final rows = [
+      final listed = [
         for (final row in page)
-          if (!isServingFile(row.path)) _values(row, run),
+          if (row.expires == null) (row, null) else if (binnedFileOf(row.path) case final file?) (row, file),
       ];
+      final rows = [
+        for (final (row, file) in listed)
+          if (!isServingFile(file?.origin ?? row.path)) _values(row, run, file),
+      ];
+      // A photo another app deleted or restored keeps everything known about it (LIB-17).
+      await _db.executeBatch(_followIntoBin, [
+        for (final (row, file) in listed)
+          if (file != null) [row.path, _folderOf(row.path), file.origin, row.volume, row.mediaId],
+      ]);
+      await _db.executeBatch(_followOutOfBin, [
+        for (final (row, file) in listed)
+          if (file == null && binned.contains(_keyOf(row.volume, row.path)))
+            [row.path, _folderOf(row.path), row.volume, row.mediaId],
+      ]);
       await _db.executeBatch(_upsert, rows);
       _changed(now: isFirst);
       isFirst = false;
     }
     if (_disposed) return;
+    await _readUnlisted(run);
     // Not deleted: a photo may return, with a memory card or a permission, and is then known again.
     await _db.execute('UPDATE photo SET missing_since = ? WHERE seen < ? AND missing_since IS NULL', [
       _now().millisecondsSinceEpoch ~/ 1000,
       run,
     ]);
     _changed(now: true);
+  }
+
+  /// Finds the photos the index does not know: those in the app's own bin, and those it has not read yet.
+  Future<void> _readUnlisted(int run) async {
+    final roots = await _index.volumes();
+    for (final MapEntry(key: volume, value: root) in roots.entries) {
+      final files = await _bin.unlisted(root);
+      final known = files.isEmpty
+          ? const <String>{}
+          : {
+              for (final row in await _db.getAll(
+                'SELECT path FROM photo WHERE volume = ? AND media_id = 0 AND origin IS NOT NULL',
+                [volume],
+              ))
+                row['path'] as String,
+            };
+      // The app was killed while it deleted a photo.
+      final lost = <List<Object?>>[];
+      for (final (:path, :size, modified: _) in files) {
+        final file = known.contains(path) ? null : binnedFileOf(path);
+        if (file == null || await File(p.posix.join(root, file.origin)).exists()) continue;
+        lost.add([path, _folderOf(path), file.origin, file.expires, volume, size]);
+      }
+      await _db.executeBatch(_followIntoOwnBin, lost);
+      await _db.executeBatch(_upsertUnlisted, [
+        for (final (:path, :size, :modified) in files)
+          if ((binnedFileOf(path), kindOfFile(path)) case (final file?, final kind?))
+            [volume, path, _folderOf(path), kind.index, size, modified, file.origin, file.expires, run],
+      ]);
+    }
+    final waiting = await _db.getAll(
+      'SELECT id, volume, path FROM photo WHERE media_id = 0 AND missing_since IS NULL AND seen < ?',
+      [run],
+    );
+    final there = <List<Object?>>[];
+    for (final row in waiting) {
+      final root = roots[row['volume']];
+      if (root != null && await File(p.posix.join(root, row['path'] as String)).exists()) there.add([run, row['id']]);
+    }
+    await _db.executeBatch('UPDATE photo SET seen = ? WHERE id = ?', there);
   }
 
   /// A small first page, so that photos appear at once (STA-2).
@@ -181,20 +245,46 @@ class LibraryUpdater {
 
   static const _upsert = '''
     INSERT INTO photo (media_id, volume, path, folder, kind, mime_type, size, width, height, duration, modified,
-      index_taken, taken, seen)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)
+      index_taken, taken, seen, origin, expires)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15)
     ON CONFLICT (volume, path) DO UPDATE SET
       media_id = ?1, path = ?3, folder = ?4, kind = ?5, mime_type = ?6, size = ?7, width = ?8, height = ?9,
       duration = ?10, index_taken = ?12, seen = ?13, missing_since = NULL,
+      origin = CASE WHEN ?14 IS NULL THEN NULL ELSE coalesce(origin, ?14) END, expires = ?15,
       metadata_read = CASE WHEN modified = ?11 AND size IS ?7 THEN metadata_read ELSE 0 END, modified = ?11''';
 
-  static List<Object?> _values(MediaRow row, int run) {
-    final folder = p.posix.dirname(row.path);
+  static const _upsertUnlisted = '''
+    INSERT INTO photo (media_id, volume, path, folder, kind, size, modified, origin, expires, seen)
+    VALUES (0, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+    ON CONFLICT (volume, path) DO UPDATE SET
+      media_id = 0, origin = ?7, expires = ?8, seen = ?9, missing_since = NULL''';
+
+  static const _followIntoBin = '''
+    UPDATE OR IGNORE photo SET path = ?1, folder = ?2, origin = ?3
+    WHERE volume = ?4 AND path = ?3 AND media_id = ?5 AND origin IS NULL''';
+
+  static const _followIntoOwnBin = '''
+    UPDATE OR IGNORE photo SET path = ?1, folder = ?2, origin = ?3, expires = ?4, media_id = 0
+    WHERE volume = ?5 AND path = ?3 AND origin IS NULL AND size IS ?6''';
+
+  // The row that was at this place before is only a memory of a missing photo.
+  static const _followOutOfBin = '''
+    UPDATE OR REPLACE photo SET path = ?1, folder = ?2, origin = NULL, expires = NULL
+    WHERE volume = ?3 AND origin = ?1 AND media_id = ?4''';
+
+  static String _keyOf(String volume, String path) => '$volume:$path'.toLowerCase();
+
+  static String _folderOf(String path) {
+    final folder = p.posix.dirname(path);
+    return folder == '.' ? '' : folder;
+  }
+
+  static List<Object?> _values(MediaRow row, int run, BinnedFile? file) {
     return [
       row.mediaId,
       row.volume,
       row.path,
-      folder == '.' ? '' : folder,
+      _folderOf(row.path),
       row.isVideo ? PhotoKind.video.index : PhotoKind.image.index,
       row.mimeType,
       row.size,
@@ -205,6 +295,8 @@ class LibraryUpdater {
       row.modified ?? 0,
       if (row.taken case final taken? when taken > 0 && _hasIndexDate(row)) _wallClock(taken) else null,
       run,
+      file?.origin,
+      row.expires,
     ];
   }
 

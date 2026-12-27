@@ -7,6 +7,7 @@ import 'package:simplyphoto/app/app.dart';
 import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
+import 'package:simplyphoto/features/viewer/viewer_screen.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
@@ -388,6 +389,150 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlbumTile), findsWidgets);
       expect(find.text('1 selected'), findsNothing);
+    });
+
+    testWidgets('OPS-8 delete needs no question, and Undo brings the photos back within 6 seconds', (tester) async {
+      final photos = FakePhotos(40);
+      await start(tester, photos: photos);
+      await select(tester, [2, 3]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 photos moved to the recycle bin'), findsOneWidget);
+      expect(find.text('Albums'), findsOneWidget, reason: 'the selection is over');
+      expect(photo(2), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, ['bin 2 3', 'restore 2 3']);
+      expect(photo(2), findsOneWidget);
+      expect(find.text('2 photos restored'), findsOneWidget);
+      await select(tester, [4]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+      expect(photos.bin.keys, [4]);
+    });
+
+    testWidgets('OPS-8 Undo stays when all photos of the open album were deleted', (tester) async {
+      final photos = FakePhotos(3)..contents = [folderContent('Pictures/Pets', images: 3)];
+      await start(tester, photos: photos);
+      await tester.tap(find.text('Albums'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
+      await tester.pumpAndSettle();
+      await select(tester, [1, 2, 3]);
+      photos.contents = [];
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 photos moved to the recycle bin'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, ['bin 1 2 3', 'restore 1 2 3']);
+    });
+
+    testWidgets('OPS-8 Undo stays when the viewer closes after its last photo was deleted', (tester) async {
+      final photos = FakePhotos(1);
+      await start(tester, photos: photos);
+      await tester.tap(photo(1));
+      await tester.pumpAndSettle();
+      expect(find.byType(ViewerScreen), findsOneWidget);
+      await tester.tap(find.descendant(of: find.byType(ViewerScreen), matching: find.text('Delete')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ViewerScreen), findsNothing);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, ['bin 1', 'restore 1']);
+    });
+
+    testWidgets('OPS-15, OPS-22 a protected photo is named and nothing is deleted', (tester) async {
+      final photos = FakePhotos(40)..protected.add(3);
+      await start(tester, photos: photos);
+      await select(tester, [2, 3]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('DCIM/Camera/3.jpg'), findsOneWidget);
+      expect(photos.commands, isEmpty);
+    });
+
+    testWidgets('OPS-1, FOL-8 to FOL-11 photos are moved into a chosen folder', (tester) async {
+      final photos = FakePhotos(40)..refused.add('Pictures/Empty');
+      await start(tester, photos: photos);
+      await select(tester, [2, 3]);
+      await tester.tap(find.text('Move'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select where to move'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile, 'Pictures'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Empty'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('does not allow the app to save in this folder'), findsOneWidget);
+      await tester.tap(find.byTooltip('Create folder'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'New folder'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Rome');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+      expect(find.text('Folder “Rome” created'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, ['create Rome', 'move to Pictures/Empty/Rome 2 3']);
+      expect(find.text('2 photos moved to “Rome”'), findsOneWidget);
+      // The last destination is offered first.
+      await select(tester, [4]);
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select where to copy'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(photos.commands.last, 'copy to Pictures/Empty/Rome 4');
+    });
+
+    testWidgets('OPS-24, FOL-6 a hidden folder is marked, and the message says that the photos vanish', (tester) async {
+      final photos = FakePhotos(40);
+      await start(tester, photos: photos);
+      await select(tester, [2]);
+      await tester.tap(find.text('Move'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Pictures'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.widgetWithText(ListTile, 'Secret'), matching: find.text('Hidden')),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(ListTile, 'Secret'));
+      await tester.pumpAndSettle();
+      expect(find.text('Photos in this folder are not shown in the app.'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Photos in “Secret” are hidden'), findsOneWidget);
+    });
+
+    testWidgets('OPS-20 deleting for good asks first and cannot be undone', (tester) async {
+      final photos = FakePhotos(40)..bin.addAll({50: 1900000000, 51: 1900000001});
+      await start(tester, photos: photos);
+      await tester.tap(find.text('Albums'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AlbumTile, 'Recycle bin'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recycle bin (2)'), findsOneWidget);
+      for (final (answer, commands) in [
+        ('Cancel', <String>[]),
+        ('Delete for good', ['erase 50 51']),
+      ]) {
+        await tester.tap(find.text('Empty recycle bin'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete 2 photos for good?'), findsOneWidget);
+        expect(find.text('This cannot be undone.'), findsOneWidget);
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+        expect(photos.commands, commands);
+      }
+      expect(find.text('2 photos deleted for good'), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
     });
 
     testWidgets('OPS-14 failed photos are named with the reason', (tester) async {

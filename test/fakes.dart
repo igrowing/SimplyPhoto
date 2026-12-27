@@ -72,7 +72,7 @@ class FakeIndex implements MediaIndex {
   }
 
   @override
-  Future<Uint8List> preview(int mediaId, {required bool isVideo, required int size}) =>
+  Future<Uint8List> preview(String uri, {required bool isVideo, required int size}) =>
       throw PlatformException(code: 'FileNotFoundException');
 
   @override
@@ -103,10 +103,24 @@ class FakeIndex implements MediaIndex {
   void Function()? onScan;
 
   @override
-  Future<void> scan({List<String> changed = const [], List<String> gone = const []}) async {
-    scans.add('changed $changed gone $gone');
+  Future<void> scan({
+    List<String> changed = const [],
+    List<String> gone = const [],
+    List<String> goneFiles = const [],
+  }) async {
+    scans.add('changed $changed gone ${[...gone, ...goneFiles]}');
     onScan?.call();
   }
+
+  @override
+  Future<bool> hasRecycleBin() async => true;
+
+  /// Does the work of the system's recycle bin.
+  Future<String> Function(String uri)? onTrash;
+
+  @override
+  Future<String> trash(String uri) async =>
+      await onTrash?.call(uri) ?? (throw PlatformException(code: 'SecurityException'));
 }
 
 MediaRow mediaRow(
@@ -114,6 +128,7 @@ MediaRow mediaRow(
   String path, {
   int? modified = 1000,
   int? taken,
+  int? expires,
   int? size = 10,
   int? width = 4,
   int? height = 3,
@@ -131,6 +146,7 @@ MediaRow mediaRow(
   modified: modified,
   taken: taken,
   duration: isVideo ? 5000 : null,
+  expires: expires,
 );
 
 /// The content of a folder with numbered photos, the newest at [time].
@@ -257,7 +273,7 @@ class FakePhotos implements PhotoRepository {
   Future<int> libraryOnlyCount(List<PhotoId> ids) async => ids.where((id) => videos.contains(id.value)).length;
 
   @override
-  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids) async => [
+  Future<List<PhotoFailure>> checkWritable(List<PhotoId> ids, {bool everyFormat = false}) async => [
     for (final id in ids)
       if (protected.contains(id.value)) PhotoFailure('DCIM/Camera/${id.value}.jpg', FailureReason.protected),
   ];
@@ -391,12 +407,118 @@ class FakePhotos implements PhotoRepository {
   Future<bool> folderExists(PhotoFolder folder) async => emptyFolders.contains(folder.key);
 
   @override
-  Future<PhotoFolder> createFolder(String name) async {
+  Future<PhotoFolder> createFolder(String name, {PhotoFolder? parent}) async {
     _command('create $name');
-    final folder = PhotoFolder(volume: 'primary', path: 'Pictures/$name', count: 0);
+    final folder = PhotoFolder(volume: 'primary', path: '${parent?.path ?? 'Pictures'}/$name', count: 0);
     emptyFolders.add(folder.key);
+    device = [...device, DeviceFolder(folder, FolderMark.visible)];
     return folder;
   }
+
+  /// All folders of the device.
+  List<DeviceFolder> device = const [
+    DeviceFolder(PhotoFolder(volume: 'primary', path: 'Pictures', count: 9), FolderMark.visible),
+    DeviceFolder(PhotoFolder(volume: 'primary', path: 'Pictures/Empty', count: 0), FolderMark.visible),
+    DeviceFolder(PhotoFolder(volume: 'primary', path: 'Pictures/Secret', count: 0), FolderMark.hides),
+    DeviceFolder(PhotoFolder(volume: 'primary', path: 'DCIM/Camera', count: 1), FolderMark.visible),
+  ];
+
+  /// Paths of folders nothing can be written into.
+  final refused = <String>{};
+
+  /// Deleted photos and the second they expire.
+  final bin = <int, int>{};
+
+  /// Photos that left the shown album, but are still in the library.
+  final elsewhere = <int>{};
+
+  Future<ChangeReport> _files(String text, List<PhotoId> ids, void Function(int id) change) async {
+    _command('$text ${[for (final id in ids) id.value].join(' ')}');
+    final failures = [
+      for (final id in ids)
+        if (protected.contains(id.value)) PhotoFailure('DCIM/Camera/${id.value}.jpg', FailureReason.protected),
+    ];
+    for (final id in ids) {
+      if (!protected.contains(id.value)) change(id.value);
+    }
+    changed.add(null);
+    return ChangeReport(done: ids.length - failures.length, total: ids.length, failures: failures);
+  }
+
+  @override
+  Future<ChangeReport> copyPhotos(
+    List<PhotoId> ids,
+    PhotoFolder folder, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _files('copy to ${folder.path}', ids, (_) {});
+
+  @override
+  Future<ChangeReport> movePhotos(
+    List<PhotoId> ids,
+    PhotoFolder folder, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _files('move to ${folder.path}', ids, (id) {
+    this.ids.remove(id);
+    elsewhere.add(id);
+  });
+
+  @override
+  Future<void> renamePhoto(PhotoId id, String name) async => _command('rename photo ${id.value} to $name');
+
+  @override
+  Future<ChangeReport> deletePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _files('bin', ids, (id) {
+    this.ids.remove(id);
+    bin[id] = DateTime.now().millisecondsSinceEpoch ~/ 1000 + binDays * Duration.secondsPerDay;
+  });
+
+  @override
+  Future<ChangeReport> restorePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _files('restore', ids, (id) {
+    bin.remove(id);
+    this.ids = [...this.ids, id]..sort();
+  });
+
+  @override
+  Future<ChangeReport> erasePhotos(
+    List<PhotoId> ids, {
+    void Function(int done)? onProgress,
+    bool Function()? isCancelled,
+  }) => _files('erase', ids, bin.remove);
+
+  @override
+  Future<PhotoGroup> binContent() async =>
+      PhotoGroup(images: bin.length, videos: 0, bytes: bin.length * 1000, cover: const []);
+
+  @override
+  Future<Map<PhotoId, int>> binExpiries() async => {
+    for (final MapEntry(:key, :value) in bin.entries) PhotoId(key): value,
+  };
+
+  @override
+  Future<void> cleanRecycleBin() async {}
+
+  @override
+  Future<bool> isListed(PhotoId id) async => ids.contains(id.value) || elsewhere.contains(id.value);
+
+  @override
+  Future<List<DeviceFolder>> deviceFolders() async => device;
+
+  @override
+  Future<bool> isHiddenFolder(PhotoFolder folder) async =>
+      device.any((other) => other.folder.key == folder.key && other.mark != FolderMark.visible);
+
+  @override
+  Future<FailureReason?> checkFolder(PhotoFolder folder) async =>
+      refused.contains(folder.path) ? FailureReason.protected : null;
 
   @override
   Future<PhotoFolder> renameFolder(PhotoFolder folder, String text) async {
@@ -433,7 +555,10 @@ class FakePhotos implements PhotoRepository {
   Future<PhotoList> photos(PhotoSource source, SortOrder order) async {
     orders.add(order);
     sources.add(source);
-    final ids = source is FilteredPhotos ? filtered : this.ids;
+    if (source case AlbumPhotos(album: FolderAlbumId(:final folder)) when emptyFolders.contains(folder.key)) {
+      return PhotoList.empty();
+    }
+    final ids = source.isRecycleBin ? bin.keys.toList() : (source is FilteredPhotos ? filtered : this.ids);
     return PhotoList(
       ids: Int64List.fromList(ids),
       kinds: Uint8List.fromList([for (final id in ids) videos.contains(id) ? 1 : 0]),
@@ -511,6 +636,9 @@ class FakeCommands implements PhotoCommands {
   final calls = <String>[];
   bool answer = true;
 
+  @override
+  bool isTelling = false;
+
   Future<bool> _call(String name, List<PhotoId> ids) async {
     calls.add('$name ${ids.map((id) => id.value).join(' ')}');
     return answer;
@@ -527,6 +655,30 @@ class FakeCommands implements PhotoCommands {
 
   @override
   Future<bool> editProperties(BuildContext context, List<PhotoId> ids) => _call('properties', ids);
+
+  @override
+  Future<bool> copy(BuildContext context, List<PhotoId> ids) => _call('copy', ids);
+
+  @override
+  Future<bool> move(BuildContext context, List<PhotoId> ids) => _call('move', ids);
+
+  @override
+  Future<bool> rename(BuildContext context, PhotoId id) => _call('rename', [id]);
+
+  /// The album deleted last with its photos.
+  AlbumRemoval? removal;
+
+  @override
+  Future<bool> delete(BuildContext context, List<PhotoId> ids, {AlbumRemoval? album}) {
+    removal = album;
+    return _call('delete', ids);
+  }
+
+  @override
+  Future<bool> restore(BuildContext context, List<PhotoId> ids) => _call('restore', ids);
+
+  @override
+  Future<bool> erase(BuildContext context, List<PhotoId> ids) => _call('erase', ids);
 }
 
 class FakeNotice implements TaskNotice {

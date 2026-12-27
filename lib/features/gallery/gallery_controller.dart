@@ -54,6 +54,10 @@ class GalleryController extends ChangeNotifier {
   PhotoList? get photos => _list;
   PhotoList? _list;
 
+  /// When a photo in the recycle bin is deleted for good, in seconds. `null` if it is not in the bin (ALB-8).
+  int? expiryOf(PhotoId id) => _expiries[id];
+  Map<PhotoId, int> _expiries = const {};
+
   /// Whether more photos may appear by themselves.
   bool get isReading => _photos.isReading;
 
@@ -164,8 +168,10 @@ class GalleryController extends ChangeNotifier {
   Future<void> _read() async {
     final request = ++_request;
     PhotoList? found;
+    var expiries = const <PhotoId, int>{};
     try {
       found = await _photos.photos(source, _order);
+      if (source.isRecycleBin) expiries = await _photos.binExpiries();
     } on Exception catch (e, s) {
       _log.severe('The photos of a gallery could not be read', e, s);
     }
@@ -174,6 +180,7 @@ class GalleryController extends ChangeNotifier {
     _hasFailed = found == null;
     if (found != null) {
       _list = found;
+      _expiries = expiries;
       if (_selected.isNotEmpty) _selected.retainAll(found.ids.toSet());
     }
     notifyListeners();

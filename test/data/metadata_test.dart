@@ -8,6 +8,7 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/data/library_database.dart';
 import 'package:simplyphoto/data/library_repository.dart';
 import 'package:simplyphoto/data/library_updater.dart';
+import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:sqlite_async/sqlite_async.dart';
 
@@ -71,8 +72,8 @@ void main() {
     index = FakeIndex()
       ..roots = {'primary': folder.path}
       ..onScan = fillIndex;
-    updater = LibraryUpdater(db: db, index: index, access: FakeAccess(fullAccess));
-    photos = LibraryRepository(db: db, index: index, updater: updater);
+    updater = LibraryUpdater(db: db, index: index, access: FakeAccess(fullAccess), bin: const OwnRecycleBin());
+    photos = LibraryRepository(db: db, index: index, updater: updater, recycleBin: const OwnRecycleBin());
   });
 
   tearDown(() async {
@@ -101,6 +102,30 @@ void main() {
     expect((await details('a.jpg')).tags, ['favorite']);
   });
 
+  test('NFR-18 the library of 0.0.9 is upgraded, keeps its photos and reads the media index again', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    // What version 3 added is taken away again.
+    sqlite.sqlite3.open(path)
+      ..execute('DROP INDEX photo_bin')
+      ..execute('ALTER TABLE photo DROP COLUMN origin')
+      ..execute('ALTER TABLE photo DROP COLUMN expires')
+      ..execute('DELETE FROM _migrations WHERE id = 3')
+      ..execute("INSERT INTO setting VALUES ('index.state', 'x'), ('sort', 'y')")
+      ..execute('''
+        INSERT INTO photo (media_id, volume, path, folder, kind, modified, title, marks, known, metadata_read, seen)
+        VALUES (7, 'primary', 'a.jpg', '', 0, 5, 'Rome', 1, 1, 1, 1)''')
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final row = await upgraded.get('SELECT * FROM photo');
+    expect(
+      (row['title'], row['marks'], row['metadata_read'], row['origin'], row['expires']),
+      ('Rome', 1, 1, null, null),
+    );
+    expect((await upgraded.getAll('SELECT key FROM setting')).map((row) => row['key']), ['sort']);
+    await upgraded.close();
+  });
+
   test('NFR-18 the library of the first versions is upgraded and read once more', () async {
     final path = p.join(folder.path, 'old.db');
     final old = sqlite.sqlite3.open(path)
@@ -124,6 +149,7 @@ void main() {
     final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
     final row = await upgraded.get('SELECT * FROM photo');
     expect((row['taken'], row['rating'], row['known'], row['metadata_read'], row['marks']), (1000, 3, 1, 0, 0));
+    expect((row['origin'], row['expires']), (null, null));
     expect((await upgraded.get('SELECT count(*) AS n FROM photo_tag'))['n'], 0);
     expect((await upgraded.get('SELECT value FROM setting'))['value'], 'x');
     await upgraded.close();

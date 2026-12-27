@@ -56,12 +56,13 @@ void main() {
     Size size = const Size(400, 800),
     TextDirection direction = TextDirection.ltr,
     Brightness brightness = Brightness.light,
+    PhotoSource source = const CameraPhotos(),
   }) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = size;
     addTearDown(tester.view.reset);
-    final list = await photos.photos(const CameraPhotos(), SortOrder.initial);
+    final list = await photos.photos(source, SortOrder.initial);
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -82,7 +83,7 @@ void main() {
                     commands: commands,
                     actions: actions,
                     openVideo: openVideo,
-                    source: const CameraPhotos(),
+                    source: source,
                     order: SortOrder.initial,
                     list: list,
                     index: index,
@@ -508,7 +509,7 @@ void main() {
     ], orderedEquals([file.top, taken.top, place.top, tags.top]..sort()));
   });
 
-  testWidgets('9.3 the toolbar shows map and delete, greyed out until they work', (tester) async {
+  testWidgets('9.3 the toolbar shows the map, greyed out until it works', (tester) async {
     final handle = tester.ensureSemantics();
     await open(tester);
     double left(String label) => tester.getRect(find.text(label)).left;
@@ -517,7 +518,7 @@ void main() {
     ];
     expect(places, orderedEquals([...places]..sort()));
     expect(tester.getSemantics(find.bySemanticsLabel('Show in map')).flagsCollection.isEnabled, Tristate.isFalse);
-    expect(tester.getSemantics(find.bySemanticsLabel('Delete')).flagsCollection.isEnabled, Tristate.isFalse);
+    expect(tester.getSemantics(find.bySemanticsLabel('Delete')).flagsCollection.isEnabled, Tristate.isTrue);
     handle.dispose();
   });
 
@@ -624,5 +625,50 @@ void main() {
     expect(find.bySemanticsLabel('Photo 1 of 5'), findsOneWidget);
     expect(find.bySemanticsLabel('Share'), findsOneWidget);
     handle.dispose();
+  });
+
+  testWidgets('9.3 delete, rename, copy and move work on the photo shown', (tester) async {
+    await open(tester, index: 1);
+    await tester.tap(find.text('Delete'));
+    for (final command in ['Rename', 'Copy', 'Move']) {
+      await tester.tap(find.text('More'));
+      await settle(tester);
+      await tester.tap(find.text(command));
+      await settle(tester);
+    }
+    expect(commands.calls, ['delete 2', 'rename 2', 'copy 2', 'move 2']);
+  });
+
+  testWidgets('VIE-16 after moving the viewer stays on the photo, unless it is hidden now', (tester) async {
+    await open(tester, index: 1);
+    await tester.tap(find.text('More'));
+    await settle(tester);
+    await tester.tap(find.text('Move'));
+    photos
+      ..ids = [1, 3, 4, 5]
+      ..elsewhere.add(2)
+      ..changed.add(null);
+    await settle(tester);
+    await settle(tester);
+    expect(shown, [2]);
+    await drag(tester, const Offset(-250, 0));
+    expect(shown.last, 3);
+    await drag(tester, const Offset(250, 0));
+    photos
+      ..elsewhere.clear()
+      ..changed.add(null);
+    await settle(tester);
+    expect(shown.last, isNot(2));
+  });
+
+  testWidgets('ALB-8 a deleted photo can only be restored or deleted for good', (tester) async {
+    photos.bin.addAll({7: 1, 8: 2});
+    await open(tester, source: const AlbumPhotos(FixedAlbumId(FixedAlbum.recycleBin)));
+    for (final label in ['Share', 'Fav./Tags', 'Edit', 'More']) {
+      expect(find.text(label), findsNothing);
+    }
+    await tester.tap(find.text('Restore'));
+    await tester.tap(find.text('Delete for good'));
+    expect(commands.calls, ['restore 7', 'erase 7']);
   });
 }

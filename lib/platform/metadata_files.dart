@@ -99,30 +99,36 @@ Future<WriteResult> writeMetadataFile(String path, MetadataChange change, PhotoM
 /// Which of the files [paths] cannot be replaced by a changed copy, by their number. Changes nothing.
 Future<Map<int, FailureReason>> checkWritableFiles(List<String> paths) => Isolate.run(() {
   final folders = <String, FailureReason?>{};
-  FailureReason? check(void Function() access) {
-    try {
-      access();
-      return null;
-    } on FileSystemException catch (e) {
-      return _reasonOf(e);
-    }
-  }
-
   return {
     for (final (i, path) in paths.indexed)
       i:
           // Opening a missing file for writing would create it.
           ?(File(path).existsSync()
-              ? check(() => File(path).openSync(mode: FileMode.append).closeSync())
+              ? _check(() => File(path).openSync(mode: FileMode.append).closeSync())
               : FailureReason.missing) ??
-          folders.putIfAbsent(p.dirname(path), () {
-            final trial = File(p.join(p.dirname(path), '.simplyphoto.tmp'));
-            return check(() => trial.createSync(exclusive: true)) ?? check(trial.deleteSync);
-          }),
+          folders.putIfAbsent(p.dirname(path), () => _checkFolder(p.dirname(path))),
   };
 });
 
-FailureReason _reasonOf(FileSystemException e) => switch (e.osError?.errorCode) {
+/// Why nothing can be written into [folder], `null` if it can. Changes nothing.
+Future<FailureReason?> checkWritableFolder(String folder) => Isolate.run(() => _checkFolder(folder));
+
+FailureReason? _check(void Function() access) {
+  try {
+    access();
+    return null;
+  } on FileSystemException catch (e) {
+    return failureReasonOf(e);
+  }
+}
+
+FailureReason? _checkFolder(String folder) {
+  final trial = File(p.join(folder, '.simplyphoto.tmp'));
+  return _check(() => trial.createSync(exclusive: true)) ?? _check(trial.deleteSync);
+}
+
+/// Why the system refused to change a file, for the user.
+FailureReason failureReasonOf(FileSystemException e) => switch (e.osError?.errorCode) {
   2 => FailureReason.missing,
   1 || 13 || 30 => FailureReason.protected,
   28 || 122 => FailureReason.full,
@@ -169,7 +175,7 @@ WriteResult _write(String path, MetadataChange change, PhotoMetadata known) {
     copy.renameSync(path);
     return MetadataWritten(rewritten.metadata, size: size, isRewritten: true);
   } on FileSystemException catch (e) {
-    return MetadataNotWritten(_reasonOf(e), e.osError?.message ?? e.message);
+    return MetadataNotWritten(failureReasonOf(e), e.osError?.message ?? e.message);
   } on FormatException catch (e) {
     return MetadataNotWritten(FailureReason.damaged, e.message);
   } on MetadataNotWritable catch (e) {
