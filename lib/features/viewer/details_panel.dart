@@ -223,8 +223,9 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
     (
       isPacked: false,
       cells: [
-        if (details.size case final size?) DetailCell(texts.detailSize, formatFileSize(size)),
-        if (width != null && height != null) DetailCell(texts.detailDimensions, '$width × $height'),
+        if (camera.camera case final name?) DetailCell(texts.detailCamera, name, columns: 2),
+        if (details.size case final size?) DetailCell(texts.detailSize, formatFileSize(size), columns: 1),
+        if (width != null && height != null) DetailCell(texts.detailDimensions, '$width × $height', columns: 1),
       ],
     ),
     (
@@ -237,7 +238,19 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
     (
       isPacked: false,
       cells: [
-        if (camera.camera case final name?) DetailCell(texts.detailCamera, name, columns: 1),
+        if (camera.flashFired case final fired?)
+          DetailCell.named(texts.detailFlash, fired ? texts.flashFired : texts.flashNotFired, columns: 2),
+        if (camera.focalLength case final value?)
+          DetailCell(
+            texts.detailFocalLength,
+            formatFocalLength(value, equivalent35mm: camera.focalLength35mm),
+            columns: 2,
+          ),
+      ],
+    ),
+    (
+      isPacked: false,
+      cells: [
         if (camera.exposureMode case final mode?)
           DetailCell.named(texts.detailExposureMode, switch (mode) {
             ExposureMode.auto => texts.exposureAuto,
@@ -248,29 +261,20 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
           }, columns: 2),
         if (camera.compensation case final value?)
           DetailCell(texts.detailCompensation, formatCompensation(value), columns: 1),
+        if (camera.shutter case final value?) DetailCell(texts.detailShutter, formatShutter(value), columns: 1),
       ],
     ),
     (
       isPacked: false,
       cells: [
-        if (camera.iso case final iso?) DetailCell.named(texts.detailIso, '$iso', columns: 1),
         if (camera.isWhiteBalanceAuto case final isAuto?)
           DetailCell.named(
             texts.detailWhiteBalance,
             isAuto ? texts.whiteBalanceAuto : texts.whiteBalanceManual,
             columns: 2,
           ),
+        if (camera.iso case final iso?) DetailCell.named(texts.detailIso, '$iso', columns: 1),
         if (camera.aperture case final value?) DetailCell(texts.detailAperture, formatAperture(value), columns: 1),
-      ],
-    ),
-    (
-      isPacked: false,
-      cells: [
-        if (camera.shutter case final value?) DetailCell(texts.detailShutter, formatShutter(value), columns: 1),
-        if (camera.flashFired case final fired?)
-          DetailCell.named(texts.detailFlash, fired ? texts.flashFired : texts.flashNotFired, columns: 2),
-        if (camera.focalLength case final value?)
-          DetailCell(texts.detailFocalLength, formatFocalLength(value), columns: 1),
       ],
     ),
     (isPacked: false, cells: [if (camera.lens case final lens?) DetailCell(texts.detailLens, lens)]),
