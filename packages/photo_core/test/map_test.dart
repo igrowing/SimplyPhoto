@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:photo_core/photo_core.dart';
 import 'package:test/test.dart';
 
+import 'timing.dart';
+
 const (double, double) _size = (400, 700);
 
 PhotoPositions _at(List<(double, double)> places) => PhotoPositions(
@@ -109,9 +111,7 @@ void main() {
       ]);
       const camera = MapCamera(latitude: 20, longitude: 0, zoom: 1);
       _pins(photos, camera);
-      final watch = Stopwatch()..start();
-      _pins(photos, camera);
-      expect(watch.elapsedMilliseconds, lessThan(100));
+      expectWithin(const Duration(milliseconds: 100), () => _pins(photos, camera));
     });
   });
 

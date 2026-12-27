@@ -11,6 +11,7 @@ import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 import '../fakes.dart';
+import '../timing.dart';
 
 void main() {
   late Directory folder;
@@ -235,18 +236,16 @@ void main() {
         ],
       ),
     );
-    final watch = Stopwatch()..start();
     // As a number of a photo: x777, xx777, 777x and 777xx, below 50000.
-    expect(
-      await photos.countOf(const PhotoFilter(words: 'trip HOLIDAY 777')),
-      [
-        for (var i = 0; i < 50000; i++)
-          if ('$i'.contains('777')) i,
-      ].length,
-    );
-    expect(watch.elapsedMilliseconds, lessThan(1000));
-    watch.reset();
-    expect((await photos.searchWords()).first.count, 50000);
-    expect(watch.elapsedMilliseconds, lessThan(3000));
+    final matching = [
+      for (var i = 0; i < 50000; i++)
+        if ('$i'.contains('777')) i,
+    ].length;
+    await expectWithin(const Duration(seconds: 1), () async {
+      expect(await photos.countOf(const PhotoFilter(words: 'trip HOLIDAY 777')), matching);
+    });
+    await expectWithin(const Duration(seconds: 3), () async {
+      expect((await photos.searchWords()).first.count, 50000);
+    });
   });
 }

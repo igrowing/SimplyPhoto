@@ -5,6 +5,8 @@ import 'package:photo_core/photo_core.dart';
 import 'package:photo_core/places_tool.dart' show encodePlaces;
 import 'package:test/test.dart';
 
+import 'timing.dart';
+
 const _area = PhotoArea(south: 1, north: 2, west: 3, east: 4);
 
 PlaceList _list() => PlaceList.decode(
@@ -197,11 +199,11 @@ void main() {
     });
 
     test('NFR-3 50 000 photos get their towns in under 3 seconds', () {
-      final watch = Stopwatch()..start();
-      for (var i = 0; i < 50000; i++) {
-        places.nearestTown(i % 700 / 10 - 10, i % 3600 / 10 - 180);
-      }
-      expect(watch.elapsedMilliseconds, lessThan(3000));
+      expectWithin(const Duration(seconds: 3), () {
+        for (var i = 0; i < 50000; i++) {
+          places.nearestTown(i % 700 / 10 - 10, i % 3600 / 10 - 180);
+        }
+      });
     });
   });
 }

@@ -11,6 +11,7 @@ import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 import '../fakes.dart';
+import '../timing.dart';
 
 void main() {
   late Directory folder;
@@ -542,9 +543,10 @@ void main() {
           mediaRow(i, 'Pictures/${i % 500}/$i.mp4', taken: 1600000000000 + i, isVideo: true),
       ];
       await updater.update();
-      final watch = Stopwatch()..start();
-      expect(await photos.folderContents(), hasLength(500));
-      expect(watch.elapsedMilliseconds, lessThan(500));
+      await expectWithin(
+        const Duration(milliseconds: 500),
+        () async => expect(await photos.folderContents(), hasLength(500)),
+      );
     });
   });
 
@@ -553,9 +555,8 @@ void main() {
       for (var i = 0; i < 50000; i++) mediaRow(i, 'DCIM/Camera/$i.mp4', taken: 1600000000000 + i, isVideo: true),
     ];
     await updater.update();
-    final watch = Stopwatch()..start();
-    final list = await photos.photos(const CameraPhotos(), SortOrder.initial);
-    expect(list.length, 50000);
-    expect(watch.elapsedMilliseconds, lessThan(500));
+    await expectWithin(const Duration(milliseconds: 500), () async {
+      expect((await photos.photos(const CameraPhotos(), SortOrder.initial)).length, 50000);
+    });
   });
 }
