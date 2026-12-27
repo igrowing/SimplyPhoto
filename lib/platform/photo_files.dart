@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
-import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/platform/folder_files.dart';
 
 /// The rename goes to another storage volume.
@@ -99,31 +98,6 @@ bool _isSame(File first, File second) {
     b.closeSync();
   }
 }
-
-/// All folders below [root] that can hold photos, as paths relative to it, and whether each has a `.nomedia` (FOL-8).
-///
-/// Folders that serve the system or cannot be read are left out.
-Future<List<({String path, bool hasNoMedia})>> foldersBelow(String root) => Isolate.run(() {
-  final found = <({String path, bool hasNoMedia})>[];
-  void read(Directory folder, String path) {
-    final List<FileSystemEntity> content;
-    try {
-      content = folder.listSync(followLinks: false);
-    } on FileSystemException {
-      return;
-    }
-    found.add((path: path, hasNoMedia: content.any((entry) => p.basename(entry.path).toLowerCase() == noMediaName)));
-    for (final entry in content) {
-      if (entry is! Directory) continue;
-      final name = p.basename(entry.path);
-      final below = path.isEmpty ? name : '$path/$name';
-      if (!isServingFile('$below/photo.jpg')) read(entry, below);
-    }
-  }
-
-  read(Directory(root), '');
-  return found;
-});
 
 /// Whether a `.nomedia` in the folder [path] or above it, up to [root], hides it from all apps.
 Future<bool> isInNoMedia(String root, String path) async {

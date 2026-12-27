@@ -10,23 +10,4 @@ void main() {
     expect(list.modified, [4, 9, 5]);
     expect(list[1].kind, PhotoKind.video);
   });
-
-  test('FOL-6 the folder that hides is told apart from those below it', () {
-    final marks = markFolders({
-      '': false,
-      'a': true,
-      'a/b': false,
-      'a/b/c': true,
-      'ab': false,
-      'd': false,
-    }, (path) => path == 'd');
-    expect(marks, {
-      '': FolderMark.visible,
-      'a': FolderMark.hides,
-      'a/b': FolderMark.hidden,
-      'a/b/c': FolderMark.hides,
-      'ab': FolderMark.visible,
-      'd': FolderMark.hides,
-    });
-  });
 }

@@ -8,8 +8,8 @@ import 'package:simplyphoto/app/app_photo_views.dart';
 import 'package:simplyphoto/app/photo_tasks.dart';
 import 'package:simplyphoto/app/remembered_folder.dart';
 import 'package:simplyphoto/app/services.dart';
+import 'package:simplyphoto/features/albums/destination_screen.dart';
 import 'package:simplyphoto/features/editor/properties_screen.dart';
-import 'package:simplyphoto/features/folders/destination_screen.dart';
 import 'package:simplyphoto/features/tags/tag_picker_controller.dart';
 import 'package:simplyphoto/features/tags/tag_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
@@ -333,20 +333,19 @@ class AppPhotoCommands implements PhotoCommands {
     final texts = AppLocalizations.of(context);
     if (!await _mayChangeFiles(context) || !context.mounted) return false;
     final remembered = RememberedFolder(services.settings, 'files.destination');
-    final last = await remembered.read();
+    final last = await remembered.readChosen();
     if (!context.mounted) return false;
     final folder = await _open<PhotoFolder>(
       context,
       (context) => DestinationScreen(
         photos: _photos,
-        commands: folderCommands,
+        settings: services.appSettings,
         title: isCopy ? texts.copyDestination : texts.moveDestination,
-        folder: last,
+        last: last,
       ),
     );
     if (folder == null) return false;
     await remembered.write(folder);
-    final isHidden = await _photos.isHiddenFolder(folder);
     if (!context.mounted) return false;
     final name = folder.path.isEmpty ? texts.internalStorage : folder.path.split('/').last;
     return _tasks.begin(
@@ -358,16 +357,12 @@ class AppPhotoCommands implements PhotoCommands {
       work: ({required onProgress, required isCancelled}) => isCopy
           ? _photos.copyPhotos(ids, folder, onProgress: onProgress, isCancelled: isCancelled)
           : _photos.movePhotos(ids, folder, onProgress: onProgress, isCancelled: isCancelled),
-      message: (report) => [
-        _messageOf(
-          report,
-          texts,
-          all: (count) => isCopy ? texts.photosCopied(count, name) : texts.photosMoved(count, name),
-          some: isCopy ? texts.photosCopiedOf : texts.photosMovedOf,
-        ),
-        if (isHidden && report.done > 0) texts.photosNowHidden(name),
-      ].join('. '),
-      after: isHidden && !isCopy ? (_) => onHidden() : null,
+      message: (report) => _messageOf(
+        report,
+        texts,
+        all: (count) => isCopy ? texts.photosCopied(count, name) : texts.photosMoved(count, name),
+        some: isCopy ? texts.photosCopiedOf : texts.photosMovedOf,
+      ),
     );
   }
 

@@ -44,7 +44,7 @@ class FolderCommands {
   /// Shows photos in another view (13.5).
   final Future<void> Function(BuildContext context, PhotoFilter filter) onShowIn;
 
-  /// Opens the menu of [folder], called [name] on the screen. [mark] tells whether it hides its photos.
+  /// Opens the menu of [folder], called [name] on the screen.
   ///
   /// Returns the folder, with its new name if it has one, or `null` if nothing was changed.
   Future<PhotoFolder?> openFolderMenu(
@@ -52,7 +52,6 @@ class FolderCommands {
     PhotoFolder folder, {
     required String name,
     required PhotoFilter filter,
-    FolderMark mark = FolderMark.visible,
   }) async {
     if (PinnedScope.read(context)?.value ?? false) return null;
     final texts = AppLocalizations.of(context);
@@ -69,21 +68,14 @@ class FolderCommands {
           texts.rename,
           canRenameFolder(folder) ? () async => changed = await _rename(context, folder) : null,
         ),
-        if (mark == FolderMark.hides)
-          _MenuItem(Icons.visibility_outlined, texts.showAgain, () async {
-            if (!await _mayChangeFiles(context)) return;
-            await changes.showAgain(folder);
-            changed = folder;
-          })
-        else if (canHideFromAllApps(folder))
+        if (canHideFromAllApps(folder))
           _MenuItem(
             Icons.phonelink_erase_outlined,
             texts.hideFromAll,
             // As in the Albums tab (COL-14).
             messengerOf(folder.path) != null ? null : () async => changed = await _hide(context, folder),
           ),
-        // Hidden photos cannot be shown anywhere.
-        _MenuItem(Icons.open_in_new, texts.showIn, mark == FolderMark.visible ? () => onShowIn(context, filter) : null),
+        _MenuItem(Icons.open_in_new, texts.showIn, () => onShowIn(context, filter)),
         if (hasFileManager) _MenuItem(Icons.folder_open_outlined, texts.openFolder, () => _open(context, folder)),
       ],
     );

@@ -226,7 +226,6 @@ void main() {
     final id = await idOf('DCIM/Camera/v.mp4');
     await file('Pictures/Trip/.nomedia').create(recursive: true);
     index.onScan = () => index.rows = [];
-    expect(await photos.isHiddenFolder(_trip), isTrue);
     expect((await photos.movePhotos([id], _trip)).done, 1);
     await updater.update();
     expect(await shown(), isEmpty);
@@ -551,32 +550,8 @@ void main() {
     expect(await shown(), ['/c.jpg', 'Pictures/Trip/a.jpg', 'Pictures/Trip/b.jpg']);
   });
 
-  test('FOL-6, FOL-8 all folders of the device, with the hidden ones marked', () async {
-    await add(['DCIM/Camera/a.jpg', 'Pictures/Trip/b.jpg']);
-    for (final path in [
-      'Pictures/Empty/x',
-      'Pictures/Secret/.nomedia',
-      'Pictures/Secret/Below/x',
-      'DCIM/.thumbnails/x',
-    ]) {
-      await file(path).create(recursive: true);
-    }
-    photos.options = const LibraryOptions().withHidden(const FolderAlbumId(_trip), isHidden: true);
-    final found = {
-      for (final DeviceFolder(:folder, :mark) in await photos.deviceFolders())
-        if (folder.isInternal) folder.path: (folder.count, mark),
-    };
-    expect(found, {
-      '': (0, FolderMark.visible),
-      'DCIM': (0, FolderMark.visible),
-      'DCIM/Camera': (1, FolderMark.visible),
-      'Pictures': (0, FolderMark.visible),
-      'Pictures/Trip': (1, FolderMark.hides),
-      'Pictures/Empty': (0, FolderMark.visible),
-      'Pictures/Secret': (0, FolderMark.hides),
-      'Pictures/Secret/Below': (0, FolderMark.hidden),
-    });
-    expect((await photos.createFolder('New', parent: _trip)).path, 'Pictures/Trip/New');
+  test('FOL-11 a folder that cannot be written to is told', () async {
+    await add(['Pictures/Trip/b.jpg']);
     expect(await photos.checkFolder(_trip), isNull);
     expect(await photos.checkFolder(const PhotoFolder(volume: 'primary', path: 'gone', count: 0)), isNotNull);
   });

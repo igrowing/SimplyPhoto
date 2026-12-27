@@ -15,12 +15,6 @@ import 'package:simplyphoto/shared/name_dialog.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
 
-/// Space between tiles. The setting for photos does not apply (COL-2).
-const double _tileGap = 8;
-
-/// Width of a tile from which the number of tiles in a row follows: 2 on a phone in portrait.
-const double _tileWidth = 200;
-
 /// Room for the floating buttons below the last tile.
 const double _buttonRoom = 88;
 
@@ -342,36 +336,19 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     if (!isRemoved && mounted) _tell(texts.folderNotEmpty);
   }
 
-  List<Widget> _buildPart(String title, List<Album> albums, double width) {
-    final columns = columnsFor(width: width, cellWidth: _tileWidth);
-    final side = (width - (columns - 1) * _tileGap) / columns;
-    return [
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
-        ),
-      ),
-      SliverGrid.builder(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisSpacing: _tileGap,
-          crossAxisSpacing: _tileGap,
-        ),
-        itemCount: albums.length,
-        itemBuilder: (context, index) => Builder(
-          key: ValueKey(albums[index].id.key),
-          builder: (tile) => AlbumTile(
-            album: albums[index],
-            photos: widget.photos,
-            side: side,
-            onTap: () => _open(tile, albums[index]),
-            onLongPress: () => unawaited(_openAlbumMenu(albums[index])),
-          ),
-        ),
-      ),
-    ];
-  }
+  List<Widget> _buildPart(String title, List<Album> albums, double width) => albumPart(
+    context,
+    title: title,
+    albums: albums,
+    width: width,
+    tile: (tile, album, side) => AlbumTile(
+      album: album,
+      photos: widget.photos,
+      side: side,
+      onTap: () => _open(tile, album),
+      onLongPress: () => unawaited(_openAlbumMenu(album)),
+    ),
+  );
 
   Widget _buildTiles(AlbumBoard board, double width) {
     final isPinned = PinnedScope.of(context);

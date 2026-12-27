@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
-import 'package:simplyphoto/features/folders/destination_screen.dart';
 import 'package:simplyphoto/features/folders/place_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
@@ -29,7 +28,7 @@ void main() {
     photoCommands = FakeCommands();
   });
 
-  Future<void> open(WidgetTester tester, {Widget Function(FolderCommands commands)? screen}) async {
+  Future<void> open(WidgetTester tester) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(500, 1500);
@@ -70,7 +69,7 @@ void main() {
               Navigator.of(context)
                   .push<PickedPlace>(
                     MaterialPageRoute(
-                      builder: (_) => screen?.call(commands) ?? PlacePickerScreen(photos: photos, commands: commands),
+                      builder: (_) => PlacePickerScreen(photos: photos, commands: commands),
                     ),
                   )
                   .then((value) => result = value),
@@ -151,13 +150,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Widget destination(FolderCommands commands) => DestinationScreen(
-    photos: photos,
-    commands: commands,
-    title: 'Copy to',
-    folder: const PhotoFolder(volume: 'primary', path: 'Pictures', count: 0),
-  );
-
   testWidgets('13.2 the path of a folder is copied, and a file manager opened', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -208,28 +200,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(photos.commands, ['hide Pictures/Pets']);
     expect(settings.albums.hiddenFromAll.single.path, 'Pictures/Pets');
-  });
-
-  testWidgets('FOL-7 a hidden folder can be shown again in the app', (tester) async {
-    const hidden = PhotoFolder(volume: 'primary', path: 'Pictures/Secret', count: 2);
-    await settings.setAlbums(settings.albums.withHiddenFromAll(hidden, isHidden: true));
-    await open(
-      tester,
-      screen: (commands) {
-        photos.device = const [
-          DeviceFolder(PhotoFolder(volume: 'primary', path: '', count: 0), FolderMark.visible),
-          DeviceFolder(PhotoFolder(volume: 'primary', path: 'Pictures', count: 0), FolderMark.visible),
-          DeviceFolder(hidden, FolderMark.hides),
-        ];
-        return destination(commands);
-      },
-    );
-    await openMenu(tester, 'Secret');
-    expect(find.text('Hide from all apps'), findsNothing);
-    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Show in …')).enabled, isFalse);
-    await tap(tester, 'Show again');
-    expect(photos.commands, ['show Pictures/Secret']);
-    expect(settings.albums.hiddenFromAll, isEmpty);
   });
 
   testWidgets('ALB-10 a saved album is deleted from the tree, with its photos only if wanted', (tester) async {

@@ -507,12 +507,10 @@ void main() {
       index.rows = [];
       await updater.update();
       expect(await photos.folderContents(), isEmpty);
-      expect(await photos.isHiddenFolder(at('Pictures/Pets')), isTrue);
       index.onScan = () => index.rows = listed;
       await photos.setHiddenFromAllApps(at('Pictures/Pets'), isHidden: false);
       await updater.update();
       expect(mark.existsSync(), isFalse);
-      expect(await photos.isHiddenFolder(at('Pictures/Pets')), isFalse);
       expect((await photos.folderContents()).single.folder.path, 'Pictures/Pets');
     });
 

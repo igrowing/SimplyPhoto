@@ -981,33 +981,6 @@ class LibraryRepository implements PhotoRepository {
   }
 
   @override
-  Future<List<DeviceFolder>> deviceFolders() async {
-    final (roots, filled) = await (_index.volumes(), _allFolders()).wait;
-    final counts = {for (final folder in filled) folder.key: folder.count};
-    PhotoFolder folder(String volume, String path) {
-      final plain = PhotoFolder(volume: volume, path: path, count: 0);
-      return PhotoFolder(volume: volume, path: path, count: counts[plain.key] ?? 0);
-    }
-
-    final found = <DeviceFolder>[];
-    for (final MapEntry(key: volume, value: root) in roots.entries) {
-      final paths = {for (final (:path, :hasNoMedia) in await foldersBelow(root)) path: hasNoMedia};
-      final marks = markFolders(paths, (path) => _options.isHidden(folder(volume, path)));
-      for (final MapEntry(key: path, value: mark) in marks.entries) {
-        found.add(DeviceFolder(folder(volume, path), mark));
-      }
-    }
-    return found;
-  }
-
-  @override
-  Future<bool> isHiddenFolder(PhotoFolder folder) async {
-    if (_options.isHidden(folder)) return true;
-    final root = (await _index.volumes())[folder.volume];
-    return root != null && await isInNoMedia(root, folder.path);
-  }
-
-  @override
   Future<FailureReason?> checkFolder(PhotoFolder folder) async {
     final root = (await _index.volumes())[folder.volume];
     return root == null ? FailureReason.missing : checkWritableFolder(p.posix.join(root, folder.path));
@@ -1057,16 +1030,9 @@ class LibraryRepository implements PhotoRepository {
   }
 
   @override
-  Future<PhotoFolder> createFolder(String name, {PhotoFolder? parent}) => _change(() async {
+  Future<PhotoFolder> createFolder(String name) => _change(() async {
     if (!isAllowedFolderName(name)) throw const FolderException(FolderProblem.name);
-    final folder = PhotoFolder(
-      volume: parent?.volume ?? 'primary',
-      path: switch (parent?.path) {
-        '' => name,
-        final path => '${path ?? 'Pictures'}/$name',
-      },
-      count: 0,
-    );
+    final folder = PhotoFolder(volume: 'primary', path: 'Pictures/$name', count: 0);
     final path = await pathOf(folder);
     if (await isTaken(path)) throw const FolderException(FolderProblem.exists);
     await createFolderAt(path);

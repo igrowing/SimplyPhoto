@@ -1,54 +1,5 @@
 import 'package:photo_core/src/library_options.dart';
 
-/// How visible the photos in a folder are (`FOL-6`).
-enum FolderMark {
-  /// They are shown.
-  visible,
-
-  /// The folder itself hides them: the user hid it, or it has a `.nomedia`.
-  hides,
-
-  /// A folder above hides them.
-  hidden,
-}
-
-/// A folder of the device as a destination (`FOL-8`).
-class DeviceFolder {
-  /// Creates it.
-  const DeviceFolder(this.folder, this.mark);
-
-  /// The folder with the number of its photos.
-  final PhotoFolder folder;
-
-  /// Whether photos in it are shown.
-  final FolderMark mark;
-}
-
-/// The marks of the folders of one storage volume. [paths] tells for each path whether it has a `.nomedia`, and
-/// [isHidden] whether the user hid the folder in the app.
-Map<String, FolderMark> markFolders(Map<String, bool> paths, bool Function(String path) isHidden) {
-  final marks = <String, FolderMark>{};
-  final hiding = {
-    for (final MapEntry(key: path, value: hasNoMedia) in paths.entries)
-      if (hasNoMedia) path,
-  };
-  bool isBelow(String path) {
-    if (path.isEmpty) return false;
-    if (hiding.contains('')) return true;
-    for (var end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
-      if (hiding.contains(path.substring(0, end))) return true;
-    }
-    return false;
-  }
-
-  for (final path in paths.keys) {
-    marks[path] = hiding.contains(path) || isHidden(path)
-        ? FolderMark.hides
-        : (isBelow(path) ? FolderMark.hidden : FolderMark.visible);
-  }
-  return marks;
-}
-
 /// A folder in the tree of a folder picker (`FOL-2`).
 class FolderNode {
   FolderNode._(this.volume, this.path);

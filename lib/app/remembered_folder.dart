@@ -13,13 +13,16 @@ class RememberedFolder {
   final String _key;
 
   /// Reads the folder.
-  Future<PhotoFolder> read() async {
+  Future<PhotoFolder> read() async => await readChosen() ?? _camera;
+
+  /// Reads the folder, `null` if none was ever chosen.
+  Future<PhotoFolder?> readChosen() async {
     final text = await _settings.read(_key);
-    if (text == null) return _camera;
+    if (text == null) return null;
     final at = text.indexOf(':');
     if (at <= 0) {
       _log.warning('A remembered folder is damaged and is not used');
-      return _camera;
+      return null;
     }
     return PhotoFolder(volume: text.substring(0, at), path: text.substring(at + 1), count: 0);
   }

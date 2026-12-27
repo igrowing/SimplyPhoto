@@ -5,6 +5,42 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 
+/// Space between tiles. The setting for photos does not apply (COL-2).
+const double _tileGap = 8;
+
+/// Width of a tile from which the number of tiles in a row follows: 2 on a phone in portrait.
+const double _tileWidth = 200;
+
+/// A part of the albums of a screen [width] wide: its title above its tiles (COL-1).
+List<Widget> albumPart(
+  BuildContext context, {
+  required String title,
+  required List<Album> albums,
+  required double width,
+  required Widget Function(BuildContext context, Album album, double side) tile,
+}) {
+  final columns = columnsFor(width: width, cellWidth: _tileWidth);
+  final side = (width - (columns - 1) * _tileGap) / columns;
+  return [
+    SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+      ),
+    ),
+    SliverGrid.builder(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        mainAxisSpacing: _tileGap,
+        crossAxisSpacing: _tileGap,
+      ),
+      itemCount: albums.length,
+      itemBuilder: (context, index) =>
+          Builder(key: ValueKey(albums[index].id.key), builder: (context) => tile(context, albums[index], side)),
+    ),
+  ];
+}
+
 /// The square picture of an album with its name and number (COL-3, COL-4).
 class AlbumTile extends StatelessWidget {
   /// Creates the tile of [album] with a side of [side].
@@ -13,7 +49,8 @@ class AlbumTile extends StatelessWidget {
     required this.photos,
     required this.side,
     required this.onTap,
-    required this.onLongPress,
+    this.onLongPress,
+    this.isSelected = false,
     super.key,
   });
 
@@ -30,7 +67,10 @@ class AlbumTile extends StatelessWidget {
   final VoidCallback onTap;
 
   /// Opens its menu.
-  final VoidCallback onLongPress;
+  final VoidCallback? onLongPress;
+
+  /// Whether it is chosen. Then it has a frame and a check mark.
+  final bool isSelected;
 
   static const _shade = Color(0xA6000000);
 
@@ -42,6 +82,7 @@ class AlbumTile extends StatelessWidget {
     final style = Theme.of(context).textTheme;
     return Semantics(
       button: true,
+      selected: isSelected,
       label: texts.albumTile(name, album.count),
       excludeSemantics: true,
       onTap: onTap,
@@ -94,11 +135,35 @@ class AlbumTile extends StatelessWidget {
               ),
             ],
           ),
+          if (isSelected) const _Chosen(),
           Material(
             type: MaterialType.transparency,
             child: InkWell(onTap: onTap, onLongPress: onLongPress),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The frame and check mark of a chosen tile.
+class _Chosen extends StatelessWidget {
+  const _Chosen();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(border: Border.all(color: colors.primary, width: 4)),
+      child: Align(
+        alignment: AlignmentDirectional.topEnd,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: colors.primary, shape: BoxShape.circle),
+            child: Icon(Icons.check, size: 32, color: colors.onPrimary),
+          ),
+        ),
       ),
     );
   }

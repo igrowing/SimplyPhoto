@@ -6,7 +6,6 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app.dart';
 import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
-import 'package:simplyphoto/features/folders/folder_preview.dart';
 import 'package:simplyphoto/features/viewer/viewer_screen.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 
@@ -524,33 +523,26 @@ void main() {
       expect(photos.bin.keys, [4]);
     });
 
-    testWidgets('VIE-29 the screen saver loses its photo when that is deleted or moved out of sight', (tester) async {
-      final photos = FakePhotos(9)..shownAddresses = {'test://2'};
+    testWidgets('VIE-29 the screen saver keeps its photo as long as that is in sight', (tester) async {
+      final photos = FakePhotos(9)
+        ..shownAddresses = {'test://2'}
+        ..contents = [folderContent('Pictures/Pets', images: 1)];
       final actions = FakeActions()..screenSaver = 'test://2';
       await start(tester, photos: photos, actions: actions);
-      Future<void> moveTo(String folder, int id) async {
-        await select(tester, [id]);
-        await tester.tap(find.text('Move'));
-        await tester.pumpAndSettle();
-        if (find.widgetWithText(ListTile, folder).evaluate().isEmpty) {
-          await tester.tap(find.widgetWithText(ListTile, 'Pictures'));
-          await tester.pumpAndSettle();
-        }
-        await tester.tap(find.widgetWithText(ListTile, folder));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('OK'));
-        await tester.pumpAndSettle();
-      }
 
       await select(tester, [1]);
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       expect(actions.screenSaver, 'test://2', reason: 'another photo');
       photos.shownAddresses = {};
-      await moveTo('Empty', 3);
+      await select(tester, [3]);
+      await tester.tap(find.text('Move'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
       expect(actions.screenSaver, 'test://2', reason: 'a moved photo has no address until the system has read it');
-      await moveTo('Secret', 2);
-      expect(actions.screenSaver, isNull);
       actions.screenSaver = 'test://4';
       await select(tester, [4]);
       await tester.tap(find.text('Delete'));
@@ -599,63 +591,50 @@ void main() {
       expect(photos.commands, isEmpty);
     });
 
-    testWidgets('OPS-1, FOL-4, FOL-8 to FOL-11 photos are moved into a chosen folder', (tester) async {
-      final photos = FakePhotos(40)..refused.add('Pictures/Empty');
+    testWidgets('OPS-1, FOL-8 to FOL-11 photos are moved and copied into a chosen album', (tester) async {
+      final photos = FakePhotos(40)
+        ..contents = [
+          folderContent('Pictures/Pets', images: 3),
+          folderContent('Pictures/Trips', images: 2),
+          folderContent('DCIM/Camera', images: 1),
+        ]
+        ..refused.add('Pictures/Trips');
       await start(tester, photos: photos);
       await select(tester, [2, 3]);
       await tester.tap(find.text('Move'));
       await tester.pumpAndSettle();
-      expect(find.text('Select where to move'), findsOneWidget);
-      final preview = find.descendant(of: find.byType(FolderPreview), matching: find.byType(PhotoPreview));
-      expect(preview, findsOneWidget);
-      photos.filtered = [];
-      await tester.tap(find.widgetWithText(ListTile, 'Pictures'));
+      expect(find.text('Move to'), findsOneWidget);
+      expect(find.byType(TabBar), findsNothing);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      // Only albums that are one folder can receive photos.
+      expect(find.widgetWithText(AlbumTile, 'All photos'), findsNothing);
+      expect(find.text('Used last'), findsNothing);
+      FilledButton confirm() => tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'OK'));
+      expect(confirm().onPressed, isNull);
+      await tester.tap(find.widgetWithText(AlbumTile, 'Trips'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Empty'));
-      await tester.pumpAndSettle();
-      expect(preview, findsNothing);
+      expect(tester.widget<AlbumTile>(find.widgetWithText(AlbumTile, 'Trips')).isSelected, isTrue);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(find.textContaining('does not allow the app to save in this folder'), findsOneWidget);
-      await tester.tap(find.byTooltip('Create folder'));
+      expect(photos.commands, isEmpty);
+      await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextField, 'New folder'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Rome');
-      await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
-      expect(find.text('Folder “Rome” created'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      expect(photos.commands, ['create Rome', 'move to Pictures/Empty/Rome 2 3']);
-      expect(find.text('2 photos moved to “Rome”'), findsOneWidget);
-      // The last destination is offered first.
+      expect(photos.commands, ['move to Pictures/Pets 2 3']);
+      expect(find.text('2 photos moved to “Pets”'), findsOneWidget);
+      // The last destination is offered first, and only once.
       await select(tester, [4]);
       await tester.tap(find.text('Copy'));
       await tester.pumpAndSettle();
-      expect(find.text('Select where to copy'), findsOneWidget);
-      await tester.tap(find.text('OK'));
+      expect(find.text('Copy to'), findsOneWidget);
+      expect(find.text('Used last'), findsOneWidget);
+      expect(find.widgetWithText(AlbumTile, 'Pets'), findsOneWidget);
+      expect(confirm().onPressed, isNull);
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(photos.commands.last, 'copy to Pictures/Empty/Rome 4');
-    });
-
-    testWidgets('OPS-24, FOL-6 a hidden folder is marked, and the message says that the photos vanish', (tester) async {
-      final photos = FakePhotos(40);
-      await start(tester, photos: photos);
-      await select(tester, [2]);
-      await tester.tap(find.text('Move'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Pictures'));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: find.widgetWithText(ListTile, 'Secret'), matching: find.text('Hidden')),
-        findsOneWidget,
-      );
-      await tester.tap(find.widgetWithText(ListTile, 'Secret'));
-      await tester.pumpAndSettle();
-      expect(find.text('Photos in this folder are not shown in the app.'), findsOneWidget);
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Photos in “Secret” are hidden'), findsOneWidget);
+      expect(photos.commands, ['move to Pictures/Pets 2 3']);
     });
 
     testWidgets('OPS-20 deleting for good asks first and cannot be undone', (tester) async {

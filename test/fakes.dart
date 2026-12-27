@@ -577,21 +577,12 @@ class FakePhotos implements PhotoRepository {
   Future<bool> folderExists(PhotoFolder folder) async => emptyFolders.contains(folder.key);
 
   @override
-  Future<PhotoFolder> createFolder(String name, {PhotoFolder? parent}) async {
+  Future<PhotoFolder> createFolder(String name) async {
     _command('create $name');
-    final folder = PhotoFolder(volume: 'primary', path: '${parent?.path ?? 'Pictures'}/$name', count: 0);
+    final folder = PhotoFolder(volume: 'primary', path: 'Pictures/$name', count: 0);
     emptyFolders.add(folder.key);
-    device = [...device, DeviceFolder(folder, FolderMark.visible)];
     return folder;
   }
-
-  /// All folders of the device.
-  List<DeviceFolder> device = const [
-    DeviceFolder(PhotoFolder(volume: 'primary', path: 'Pictures', count: 9), FolderMark.visible),
-    DeviceFolder(PhotoFolder(volume: 'primary', path: 'Pictures/Empty', count: 0), FolderMark.visible),
-    DeviceFolder(PhotoFolder(volume: 'primary', path: 'Pictures/Secret', count: 0), FolderMark.hides),
-    DeviceFolder(PhotoFolder(volume: 'primary', path: 'DCIM/Camera', count: 1), FolderMark.visible),
-  ];
 
   /// Paths of folders nothing can be written into.
   final refused = <String>{};
@@ -678,13 +669,6 @@ class FakePhotos implements PhotoRepository {
 
   @override
   Future<bool> isListed(PhotoId id) async => ids.contains(id.value) || elsewhere.contains(id.value);
-
-  @override
-  Future<List<DeviceFolder>> deviceFolders() async => device;
-
-  @override
-  Future<bool> isHiddenFolder(PhotoFolder folder) async =>
-      device.any((other) => other.folder.key == folder.key && other.mark != FolderMark.visible);
 
   @override
   Future<FailureReason?> checkFolder(PhotoFolder folder) async =>

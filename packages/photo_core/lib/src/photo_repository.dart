@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:photo_core/src/albums.dart';
 import 'package:photo_core/src/folder_rules.dart';
-import 'package:photo_core/src/folder_tree.dart';
 import 'package:photo_core/src/labels/tagging_rules.dart';
 import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/map/map_camera.dart';
@@ -259,12 +258,6 @@ abstract interface class PhotoRepository {
   /// Whether any gallery may show [id] now: it is there, not deleted and not hidden.
   Future<bool> isListed(PhotoId id);
 
-  /// All folders of the device that can hold photos, also empty and hidden ones (`FOL-8`).
-  Future<List<DeviceFolder>> deviceFolders();
-
-  /// Whether photos in [folder] are not shown, as the user or a `.nomedia` hides it (`OPS-24`).
-  Future<bool> isHiddenFolder(PhotoFolder folder);
-
   /// Why nothing can be written into [folder], `null` if it can (`FOL-11`).
   Future<FailureReason?> checkFolder(PhotoFolder folder);
 
@@ -287,10 +280,10 @@ abstract interface class PhotoRepository {
   /// Whether [folder] exists now.
   Future<bool> folderExists(PhotoFolder folder);
 
-  /// Creates a folder for photos in [parent], or without one where new albums belong (`COL-22`, `FOL-9`).
+  /// Creates a folder for photos where new albums belong (`COL-22`).
   ///
   /// Throws a [FolderException].
-  Future<PhotoFolder> createFolder(String name, {PhotoFolder? parent});
+  Future<PhotoFolder> createFolder(String name);
 
   /// Gives [folder] another name or path (13.2). Its photos keep everything known about them (`LIB-17`).
   ///
