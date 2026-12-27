@@ -54,6 +54,7 @@ class PhotoDetails {
     this.title,
     this.description,
     this.tags = const [],
+    this.labels = const [],
     this.rating,
     this.camera = const CameraData(),
     this.video,
@@ -100,6 +101,9 @@ class PhotoDetails {
 
   /// Tags, also `favorite`.
   final List<String> tags;
+
+  /// What was recognized in the photo, in the language of the app (`AUT-1`).
+  final List<String> labels;
 
   /// Stars, 0 to 5.
   final int? rating;

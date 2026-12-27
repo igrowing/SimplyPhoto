@@ -1,26 +1,23 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
-import 'package:simplyphoto/data/library_database.dart';
-import 'package:simplyphoto/data/library_repository.dart';
-import 'package:simplyphoto/data/library_updater.dart';
-import 'package:simplyphoto/data/place_service.dart';
+import 'package:simplyphoto/app/library_services.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/address_service.dart';
+import 'package:simplyphoto/platform/device_service.dart';
 import 'package:simplyphoto/platform/location_service.dart';
 import 'package:simplyphoto/platform/map_surface.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
 import 'package:simplyphoto/platform/pinning_service.dart';
-import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/map_memory_store.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
@@ -52,6 +49,8 @@ class AppServices {
     required this.map,
     required this.mapMemory,
     required this.pinned,
+    required this.tagger,
+    required this.device,
     this.accentColor,
     this.wasRebuilt = false,
   });
@@ -113,6 +112,12 @@ class AppServices {
   /// Whether the app is pinned.
   final PinnedMode pinned;
 
+  /// Recognizes what is in the photos.
+  final AutoTagger tagger;
+
+  /// Battery and temperature.
+  final DeviceService device;
+
   /// Colour of the system, `null` if it has none (LOK-1).
   final int? accentColor;
 
@@ -121,34 +126,22 @@ class AppServices {
 
   /// Opens the library and creates the services for Android.
   static Future<AppServices> open() async {
-    final index = AndroidMediaIndex();
-    const access = AndroidAccessService();
-    var wasRebuilt = false;
-    final (folder, accent, hasBin) = await (libraryFolder(), systemAccentColor(), index.hasRecycleBin()).wait;
-    final bin = hasBin ? SystemRecycleBin(index) : const OwnRecycleBin();
-    final database = await openLibraryDatabase(p.join(folder, 'library.db'), onRebuilt: () => wasRebuilt = true);
-    final store = DatabaseSettingsStore(database);
-    final settings = await AppSettings.load(store);
-    // The language of the app, not only of those it is translated to: the place list knows more (AUT-21).
-    String language() => settings.language ?? PlatformDispatcher.instance.locale.toLanguageTag();
-    final places = PlaceService(language: language());
-    void useLanguage() => places.language = language();
-    settings.addListener(useLanguage);
-    WidgetsBinding.instance.addObserver(_LocaleObserver(useLanguage));
-    final updater = LibraryUpdater(db: database, index: index, access: access, bin: bin, places: places)..start();
-    final photos = LibraryRepository(db: database, index: index, updater: updater, recycleBin: bin, places: places);
-    await photos.finishInterrupted();
-    void useLibraryOptions() => photos.options = settings.library;
-    settings.addListener(useLibraryOptions);
-    useLibraryOptions();
     final notice = AndroidTaskNotice();
+    final tasks = TaskQueue(notice);
+    final (accent, library) = await (
+      systemAccentColor(),
+      LibraryServices.open(notice: notice, isBusy: () => tasks.isRunning),
+    ).wait;
+    final LibraryServices(:store, :settings, :places, :photos, :tagger) = library;
     final stars = PhotoStars(photos);
     unawaited(stars.load());
     return AppServices(
       stars: stars,
-      tasks: TaskQueue(notice),
+      tasks: tasks,
       notice: notice,
-      tagList: TagList(photos: photos, store: store, file: DiskTextFile(p.join(folder, 'tags.txt'))),
+      tagger: tagger,
+      device: const AndroidDeviceService(),
+      tagList: TagList(photos: photos, store: store, file: DiskTextFile(p.join(library.folder, 'tags.txt'))),
       words: WordList(photos),
       histories: InputHistories(store),
       places: places,
@@ -167,20 +160,10 @@ class AppServices {
       appSettings: settings,
       actions: const AndroidPhotoActions(),
       openVideo: openSystemVideo,
-      access: access,
-      updateLibrary: updater.update,
+      access: const AndroidAccessService(),
+      updateLibrary: library.updater.update,
       accentColor: accent,
-      wasRebuilt: wasRebuilt,
+      wasRebuilt: library.wasRebuilt,
     );
   }
-}
-
-/// Follows the language of the phone (AUT-21).
-class _LocaleObserver with WidgetsBindingObserver {
-  _LocaleObserver(this._onChanged);
-
-  final VoidCallback _onChanged;
-
-  @override
-  void didChangeLocales(List<Locale>? locales) => _onChanged();
 }

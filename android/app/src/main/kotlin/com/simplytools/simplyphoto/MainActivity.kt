@@ -5,8 +5,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
-    private var access: AccessChannel? = null
-    private var media: MediaChannel? = null
+    private var library: LibraryChannels? = null
     private var actions: ActionsChannel? = null
     private var tasks: TasksChannel? = null
     private var places: PlacesChannel? = null
@@ -15,17 +14,17 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        access = AccessChannel(this, messenger)
-        media = MediaChannel(applicationContext, messenger)
+        library = LibraryChannels(applicationContext, messenger, this).also { BackgroundChannel.setApp(it.background) }
         actions = ActionsChannel(this, messenger)
         tasks = TasksChannel(this, messenger)
         places = PlacesChannel(this, messenger)
         pinning = PinningChannel(this, messenger)
+        CheckJob.schedulePeriodic(applicationContext)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        media?.dispose()
-        media = null
+        library?.dispose()
+        library = null
         actions?.dispose()
         actions = null
         tasks?.dispose()
@@ -34,7 +33,6 @@ class MainActivity : FlutterActivity() {
         places = null
         pinning?.dispose()
         pinning = null
-        access = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -58,7 +56,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        access?.onPermissionResult(requestCode)
+        library?.access?.onPermissionResult(requestCode)
         places?.onPermissionResult(requestCode)
     }
 
@@ -66,6 +64,6 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") // FlutterActivity is no ComponentActivity, so there is no other way.
         super.onActivityResult(requestCode, resultCode, data)
-        access?.onActivityResult(requestCode)
+        library?.access?.onActivityResult(requestCode)
     }
 }

@@ -3,6 +3,7 @@ package com.simplytools.simplyphoto
 import android.Manifest.permission
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -17,7 +18,7 @@ private const val MEDIA_REQUEST = 4101
 private const val SETTINGS_REQUEST = 4102
 
 /** Reports and asks for permissions. What they mean is decided in Dart (`AccessState`). */
-class AccessChannel(private val activity: Activity, messenger: BinaryMessenger) {
+class AccessChannel(private val context: Context, messenger: BinaryMessenger, private val activity: Activity?) {
     private var waiting: MethodChannel.Result? = null
     private var askedAt = 0L
 
@@ -28,22 +29,26 @@ class AccessChannel(private val activity: Activity, messenger: BinaryMessenger) 
     private fun onCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "state" -> result.success(state())
-            "requestMedia" -> start(result) {
+            "requestMedia" -> start(result) { activity ->
                 askedAt = System.nanoTime()
                 activity.requestPermissions(mediaPermissions(), MEDIA_REQUEST)
             }
-            "openAllFiles" -> start(result) { openAllFiles() }
+            "openAllFiles" -> start(result, ::openAllFiles)
             else -> result.notImplemented()
         }
     }
 
-    private fun start(result: MethodChannel.Result, action: () -> Unit) {
+    private fun start(result: MethodChannel.Result, action: (Activity) -> Unit) {
+        if (activity == null) {
+            result.error("hidden", "There is no screen to ask on", null)
+            return
+        }
         if (waiting != null) {
             result.error("busy", "A permission is being asked for already", null)
             return
         }
         waiting = result
-        action()
+        action(activity)
     }
 
     fun onPermissionResult(requestCode: Int) {
@@ -51,8 +56,8 @@ class AccessChannel(private val activity: Activity, messenger: BinaryMessenger) 
         // The system refuses at once, without a question, after the user refused twice. Its settings page is then
         // the only way.
         val unasked = System.nanoTime() - askedAt < 400_000_000L
-        if (unasked && !anyMediaGranted()) {
-            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri()))
+        if (activity != null && unasked && !anyMediaGranted()) {
+            open(activity, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri()))
         } else {
             finish()
         }
@@ -67,20 +72,20 @@ class AccessChannel(private val activity: Activity, messenger: BinaryMessenger) 
         waiting = null
     }
 
-    private fun packageUri() = Uri.fromParts("package", activity.packageName, null)
+    private fun packageUri() = Uri.fromParts("package", context.packageName, null)
 
-    private fun openAllFiles() {
+    private fun openAllFiles(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return finish()
         try {
-            open(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri()))
+            open(activity, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri()))
         } catch (_: ActivityNotFoundException) {
             // Some phones have only the page that lists all apps.
-            open(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            open(activity, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
         }
     }
 
     @Suppress("DEPRECATION") // FlutterActivity is no ComponentActivity, so there is no other way.
-    private fun open(intent: Intent) = activity.startActivityForResult(intent, SETTINGS_REQUEST)
+    private fun open(activity: Activity, intent: Intent) = activity.startActivityForResult(intent, SETTINGS_REQUEST)
 
     private fun mediaPermissions(): Array<String> = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
@@ -97,7 +102,7 @@ class AccessChannel(private val activity: Activity, messenger: BinaryMessenger) 
         else -> arrayOf(permission.READ_EXTERNAL_STORAGE, permission.WRITE_EXTERNAL_STORAGE)
     }
 
-    private fun granted(name: String) = activity.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
+    private fun granted(name: String) = context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
     private fun anyMediaGranted() = mediaPermissions().any { it != permission.ACCESS_MEDIA_LOCATION && granted(it) }
 

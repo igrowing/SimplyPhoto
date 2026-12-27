@@ -31,6 +31,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- New photos are looked for also after a restart of the phone (AUT-13). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <application
         android:label="@string/app_name"
@@ -68,6 +70,11 @@
             android:name=".TaskService"
             android:exported="false"
             android:foregroundServiceType="dataSync"/>
+        <!-- Looks for new photos while the app is closed. Only the system may start it. -->
+        <service
+            android:name=".CheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <!-- The screen saver with one photo. Only the system may start it. -->
         <service
             android:name=".PhotoDream"

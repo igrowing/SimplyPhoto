@@ -44,5 +44,7 @@ Future<AppServices> fakeServices(
     map: map ?? FakeMap(),
     mapMemory: MapMemoryStore(store),
     pinned: PinnedMode(pinning ?? FakePinning()),
+    tagger: fakeTagger(photos, settings, store),
+    device: FakeDevice(),
   );
 }

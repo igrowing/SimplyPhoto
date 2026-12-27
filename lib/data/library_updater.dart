@@ -38,6 +38,7 @@ class LibraryUpdater {
   static const _pageSize = 1000;
   static const _metadataBatch = 200;
   static const _townBatch = 5000;
+  static const _labelMemory = Duration(days: 30);
 
   final SqliteDatabase _db;
   final MediaIndex _index;
@@ -228,6 +229,10 @@ class LibraryUpdater {
       _now().millisecondsSinceEpoch ~/ 1000,
       run,
     ]);
+    // A photo that comes back later is recognized again (AUT-17).
+    await _db.execute('UPDATE photo SET labels = NULL, label_state = 0 WHERE label_state > 0 AND missing_since < ?', [
+      _now().subtract(_labelMemory).millisecondsSinceEpoch ~/ 1000,
+    ]);
     _changed(now: true);
   }
 
@@ -291,7 +296,8 @@ class LibraryUpdater {
       media_id = ?1, path = ?3, folder = ?4, kind = ?5, mime_type = ?6, size = ?7, width = ?8, height = ?9,
       duration = ?10, index_taken = ?12, seen = ?13, missing_since = NULL,
       origin = CASE WHEN ?14 IS NULL THEN NULL ELSE coalesce(origin, ?14) END, expires = ?15,
-      metadata_read = CASE WHEN modified = ?11 AND size IS ?7 THEN metadata_read ELSE 0 END, modified = ?11''';
+      metadata_read = CASE WHEN modified = ?11 AND size IS ?7 THEN metadata_read ELSE 0 END,
+      label_state = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN label_state ELSE 0 END, modified = ?11''';
 
   static const _upsertUnlisted = '''
     INSERT INTO photo (media_id, volume, path, folder, kind, size, modified, origin, expires, seen)

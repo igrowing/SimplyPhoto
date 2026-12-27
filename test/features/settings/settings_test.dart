@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/settings/settings_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/auto_tagger.dart';
 
 import '../../fakes.dart';
 
@@ -11,11 +14,15 @@ void main() {
   late MemorySettings store;
   late AppSettings settings;
   late FakePhotos photos;
+  late FakeDevice device;
+  late AutoTagger tagger;
 
   setUp(() async {
     store = MemorySettings();
     settings = await AppSettings.load(store);
     photos = FakePhotos(3);
+    device = FakeDevice();
+    tagger = fakeTagger(photos, settings, store, device: device);
   });
 
   Future<void> open(WidgetTester tester) async {
@@ -27,7 +34,12 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: SettingsScreen(settings: settings, photos: photos),
+        home: SettingsScreen(
+          settings: settings,
+          photos: photos,
+          tagger: tagger,
+          onBatterySettings: device.openBatterySettings,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -38,6 +50,7 @@ void main() {
     expect(settings.slideshowInterval, const Duration(milliseconds: 1500));
     expect(settings.toolbarDelay, const Duration(seconds: 3));
     expect((settings.photoGap, settings.library.showVideos), (5, true));
+    expect((settings.recognizesPhotos, settings.recognizesOnlyCharging), (true, false));
   });
 
   test('22 all values are remembered', () async {
@@ -47,7 +60,10 @@ void main() {
     await settings.setToolbarDelay(null);
     await settings.setPhotoGap(0);
     await settings.setLibrary(const LibraryOptions(showVideos: false));
+    await settings.setRecognizesPhotos(value: false);
+    await settings.setRecognizesOnlyCharging(value: true);
     final again = await AppSettings.load(store);
+    expect((again.recognizesPhotos, again.recognizesOnlyCharging), (false, true));
     expect((again.theme, again.language, again.photoGap), (AppTheme.dark, 'en', 0));
     expect((again.slideshowInterval, again.toolbarDelay), (const Duration(seconds: 4), null));
     expect(again.library.showVideos, isFalse);
@@ -62,6 +78,50 @@ void main() {
     store.values.addAll({'settings.photoGap': 'wide', 'settings.theme': 'pink', 'settings.library': '{'});
     final again = await AppSettings.load(store);
     expect((again.photoGap, again.theme, again.library), (5, AppTheme.system, const LibraryOptions()));
+  });
+
+  testWidgets('SET-2 the group shows how far the recognition is, and its switches work', (tester) async {
+    photos.unlabelled = [2];
+    device.now = const DeviceState(battery: 80, isCharging: false, isWarm: true, isBackgroundRestricted: false);
+    await open(tester);
+    await tester.runAsync(() async {
+      await tagger.show();
+      await pumpEventQueue();
+    });
+    await tester.scrollUntilVisible(find.text('Look up addresses'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 3 photos scanned'), findsOneWidget);
+    expect(find.text('Waits until the phone is cooler'), findsOneWidget);
+    await tester.tap(find.text('Only when charging'));
+    await tester.pumpAndSettle();
+    expect(settings.recognizesOnlyCharging, isTrue);
+    await tester.tap(find.text('Recognize photos'));
+    await tester.pumpAndSettle();
+    expect(settings.recognizesPhotos, isFalse);
+    // Nothing is said about work that is not done.
+    expect(find.textContaining('scanned'), findsNothing);
+    tagger.dispose();
+  });
+
+  testWidgets('AUT-18 a tap on the state opens the settings of the battery', (tester) async {
+    photos
+      ..ids = [for (var i = 0; i < 99; i++) i]
+      ..unlabelled = [for (var i = 0; i < 99; i++) i];
+    final never = Completer<void>();
+    final recognizer = FakeRecognizer()..before = (_) => never.future;
+    final busy = fakeTagger(photos, settings, store, device: device, recognizer: recognizer);
+    device.now = const DeviceState(battery: 80, isCharging: false, isWarm: false, isBackgroundRestricted: true);
+    tagger = busy;
+    await open(tester);
+    await tester.runAsync(() async {
+      await busy.show();
+      await pumpEventQueue();
+    });
+    await tester.scrollUntilVisible(find.text('Look up addresses'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Tap to change that'));
+    expect(device.opened, 1);
+    busy.dispose();
   });
 
   testWidgets('SET-1 times are chosen in seconds with a slider', (tester) async {

@@ -57,6 +57,9 @@ class TaskQueue extends ChangeNotifier {
   /// The task the user can follow now, `null` if there is none or it has only begun.
   RunningTask? get current => _isShown ? _current : null;
   RunningTask? _current;
+
+  /// Whether a task runs, also one that has only begun.
+  bool get isRunning => _current != null;
   bool _isShown = false;
 
   /// Runs [work] on [total] photos as soon as the tasks before it are done.

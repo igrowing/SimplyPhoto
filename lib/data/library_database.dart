@@ -124,4 +124,13 @@ final _migrations = SqliteMigrations()
       await tx.execute('CREATE INDEX photo_position ON photo (latitude, longitude) WHERE latitude IS NOT NULL');
       await tx.execute('CREATE INDEX photo_without_town ON photo (id) WHERE town IS NULL AND latitude IS NOT NULL');
     }),
+  )
+  ..add(
+    SqliteMigration(5, (tx) async {
+      // labels: what was recognized, with spaces between, empty for nothing, NULL if it is not known.
+      // label_state: number of failed attempts, or 9 once the photo was looked at.
+      await tx.execute('ALTER TABLE photo ADD COLUMN labels TEXT');
+      await tx.execute('ALTER TABLE photo ADD COLUMN label_state INTEGER NOT NULL DEFAULT 0');
+      await tx.execute('CREATE INDEX photo_without_labels ON photo (label_state, modified) WHERE label_state < 3');
+    }),
   );

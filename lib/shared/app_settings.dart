@@ -48,6 +48,15 @@ class AppSettings extends ChangeNotifier {
         _addressesKey,
         (text) => settings._looksUpAddresses = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
       ),
+      read(
+        _recognizeKey,
+        (text) => settings._recognizesPhotos = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
+      ),
+      read(
+        _onlyChargingKey,
+        (text) =>
+            settings._recognizesOnlyCharging = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
+      ),
     ].wait;
     return settings;
   }
@@ -62,6 +71,8 @@ class AppSettings extends ChangeNotifier {
   static const _albumsKey = 'settings.albums';
   static const _deselectKey = 'settings.deselectAfterAction';
   static const _addressesKey = 'settings.lookUpAddresses';
+  static const _recognizeKey = 'settings.recognizePhotos';
+  static const _onlyChargingKey = 'settings.recognizeOnlyCharging';
   static const _never = 'never';
 
   /// Shortest and longest [slideshowInterval].
@@ -170,6 +181,26 @@ class AppSettings extends ChangeNotifier {
   Future<void> setLooksUpAddresses({required bool value}) {
     _looksUpAddresses = value;
     return _write(_addressesKey, '$value');
+  }
+
+  /// Whether the app looks for what is in the photos (AUT-8).
+  bool get recognizesPhotos => _recognizesPhotos;
+  bool _recognizesPhotos = true;
+
+  /// Changes [recognizesPhotos].
+  Future<void> setRecognizesPhotos({required bool value}) {
+    _recognizesPhotos = value;
+    return _write(_recognizeKey, '$value');
+  }
+
+  /// Whether that always waits for the charger (AUT-11).
+  bool get recognizesOnlyCharging => _recognizesOnlyCharging;
+  bool _recognizesOnlyCharging = false;
+
+  /// Changes [recognizesOnlyCharging].
+  Future<void> setRecognizesOnlyCharging({required bool value}) {
+    _recognizesOnlyCharging = value;
+    return _write(_onlyChargingKey, '$value');
   }
 
   /// What the user decided about the Albums tab (3.4).

@@ -1,0 +1,301 @@
+# The words the app can recognize in photos (requirements.md, AUT-3). make_labels.py turns them into assets/labels.bin.
+#
+# name | what TinyCLIP is asked for | the same thing in Open Images, to measure how sure is sure enough | general words
+#
+# A number at the end is a limit set by hand, where the people who labelled Open Images left out too much.
+#
+# The names are keys: the texts for people are in lib/l10n, under "labelName". An empty column: the same as the name.
+
+# Animals
+dog | | Dog | animal pet
+cat | | Cat | animal pet
+horse | | Horse | animal
+cow | | Cattle | animal
+sheep | | Sheep | animal
+goat | | Goat | animal
+pig | | Pig | animal
+donkey | | Donkey | animal
+camel | | Camel | animal
+elephant | | Elephant | animal
+giraffe | | Giraffe | animal
+zebra | | Zebra | animal
+lion | | Lion | animal
+tiger | | Tiger | animal
+bear | brown bear, polar bear | Bear | animal
+monkey | | Monkey | animal
+deer | | Deer | animal
+fox | | Fox | animal
+rabbit | | Rabbit | animal pet
+squirrel | | Squirrel | animal
+hedgehog | | Hedgehog | animal
+mouse | mouse animal, hamster | Mouse, Hamster | animal
+kangaroo | | Kangaroo | animal
+bird | | Bird | animal
+duck | | Duck | animal bird
+goose | | Goose | animal bird
+swan | | Swan | animal bird
+chicken | hen, rooster | Chicken | animal bird
+parrot | | Parrot | animal bird
+eagle | eagle, falcon | Eagle, Falcon | animal bird
+owl | | Owl | animal bird
+pigeon | | Pigeons and doves, Rock dove | animal bird
+seagull | | Gull | animal bird
+penguin | | Penguin | animal bird
+flamingo | | Flamingo | animal bird
+peacock | | Peafowl | animal bird
+fish | fish underwater, fish in an aquarium | Fish | animal
+shark | | Shark | animal fish
+dolphin | | Dolphin | animal
+whale | | Whale | animal
+seal | seal animal, sea lion | Harbor seal, Sea lion | animal
+turtle | turtle, tortoise | Turtle | animal
+snake | | Snake | animal
+lizard | | Lizard | animal
+frog | | Frog | animal
+crocodile | crocodile, alligator | Crocodile | animal
+butterfly | | Butterfly | animal insect
+bee | bee, bumblebee | Bee | animal insect
+beetle | | Beetle | animal insect
+dragonfly | | Dragonfly | animal insect
+spider | | Spider | animal
+snail | | Snail | animal
+jellyfish | | Jellyfish | animal
+starfish | | Starfish | animal
+crab | | Crab | animal
+
+# People in general
+people | person, group of people | Person, Man, Woman, Girl, Boy, Human face | 
+baby | | Baby | people child
+child | child, little boy, little girl | Child | people
+crowd | crowd of people | Crowd | people
+portrait | portrait of a person, close-up of a face | Portrait, Human face | people
+
+# Buildings and places
+house | | House | building
+skyscraper | skyscraper, city skyline | Skyscraper, Skyline | building city
+city | city, downtown | City | 
+village | | Village | 
+street | street, city street | Street | 
+church | church, cathedral | Church, Cathedral | building
+mosque | | Mosque | building
+temple | temple, pagoda | Temple, Pagoda | building
+castle | castle, fortress | Castle, Fortification | building
+tower | | Tower | building
+bridge | | Suspension bridge, Arch bridge, Viaduct, Footbridge | 
+lighthouse | | Lighthouse | building
+windmill | windmill, wind turbine | Windmill, Wind turbine | 
+ruins | ancient ruins | Ruins, Ancient history | 
+statue | statue, sculpture | Sculpture, Statue | art
+fountain | | Fountain | 
+stairs | | Stairs | 
+tunnel | | Tunnel | 
+shop | shop, store | Retail | 
+market | market stall, marketplace | Marketplace | 
+trainStation | train station, subway station | Train station, Metro station | 
+airport | | Airport | 
+harbor | harbor, marina | Harbor, Marina | water
+playground | | Playground | 
+swimmingPool | swimming pool | Swimming pool | water
+cemetery | cemetery, gravestone | Cemetery | 
+
+# Landscapes and plants
+mountain | mountain, mountain range | Mountain | landscape
+beach | | Beach | landscape water
+sea | sea, ocean | Sea | landscape water
+lake | | Lake | landscape water
+river | | River | landscape water
+waterfall | | Waterfall | landscape water
+forest | | Forest | landscape | 3.8
+desert | desert, sand dune | Desert | landscape
+field | field, farmland | Field | landscape
+garden | | Garden | 
+island | | Island | landscape water
+cliff | | Cliff | landscape
+cave | | Cave | landscape
+canyon | | Canyon | landscape
+volcano | | Volcano | landscape
+glacier | | Glacier | landscape
+vineyard | | Vineyard | landscape
+road | road, highway | Road, Highway | 
+flower | flower, flowers | Flower | plant
+rose | | Rose | plant flower
+sunflower | | Sunflower | plant flower
+tulip | | Tulip | plant flower
+tree | | Tree | plant | 3.0
+palmTree | palm tree | Palm tree | plant tree
+cactus | | Cactus | plant
+mushroom | mushroom, mushrooms on the ground | Mushroom | 
+
+# Weather and sky
+sunset | sunset, sunrise | Sunset, Sunrise | sky
+cloud | clouds in the sky | Cloud | sky
+rainbow | | Rainbow | sky
+lightning | lightning, thunderstorm | Lightning, Thunderstorm | sky
+moon | moon in the sky, full moon | Moon | sky
+stars | starry night sky, milky way | Star, Milky way | sky night
+aurora | aurora, northern lights | Aurora | sky night
+night | city at night, dark night | Night | 
+snow | snow, snowy landscape | Snow | winter
+ice | ice, icicles | Ice, Icicle | winter
+fog | fog, mist | Fog, Mist | 
+rain | rain, wet street in the rain | Rain | 
+
+# Vehicles
+car | | Car | vehicle
+truck | | Truck | vehicle
+bus | | Bus | vehicle
+train | train, locomotive | Train | vehicle
+tram | | Tram | vehicle
+motorcycle | | Motorcycle | vehicle
+bicycle | | Bicycle | vehicle
+airplane | airplane, aircraft | Airplane, Aircraft, Airliner | vehicle
+helicopter | | Helicopter | vehicle
+boat | | Boat | vehicle water
+ship | ship, cruise ship | Ship | vehicle water
+sailboat | sailboat, sailing yacht | Sailboat, Sailing | vehicle water boat
+canoe | canoe, kayak | Canoe, Kayak | vehicle water boat
+tractor | | Tractor | vehicle
+fireEngine | fire engine | Fire engine, Fire apparatus | vehicle
+ambulance | | Ambulance | vehicle
+taxi | taxi, yellow cab | Taxi | vehicle car
+policeCar | police car | Police car | vehicle car
+raceCar | race car, car race | Race car, Auto racing | vehicle car
+classicCar | vintage car | Antique car, Vintage car | vehicle car
+hotAirBalloon | hot air balloon | Hot air balloon, Hot air ballooning | vehicle
+camper | camper van, caravan | RV, Travel trailer | vehicle
+excavator | excavator, bulldozer | Bulldozer, Construction equipment | vehicle
+
+# Sports
+football | soccer match, football player | Soccer, Football player | sport
+basketball | basketball game | Basketball, Basketball player | sport
+tennis | tennis match, tennis player | Tennis, Tennis player | sport
+baseball | baseball game, baseball player | Baseball, Baseball player | sport
+golf | golf course, golfer | Golf, Golf course, Golfer | sport
+volleyball | volleyball game | Volleyball, Volleyball player | sport
+rugby | rugby match | Rugby, Rugby player | sport
+iceHockey | ice hockey game | Ice hockey | sport
+swimming | person swimming | Swimming, Swimmer | sport water
+surfing | surfer riding a wave | Surfing | sport water
+diving | scuba diver underwater | Scuba diving, Underwater diving | sport water
+skiing | skier on snow | Skiing, Skier | sport winter
+snowboarding | snowboarder | Snowboarding | sport winter
+iceSkating | ice skating, figure skater | Ice skating, Figure skating | sport winter
+skateboarding | skateboarder | Skateboarding, Skateboard | sport
+climbing | rock climber | Rock climbing, Climbing | sport
+cycling | cyclist, bicycle race | Cycling, Bicycle racing | sport
+running | runner, marathon | Running, Marathon | sport
+martialArts | martial arts, karate | Martial arts | sport
+boxing | boxing match | Boxing, Professional boxing | sport
+gymnastics | gymnast | Gymnastics, Gymnast | sport
+horseRiding | person riding a horse | Horse riding, Equestrianism, Equestrian | sport horse animal
+fishing | person fishing | Fishing, Recreational fishing | 
+
+# Rooms
+kitchen | | Kitchen | room
+bathroom | bathroom, toilet | Bathroom, Toilet | room
+bedroom | | Bedroom | room
+livingRoom | living room | Living room | room
+classroom | classroom, lecture | Classroom | room
+restaurant | restaurant, cafe | Restaurant | room
+library | library, bookshelves | Library | room
+gym | gym, fitness room | Gym | room
+
+# Furniture
+table | | Table | furniture
+sofa | sofa, couch | Couch | furniture
+bed | | Bed | furniture
+shelf | | Shelf | furniture
+lamp | | Lamp | 
+
+# Clothes
+dress | | Dress | clothes
+suit | man in a suit, tuxedo | Suit, Tuxedo | clothes
+boot | boots | Boot | clothes
+hat | | Hat | clothes
+handbag | | Handbag | 
+backpack | | Backpack | 
+jewellery | jewellery, necklace, ring | Jewellery | 
+watch | wristwatch | Watch | 
+swimsuit | bikini, swimsuit | Swimwear, Bikini | clothes
+tattoo | | Tattoo | 
+uniform | soldier in uniform, military uniform | Military uniform, Uniform | clothes
+costume | costume, cosplay | Costume, Cosplay | clothes
+
+# Food and drinks
+bread | | Bread | food
+cake | cake, birthday cake | Cake | food
+cookie | cookies, biscuits | Cookie, Cookies and crackers | food
+pizza | | Pizza | food
+burger | hamburger | Hamburger | food
+pasta | pasta, spaghetti | Pasta, Spaghetti | food
+salad | | Salad | food
+soup | | Soup | food
+sushi | | Sushi | food
+meat | grilled meat, steak | Meat, Steak | food
+fruit | fruit, fruits | Fruit | food | 3.8
+apple | apple fruit | Apple | food fruit
+banana | | Banana | food fruit
+orange | orange fruit | Orange (fruit), Orange | food fruit
+strawberry | | Strawberry | food fruit
+grape | grapes | Grape | food fruit
+lemon | | Lemon (plant), Lemon | food fruit
+pineapple | | Pineapple | food fruit
+vegetable | vegetables | Vegetable | food
+carrot | | Carrot | food vegetable
+pumpkin | | Pumpkin | food vegetable
+iceCream | ice cream | Ice cream | food
+chocolate | | Chocolate | food
+coffee | cup of coffee | Coffee (drink), Coffee cup, Espresso | drink
+tea | cup of tea, teapot | Tea, Teapot | drink
+wine | glass of wine, bottle of wine | Wine | drink
+beer | glass of beer | Beer | drink
+cocktail | | Cocktail | drink
+
+# Things
+phone | mobile phone, smartphone | Mobile phone | 
+laptop | | Laptop | computer
+camera | camera, photo camera | Camera | 
+clock | | Clock | 
+toy | toy, toys | Toy | 
+doll | | Doll | toy
+teddyBear | teddy bear | Teddy bear | toy
+balloon | balloons | Balloon | 
+umbrella | | Umbrella | 
+candle | candle, burning candles | Candle | 
+guitar | | Guitar | musicalInstrument
+piano | | Piano | musicalInstrument
+violin | violin, cello | Violin | musicalInstrument
+trumpet | trumpet, saxophone | Trumpet, Saxophone | musicalInstrument
+drum | drums, drum kit | Drum | musicalInstrument
+painting | | Painting | art
+drawing | drawing, sketch | Drawing, Sketch | art
+graffiti | graffiti, street art | Graffiti, Street art | art
+sign | street sign, sign board | Traffic sign, Street sign, Signage | 
+trafficLight | traffic light | Traffic light | 
+flag | | Flag | 
+map | | Map | 
+money | money, coins | Money, Coin | 
+document | printed document, page of text | Document, Text | 
+bouquet | bouquet of flowers | Bouquet, Flower Arranging, Floristry | plant flower
+fire | fire, campfire | Fire, Campfire | 
+
+# Events
+wedding | wedding, bride and groom | Wedding, Bride | event
+party | party, people at a party | Party | event
+concert | concert, band on stage | Concert, Performance, Rock concert, Music venue, Stage | event
+christmas | christmas tree, christmas decoration | Christmas, Christmas tree | event
+halloween | halloween, jack-o-lantern | Halloween, Jack-o'-lantern | event
+fireworks | | Fireworks | event night
+parade | parade, carnival | Parade, Carnival | event
+
+# Activities
+dancing | people dancing, ballet | Dance, Ballet | 
+hiking | hiker, hiking | Hiking | 
+camping | camping, tent | Camping, Tent | 
+picnic | | Picnic | 
+barbecue | barbecue grill | Barbecue, Barbecue grill | food
+
+# Materials
+brick | brick wall | Brick, Brickwork | 
+sand | | Sand | 
+rock | rocks, stones | Rock | 

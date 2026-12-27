@@ -86,6 +86,7 @@ class LibraryRepository implements PhotoRepository {
 
   /// Stops following the updater.
   Future<void> dispose() async {
+    _labelTimer?.cancel();
     await _updates.cancel();
     await _renames?.cancel();
     await _changes.close();
@@ -278,7 +279,15 @@ class LibraryRepository implements PhotoRepository {
     }
     if (place.trim().isNotEmpty || filter.words.trim().isNotEmpty) {
       final townNames = filter.words.trim().isEmpty ? const <int, String>{} : await _townTexts();
-      final find = idsWithText(place: place, words: filter.words, townNames: townNames);
+      final find = idsWithText(
+        place: place,
+        words: filter.words,
+        townNames: townNames,
+        labelNames: {
+          for (final MapEntry(key: label, value: own) in _labelTexts.own.entries)
+            label: [...own, ...?_labelTexts.english[label]].join('\n'),
+        },
+      );
       final ids = await _db.readLock((tx) => tx.computeWithDatabase(find));
       conditions.add(('id IN (SELECT value FROM json_each(?))', [jsonEncode(ids)]));
     }
@@ -296,6 +305,69 @@ class LibraryRepository implements PhotoRepository {
     return ('$shown AND NOT $hidden', parameters);
   }
 
+  /// The texts of the labels (AUT-5).
+  LabelTexts get labelTexts => _labelTexts;
+  LabelTexts _labelTexts = LabelTexts.none;
+  set labelTexts(LabelTexts value) {
+    _labelTexts = value;
+    _changes.add(null);
+  }
+
+  static const _isImage = '$_isPresent AND kind = 0';
+  static const _labelled = 9;
+  static const _labelRefresh = Duration(seconds: 5);
+  Timer? _labelTimer;
+
+  @override
+  Future<LabelProgress> labelProgress() async {
+    final (all, waiting) = await (
+      _db.get('SELECT count(*) AS count FROM photo WHERE $_isImage'),
+      _db.get('SELECT count(*) AS count FROM photo WHERE label_state < $labelAttempts AND $_isImage'),
+    ).wait;
+    final total = all['count'] as int;
+    return LabelProgress(done: total - (waiting['count'] as int), total: total);
+  }
+
+  @override
+  Future<List<LabelJob>> photosToLabel(int limit) async {
+    final rows = await _db.getAll(
+      'SELECT id, media_id, kind, volume, path, modified, size FROM photo '
+      'WHERE label_state < $labelAttempts AND $_isImage ORDER BY label_state, modified DESC LIMIT ?',
+      [limit],
+    );
+    return [
+      for (final row in rows)
+        LabelJob(
+          id: PhotoId(row['id'] as int),
+          uri: await _uriOf(row),
+          modified: row['modified'] as int,
+          size: row['size'] as int?,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> saveLabels(LabelJob job, List<String> labels) async {
+    await _db.execute(
+      'UPDATE photo SET labels = ?, label_state = $_labelled WHERE id = ? AND modified = ? AND size IS ?',
+      [labels.join(' '), job.id.value, job.modified, job.size],
+    );
+    // Search and details follow now and then, not with each photo (LIB-7).
+    _labelTimer ??= Timer(_labelRefresh, () {
+      _labelTimer = null;
+      _changes.add(null);
+    });
+  }
+
+  @override
+  Future<void> countLabelFailure(LabelJob job) => _db.execute(
+    'UPDATE photo SET label_state = label_state + 1 WHERE id = ? AND label_state < $labelAttempts',
+    [job.id.value],
+  );
+
+  @override
+  Future<void> forgetLabels() => _db.execute('UPDATE photo SET label_state = 0 WHERE label_state > 0');
+
   @override
   Future<int> countOf(PhotoFilter filter) async {
     final (shown, hidden) = await _shown();
@@ -309,17 +381,18 @@ class LibraryRepository implements PhotoRepository {
     final (shown, parameters) = await _shown();
     final sql =
         'SELECT folder, path, CASE WHEN marks > 0 THEN '
-        '(SELECT group_concat(tag, char(31)) FROM photo_tag WHERE photo_id = photo.id) END, town '
+        '(SELECT group_concat(tag, char(31)) FROM photo_tag WHERE photo_id = photo.id) END, town, labels '
         'FROM photo WHERE $shown';
     final names = await _namesOf(await _usedTowns());
     final places = {for (final MapEntry(:key, :value) in names.entries) key: value.parts};
-    return _db.readLock((tx) => tx.computeWithDatabase(_collectWords(sql, parameters, places)));
+    return _db.readLock((tx) => tx.computeWithDatabase(_collectWords(sql, parameters, places, _labelTexts)));
   }
 
   static Future<List<SearchWord>> Function(CommonDatabase) _collectWords(
     String sql,
     List<Object?> parameters,
     Map<int, List<String>> places,
+    LabelTexts labels,
   ) => (db) async {
     final collector = WordCollector();
     for (final row in db.select(sql, parameters).rows) {
@@ -328,6 +401,7 @@ class LibraryRepository implements PhotoRepository {
         name: p.posix.basename(row[1]! as String),
         tags: (row[2] as String?)?.split('\u001F') ?? const [],
         places: places[row[3]] ?? const [],
+        labels: labels.of(row[4] as String?),
       );
     }
     return collector.words;
@@ -1100,8 +1174,8 @@ class LibraryRepository implements PhotoRepository {
   @override
   Future<PhotoDetails?> details(PhotoId id) async {
     final row = await _db.getOptional(
-      'SELECT id, volume, path, origin, kind, size, width, height, modified, media_id, town, address, $metadataColumns '
-      'FROM photo WHERE id = ?',
+      'SELECT id, volume, path, origin, kind, size, width, height, modified, media_id, town, address, labels, '
+      '$metadataColumns FROM photo WHERE id = ?',
       [id.value],
     );
     if (row == null) return null;
@@ -1131,6 +1205,7 @@ class LibraryRepository implements PhotoRepository {
       title: metadata.title,
       description: metadata.description,
       tags: metadata.tags ?? const [],
+      labels: _labelTexts.of(row['labels'] as String?),
       rating: metadata.rating,
       camera: isVideo ? const CameraData() : await _cameraData(volume, path),
       video: isVideo ? await _videoData(row) : null,

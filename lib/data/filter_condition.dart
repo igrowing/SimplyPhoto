@@ -30,27 +30,40 @@ List<PhotoFolder> foldersNamed(String place, List<PhotoFolder> folders) {
   ];
 }
 
+/// Place of the labels among the texts of [idsWithText].
+const _labelColumn = 4;
+
 /// Finds the photos whose path fits [place] and whose texts hold all [words] (SEA-2). Either may be empty.
 ///
 /// SQLite ignores the case of English letters only, so this is done in Dart, on the isolate of the database. Functions
 /// of our own inside SQL are no way: a connection is used by several isolates.
 ///
-/// [townNames] are the names of the towns by their numbers.
+/// [townNames] are the names of the towns by their numbers, [labelNames] the texts for each label.
 Future<List<int>> Function(CommonDatabase) idsWithText({
   required String place,
   required String words,
   required Map<int, String> townNames,
+  Map<String, String> labelNames = const {},
 }) => (db) async {
   final (wanted, pattern) = (searchedWords(words), place.trim().isEmpty ? null : PathPattern(place));
   final texts = wanted.isEmpty
       ? ''
       : ', title, description, CASE WHEN marks > 0 THEN '
             '(SELECT group_concat(tag, char(10)) FROM photo_tag WHERE photo_id = photo.id) END, '
-            '(SELECT text FROM address WHERE id = photo.address), town';
+            '(SELECT text FROM address WHERE id = photo.address), labels, town';
+  // Many photos have the same labels.
+  final labelTexts = <String, String>{};
+  String textOf(String labels) =>
+      labelTexts.putIfAbsent(labels, () => [for (final label in labelsOf(labels)) ?labelNames[label]].join('\n'));
+  String? textAt(int column, Object? value) => switch (value) {
+    final int town => townNames[town],
+    final String labels when column == _labelColumn => textOf(labels),
+    _ => value as String?,
+  };
   return [
     for (final [id, path, ...others] in db.select('SELECT id, path$texts FROM photo WHERE missing_since IS NULL').rows)
       if (pattern?.fits(path! as String) ?? true)
-        if ([path, for (final other in others) ?(other is int ? townNames[other] : other)].join('\n').toLowerCase()
+        if ([path, for (final (i, other) in others.indexed) ?textAt(i, other)].join('\n').toLowerCase()
             case final content when wanted.every(content.contains))
           id! as int,
   ];

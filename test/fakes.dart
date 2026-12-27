@@ -7,14 +7,19 @@ import 'package:flutter/services.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/address_service.dart';
+import 'package:simplyphoto/platform/background_work.dart';
+import 'package:simplyphoto/platform/device_service.dart';
 import 'package:simplyphoto/platform/location_service.dart';
 import 'package:simplyphoto/platform/map_surface.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/platform/photo_recognizer.dart';
 import 'package:simplyphoto/platform/pinning_service.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
+import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_views.dart';
 
@@ -213,6 +218,38 @@ class FakePhotos implements PhotoRepository {
 
   @override
   Future<Uint8List?> animation(PhotoId id) async => null;
+
+  /// Numbers of the images still to be recognized.
+  List<int> unlabelled = [];
+  final labels = <int, List<String>>{};
+  final labelFailures = <int>[];
+  int forgotten = 0;
+  @override
+  bool isReading = false;
+
+  @override
+  Future<LabelProgress> labelProgress() async => LabelProgress(done: ids.length - unlabelled.length, total: ids.length);
+
+  @override
+  Future<List<LabelJob>> photosToLabel(int limit) async => [
+    for (final id in unlabelled.take(limit)) LabelJob(id: PhotoId(id), uri: 'test://$id', modified: 1, size: 1),
+  ];
+
+  @override
+  Future<void> saveLabels(LabelJob job, List<String> labels) async {
+    unlabelled.remove(job.id.value);
+    this.labels[job.id.value] = labels;
+  }
+
+  @override
+  Future<void> countLabelFailure(LabelJob job) async {
+    labelFailures.add(job.id.value);
+    unlabelled.remove(job.id.value);
+    if (labelFailures.where((id) => id == job.id.value).length < labelAttempts) unlabelled.add(job.id.value);
+  }
+
+  @override
+  Future<void> forgetLabels() async => forgotten++;
 
   /// Street addresses of photos.
   final addresses = <int, String>{};
@@ -587,9 +624,6 @@ class FakePhotos implements PhotoRepository {
   }
 
   @override
-  bool isReading = false;
-
-  @override
   Stream<void> get changes => changed.stream;
 
   @override
@@ -941,6 +975,94 @@ class FakeCommands implements PhotoCommands {
   @override
   Future<bool> erase(BuildContext context, List<PhotoId> ids) => _call('erase', ids);
 }
+
+/// Knows only dogs and cars. The photo `test://1` shows a dog, `test://2` a car, and so on in turn.
+class FakeRecognizer implements PhotoRecognizer {
+  static final _head = utf8.encode(
+    '{"version": "1", "length": 5, "labels": [["dog", "animal pet", 0, 0.1, 2], ["car", "vehicle", 0, 0.1, 2], '
+    '["house", "building", 0, 0.1, 2], ["lake", "water", 0, 0.1, 2], ["cake", "food", 0, 0.1, 2]]}',
+  );
+
+  /// Its words.
+  static final vocabulary = LabelVocabulary.decode(
+    Uint8List.fromList([
+      ...(ByteData(4)..setUint32(0, _head.length, Endian.little)).buffer.asUint8List(),
+      ..._head,
+      for (var i = 0; i < 5; i++)
+        for (var j = 0; j < 5; j++) i == j ? 100 : 0,
+    ]),
+  );
+
+  final looked = <int>[];
+  int releases = 0;
+  bool isBroken = false;
+  Set<int> unreadable = {};
+
+  /// Called before each photo.
+  Future<void> Function(int id)? before;
+
+  @override
+  Future<Float32List> look(String uri) async {
+    final id = int.parse(uri.split('/').last);
+    looked.add(id);
+    await before?.call(id);
+    if (isBroken) throw const RecognitionFailed('test');
+    if (unreadable.contains(id)) throw const UnreadablePhoto('test');
+    return Float32List.fromList([for (var i = 0; i < 5; i++) i == (id - 1) % 2 ? 1 : 0]);
+  }
+
+  @override
+  Future<void> release() async => releases++;
+}
+
+class FakeDevice implements DeviceService {
+  DeviceState now = const DeviceState(battery: 80, isCharging: false, isWarm: false, isBackgroundRestricted: false);
+  int opened = 0;
+
+  @override
+  Future<DeviceState> state() async => now;
+
+  @override
+  Future<void> openBatterySettings() async => opened++;
+}
+
+class FakeBackground implements BackgroundWork {
+  int charging = 0;
+
+  @override
+  Future<void> listen({required Future<bool> Function() onCheck, required void Function() onStop}) async {}
+
+  @override
+  Future<void> continueWhileCharging() async => charging++;
+}
+
+/// A recognition without a phone.
+AutoTagger fakeTagger(
+  FakePhotos photos,
+  AppSettings settings,
+  MemorySettings store, {
+  FakeRecognizer? recognizer,
+  FakeDevice? device,
+  FakeBackground? background,
+  FakeNotice? notice,
+  bool Function()? isBusy,
+}) => AutoTagger(
+  photos: photos,
+  vocabulary: FakeRecognizer.vocabulary,
+  recognizer: recognizer ?? FakeRecognizer(),
+  device: device ?? FakeDevice(),
+  background: background ?? FakeBackground(),
+  settings: settings,
+  store: store,
+  isBusy: isBusy ?? () => false,
+  notice: notice == null
+      ? null
+      : TaggingNotice(
+          notice,
+          text: () => const TaskNoticeText(channel: 'c', title: 't', cancel: 'x'),
+          progressOf: (done, total) => 'scanned',
+        ),
+);
 
 class FakeNotice implements TaskNotice {
   final calls = <String>[];

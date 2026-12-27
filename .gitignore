@@ -59,3 +59,7 @@ dev.md
 .dart_tool/
 .flutter-plugins-dependencies
 /lib/l10n/app_localizations*.dart
+
+# downloads of assets-source/make_labels.py
+/assets-source/cache/
+__pycache__/

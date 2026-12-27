@@ -102,6 +102,29 @@ void main() {
     expect((await details('a.jpg')).tags, ['favorite']);
   });
 
+  /// Takes away what version 5 added.
+  void removeVersion5(sqlite.Database db) => db
+    ..execute('DROP INDEX photo_without_labels')
+    ..execute('ALTER TABLE photo DROP COLUMN labels')
+    ..execute('ALTER TABLE photo DROP COLUMN label_state')
+    ..execute('DELETE FROM _migrations WHERE id = 5');
+
+  test('NFR-18 the library of 0.1.14 is upgraded, keeps its photos and has room for labels', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion5(old);
+    old
+      ..execute('''
+        INSERT INTO photo (media_id, volume, path, folder, kind, modified, town, address, seen)
+        VALUES (7, 'primary', 'a.jpg', '', 0, 5, 3, 4, 1)''')
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final row = await upgraded.get('SELECT * FROM photo');
+    expect((row['town'], row['address'], row['labels'], row['label_state']), (3, 4, null, 0));
+    await upgraded.close();
+  });
+
   /// Takes away what version 4 added.
   void removeVersion4(sqlite.Database db) => db
     ..execute('DROP TABLE address')
@@ -115,6 +138,7 @@ void main() {
     final path = p.join(folder.path, 'old.db');
     await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
     final old = sqlite.sqlite3.open(path);
+    removeVersion5(old);
     removeVersion4(old);
     old
       ..execute("INSERT INTO setting VALUES ('index.state', 'x')")
@@ -134,6 +158,7 @@ void main() {
     final path = p.join(folder.path, 'old.db');
     await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
     final old = sqlite.sqlite3.open(path);
+    removeVersion5(old);
     removeVersion4(old);
     // What version 3 added is taken away again.
     old

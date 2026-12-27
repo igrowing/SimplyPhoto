@@ -1,12 +1,26 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:simplyphoto/app/app.dart';
+import 'package:simplyphoto/app/library_services.dart';
 import 'package:simplyphoto/app/services.dart';
 
 void main() {
+  _begin();
+  runApp(SimplyPhotoApp(services: AppServices.open()));
+}
+
+/// Started by the system while the app is closed, to look for new photos (AUT-13). There is no screen.
+@pragma('vm:entry-point')
+void backgroundMain() {
+  _begin();
+  unawaited(LibraryServices.open());
+}
+
+void _begin() {
   WidgetsFlutterBinding.ensureInitialized();
   Logger.root.level = kReleaseMode ? Level.WARNING : Level.INFO;
   // The one place where log messages leave the loggers.
@@ -19,5 +33,4 @@ void main() {
       stackTrace: record.stackTrace,
     ),
   );
-  runApp(SimplyPhotoApp(services: AppServices.open()));
 }

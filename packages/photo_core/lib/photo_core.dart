@@ -11,6 +11,10 @@ export 'package:photo_core/src/folder_tree.dart';
 export 'package:photo_core/src/grid_geometry.dart';
 export 'package:photo_core/src/histogram.dart';
 export 'package:photo_core/src/input_history.dart';
+
+export 'package:photo_core/src/labels/label_vocabulary.dart';
+export 'package:photo_core/src/labels/tagging_rules.dart';
+
 export 'package:photo_core/src/library_options.dart';
 export 'package:photo_core/src/map/map_camera.dart';
 export 'package:photo_core/src/map/map_memory.dart';

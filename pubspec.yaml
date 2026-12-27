@@ -1,7 +1,7 @@
 name: simplyphoto
 description: Offline photo gallery and organizer.
 publish_to: none
-version: 0.1.14+1
+version: 0.1.15+1
 
 environment:
   sdk: ^3.13.2
@@ -34,5 +34,7 @@ flutter:
   generate: true
   uses-material-design: true
   assets:
+    - assets/labels.bin
+    - assets/labels.tflite
     - assets/places.bin.gz
     - assets/places.txt

@@ -136,6 +136,7 @@ void main() {
     await add(['DCIM/Camera/v.mp4', 'Pictures/Trip/v.mp4']);
     await tag('DCIM/Camera/v.mp4');
     final id = await idOf('DCIM/Camera/v.mp4');
+    await db.execute("UPDATE photo SET labels = 'dog', label_state = 9 WHERE id = ?", [id.value]);
     // Nothing is known of the copies by the index yet.
     index.onScan = null;
     for (var i = 0; i < 2; i++) {
@@ -152,6 +153,8 @@ void main() {
     expect(file('Pictures/Trip/v(1).mp4').readAsStringSync(), 'DCIM/Camera/v.mp4');
     expect(file('Pictures/Trip/v(1).mp4').lastModifiedSync(), date);
     await expectTagged(await idOf('Pictures/Trip/v(1).mp4'));
+    // AUT-16: a copy is not recognized again.
+    expect((await db.get("SELECT count(*) AS n FROM photo WHERE labels = 'dog' AND label_state = 9"))['n'], 3);
     // They stay although the index does not list them yet, and keep their id when it does.
     final copy = await idOf('Pictures/Trip/v(2).mp4');
     await updater.update();

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:photo_core/src/albums.dart';
 import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/folder_tree.dart';
+import 'package:photo_core/src/labels/tagging_rules.dart';
 import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/map/map_camera.dart';
 import 'package:photo_core/src/metadata/metadata_change.dart';
@@ -88,6 +89,21 @@ abstract interface class PhotoRepository {
 
   /// Forgets all addresses (`AUT-24`).
   Future<void> deleteAddresses();
+
+  /// How many images were looked at by the recognition (`SET-2`).
+  Future<LabelProgress> labelProgress();
+
+  /// The next [limit] images the recognition has not seen, newest first (`AUT-8`). Those that failed come last.
+  Future<List<LabelJob>> photosToLabel(int limit);
+
+  /// Stores what was recognized in a photo, unless its file changed meanwhile. Fires [changes] now and then.
+  Future<void> saveLabels(LabelJob job, List<String> labels);
+
+  /// Counts a failed attempt. After [labelAttempts] the photo is skipped (`AUT-15`).
+  Future<void> countLabelFailure(LabelJob job);
+
+  /// Has all photos recognized again. They keep their labels until then.
+  Future<void> forgetLabels();
 
   /// How many photos fit [filter] (`FIL-7`).
   Future<int> countOf(PhotoFilter filter);
@@ -269,6 +285,42 @@ abstract interface class PhotoRepository {
 
   /// Reads all photos again (`LIB-19`). Completes when that is done.
   Future<void> rebuild();
+}
+
+/// A photo to be recognized.
+class LabelJob {
+  /// Creates the job.
+  const LabelJob({required this.id, required this.uri, required this.modified, required this.size});
+
+  /// Which photo.
+  final PhotoId id;
+
+  /// Address in the form of the platform.
+  final String uri;
+
+  /// State of the file, in seconds since 1970.
+  final int modified;
+
+  /// Bytes.
+  final int? size;
+}
+
+/// How far the recognition is.
+class LabelProgress {
+  /// Creates the progress.
+  const LabelProgress({required this.done, required this.total});
+
+  /// Number of images that were looked at.
+  final int done;
+
+  /// Number of all images.
+  final int total;
+
+  /// Number of images that were not looked at.
+  int get waiting => total - done;
+
+  /// The progress after one more photo.
+  LabelProgress withOneMore() => LabelProgress(done: done < total ? done + 1 : total, total: total);
 }
 
 /// What the star of a photo shows (`GAL-11`).

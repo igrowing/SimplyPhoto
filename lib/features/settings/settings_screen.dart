@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
@@ -7,6 +8,7 @@ import 'package:simplyphoto/features/settings/camera_folders_screen.dart';
 import 'package:simplyphoto/features/settings/hidden_albums_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 
 /// Languages by their own name. A language is offered once its texts exist (NFR-15).
@@ -18,13 +20,25 @@ const _neverPosition = 11;
 /// The settings of the app (22). A change takes effect at once.
 class SettingsScreen extends StatefulWidget {
   /// Creates the screen.
-  const SettingsScreen({required this.settings, required this.photos, super.key});
+  const SettingsScreen({
+    required this.settings,
+    required this.photos,
+    required this.tagger,
+    required this.onBatterySettings,
+    super.key,
+  });
 
   /// The values.
   final AppSettings settings;
 
   /// The library, for its folders and its rebuild.
   final PhotoRepository photos;
+
+  /// Recognizes what is in the photos.
+  final AutoTagger tagger;
+
+  /// Opens the page of the system where work in the background is allowed.
+  final AsyncCallback onBatterySettings;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -231,6 +245,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _settings.deselectsAfterAction,
                 onChanged: (value) => unawaited(_settings.setDeselectsAfterAction(value: value)),
               ),
+              _Group(texts.groupTagging),
+              SwitchListTile(
+                title: Text(texts.recognizePhotos),
+                subtitle: Text(texts.recognizePhotosHint),
+                value: _settings.recognizesPhotos,
+                onChanged: (value) => unawaited(_settings.setRecognizesPhotos(value: value)),
+              ),
+              SwitchListTile(
+                title: Text(texts.onlyCharging),
+                value: _settings.recognizesOnlyCharging,
+                onChanged: _settings.recognizesPhotos
+                    ? (value) => unawaited(_settings.setRecognizesOnlyCharging(value: value))
+                    : null,
+              ),
+              _TaggingTile(tagger: widget.tagger, onBatterySettings: widget.onBatterySettings),
               _Group(texts.groupAddresses),
               SwitchListTile(
                 title: Text(texts.lookUpAddresses),
@@ -258,6 +287,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+/// How far the recognition is and what it is doing (SET-2).
+class _TaggingTile extends StatelessWidget {
+  const _TaggingTile({required this.tagger, required this.onBatterySettings});
+
+  final AutoTagger tagger;
+  final AsyncCallback onBatterySettings;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: tagger,
+    builder: (context, _) {
+      final texts = AppLocalizations.of(context);
+      final AutoTagger(:state, :progress) = tagger;
+      if (state == TaggingState.off) return const SizedBox.shrink();
+      return ListTile(
+        title: Text(progress == null ? texts.taggingProgress : texts.photosScanned(progress.done, progress.total)),
+        subtitle: Text(switch (state) {
+          TaggingState.complete => texts.taggingComplete,
+          TaggingState.scanning => texts.taggingScanning,
+          TaggingState.soon || TaggingState.off => texts.taggingSoon,
+          TaggingState.charger => texts.taggingCharger,
+          TaggingState.cooling => texts.taggingCooling,
+          TaggingState.restricted => texts.taggingRestricted,
+          TaggingState.broken => texts.taggingBroken,
+        }),
+        trailing: state == TaggingState.restricted ? const Icon(Icons.open_in_new) : null,
+        onTap: state == TaggingState.restricted ? () => unawaited(onBatterySettings()) : null,
+      );
+    },
+  );
 }
 
 class _Group extends StatelessWidget {

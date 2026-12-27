@@ -315,6 +315,11 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
       ],
     ),
     (isPacked: false, cells: [if (tags.isNotEmpty) DetailCell.named(texts.fieldTags, tags.join(', '))]),
+    // Not beside the tags, which have a full row.
+    (
+      isPacked: false,
+      cells: [if (details.labels.isNotEmpty) DetailCell.named(texts.detailLabels, details.labels.join(', '))],
+    ),
   ];
   return [
     for (final row in rows)

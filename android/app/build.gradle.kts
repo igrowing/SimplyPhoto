@@ -66,3 +66,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Runs the image model of the auto-tagging. See docs/dependencies.md.
+    implementation("com.google.ai.edge.litert:litert:2.5.0")
+}

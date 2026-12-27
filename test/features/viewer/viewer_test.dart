@@ -583,6 +583,7 @@ void main() {
           latitude: 1,
           longitude: 2,
           tags: const [favoriteTag, 'Rome'],
+          labels: const ['Dog', 'Animal'],
         ),
       ),
       [
@@ -592,6 +593,7 @@ void main() {
         ['yes'],
         ['1.000000, 2.000000'],
         ['Rome'],
+        ['Dog, Animal'],
       ],
     );
   });

@@ -100,7 +100,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _resume);
+    _lifecycle = AppLifecycleListener(onResume: _resume, onHide: widget.services.tagger.hide);
     _camera.addListener(_followSelections);
     _results.addListener(
       () => _tabsWithResult.value = {
@@ -121,6 +121,7 @@ class _HomeState extends State<Home> {
     } on Exception catch (e, s) {
       _log.severe('The recycle bin could not be cleaned', e, s);
     }
+    await widget.services.tagger.show();
   }
 
   void _resume() {
@@ -242,7 +243,12 @@ class _HomeState extends State<Home> {
   void _openSettings() => unawaited(
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => SettingsScreen(settings: widget.services.appSettings, photos: widget.services.photos),
+        builder: (context) => SettingsScreen(
+          settings: widget.services.appSettings,
+          photos: widget.services.photos,
+          tagger: widget.services.tagger,
+          onBatterySettings: widget.services.device.openBatterySettings,
+        ),
       ),
     ),
   );

@@ -15,6 +15,12 @@ Each package with the reason for it (NFR-25). All versions are pinned.
 | `flutter_lints` (dev) | 6.0.0 | BSD-3 | Flutter's recommended lints |
 | `test` (dev) | 1.31.1 | BSD-3 | Tests of `photo_core` without a device; version matches `flutter_test` |
 
+## Android libraries
+
+| Library | Version | License | Reason |
+| --- | --- | --- | --- |
+| `com.google.ai.edge.litert:litert` | 2.5.0 | Apache 2.0 | Runs the image model on the phone (AUT-6), about 0.07 s per photo on an emulator. The successor of TensorFlow Lite, from Google, also for iOS and desktop. Works offline and needs no Play services. Chosen over ONNX Runtime, which adds 13.7 MB per phone instead of 2.6 MB (compressed) |
+
 ## Done without a package
 
 | Need | Instead of | Reason |
@@ -23,13 +29,16 @@ Each package with the reason for it (NFR-25). All versions are pinned.
 | Permissions, media index, previews | `permission_handler`, `photo_manager` | About 300 lines of Kotlin; the rules stay in Dart, and nothing unused is added |
 | Position, street, map app | `geolocator`, `geocoding`, `map_launcher` | One small Kotlin class with `LocationManager` and `Geocoder`, no Play services |
 | Place search | Online geocoders | A list of our own from GeoNames, works offline (MAP-5) |
+| Work while the app is closed | `workmanager` | Android's `JobScheduler` does all that AUT-13 needs in one small Kotlin class, and nothing else is started |
 | State | State management packages | `ChangeNotifier` does the job (`agents.md`, 1) |
 
 ## Data
 
-Both must be named in the credits of the About screen (stage 12).
+All must be named in the credits of the About screen (stage 12).
 
 | Data | License | Use |
 | --- | --- | --- |
 | GeoNames | CC BY 4.0 | `assets/places.bin.gz`, made by `tool/make_places.dart`. `assets/places.txt` holds the date of the download |
+| TinyCLIP ViT-8M/16 | MIT | `assets/labels.tflite` and the word vectors in `assets/labels.bin`, made by `assets-source/make_labels.py` from the public weights. The words in `assets-source/labels.txt` are our own |
+| Open Images V7 | Labels CC BY 4.0, photos CC BY 2.0 | Only on the computer of the developer, to find how sure the model must be of each word. Neither photos nor labels are in the app |
 | OpenFreeMap, OpenMapTiles, OpenStreetMap | Terms of OpenFreeMap; CC BY 4.0; ODbL | Map images, credited on every map |
