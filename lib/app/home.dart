@@ -12,6 +12,7 @@ import 'package:simplyphoto/app/filter_screens.dart';
 import 'package:simplyphoto/app/kept_padding.dart';
 import 'package:simplyphoto/app/main_screen.dart';
 import 'package:simplyphoto/app/opened_album.dart';
+import 'package:simplyphoto/app/pinned_commands.dart';
 import 'package:simplyphoto/app/result_layers.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/app/tab_results.dart';
@@ -60,6 +61,7 @@ class _HomeState extends State<Home> {
     onHidden: _checkScreenSaver,
     views: () => _views,
   );
+  late final _guardedCommands = PinnedCommands(_commands, widget.services.pinned);
   late final FilterScreens _filters = FilterScreens(
     services: widget.services,
     commands: _commands,
@@ -69,7 +71,7 @@ class _HomeState extends State<Home> {
   );
   late final AppPhotoViews _views = AppPhotoViews(
     services: widget.services,
-    commands: () => _commands,
+    commands: () => _guardedCommands,
     filters: () => _filters,
     activeFilter: () => _results.filterOf(_tab.value ?? MainTab.camera),
     onSettings: _openSettings,
@@ -326,7 +328,7 @@ class _HomeState extends State<Home> {
               MainTab.albums => AlbumsView(
                 controller: _albums,
                 photos: widget.services.photos,
-                commands: _commands,
+                commands: _guardedCommands,
                 askForFiles: () => _access.askForFiles(_explainAllFiles),
                 onHidden: () => unawaited(_checkScreenSaver()),
                 onSearch: () => unawaited(_search(tab)),
@@ -336,7 +338,7 @@ class _HomeState extends State<Home> {
                   key: ValueKey((album.id.key, album.saved?.filter, album.saved?.order)),
                   album: album,
                   services: widget.services,
-                  commands: _commands,
+                  commands: _guardedCommands,
                   onGallery: _setAlbumGallery,
                   onOpen: _openViewer,
                   onSearch: () => unawaited(_search(tab)),

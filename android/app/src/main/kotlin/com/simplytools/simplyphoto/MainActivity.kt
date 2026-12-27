@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
     private var actions: ActionsChannel? = null
     private var tasks: TasksChannel? = null
     private var places: PlacesChannel? = null
+    private var pinning: PinningChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -19,6 +20,7 @@ class MainActivity : FlutterActivity() {
         actions = ActionsChannel(this, messenger)
         tasks = TasksChannel(this, messenger)
         places = PlacesChannel(this, messenger)
+        pinning = PinningChannel(this, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -30,8 +32,25 @@ class MainActivity : FlutterActivity() {
         tasks = null
         places?.dispose()
         places = null
+        pinning?.dispose()
+        pinning = null
         access = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pinning?.onResume()
+    }
+
+    override fun onPause() {
+        pinning?.onPause()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        pinning?.tell()
     }
 
     /** Leaving with Back would end the Dart side, and with it a running task (OPS-11). */

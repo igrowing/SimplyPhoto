@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 
-/// Says why there are no photos, with a way out.
+/// Says why there are no photos, with a way out. Without one while the app is pinned (PIN-3).
 class MessageView extends StatelessWidget {
   /// Creates the view. [action] and [onAction] come together, and so do [other] and [onOther].
   const MessageView({
@@ -33,7 +34,7 @@ class MessageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (action, other) = (this.action, this.other);
+    final (action, other) = PinnedScope.of(context) ? (null, null) : (this.action, this.other);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),

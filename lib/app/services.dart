@@ -14,6 +14,7 @@ import 'package:simplyphoto/platform/location_service.dart';
 import 'package:simplyphoto/platform/map_surface.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/platform/pinning_service.dart';
 import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
@@ -23,6 +24,7 @@ import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/map_memory_store.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 import 'package:simplyphoto/shared/tag_list.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
 import 'package:simplyphoto/shared/word_list.dart';
@@ -49,6 +51,7 @@ class AppServices {
     required this.location,
     required this.map,
     required this.mapMemory,
+    required this.pinned,
     this.accentColor,
     this.wasRebuilt = false,
   });
@@ -107,6 +110,9 @@ class AppServices {
   /// What the map picker remembers.
   final MapMemoryStore mapMemory;
 
+  /// Whether the app is pinned.
+  final PinnedMode pinned;
+
   /// Colour of the system, `null` if it has none (LOK-1).
   final int? accentColor;
 
@@ -155,6 +161,7 @@ class AppServices {
       location: const AndroidLocationService(),
       map: const OpenFreeMapSurface(),
       mapMemory: MapMemoryStore(store),
+      pinned: PinnedMode(const AndroidPinningService()),
       photos: photos,
       settings: store,
       appSettings: settings,

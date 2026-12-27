@@ -858,5 +858,13 @@
   "deleteAddresses": "Delete known addresses",
   "@deleteAddresses": {"description": "Setting: forgets the addresses found so far."},
   "addressesDeleted": "The known addresses were deleted.",
-  "@addressesDeleted": {"description": "Message."}
+  "@addressesDeleted": {"description": "Message."},
+  "howToUnpin": "How to unpin",
+  "@howToUnpin": {"description": "Menu item and title while the app is pinned to the screen with Android's app pinning: explains how to end that."},
+  "unpinWithGestures": "This app is pinned to the screen. To unpin it, swipe up from the bottom edge and hold.",
+  "@unpinWithGestures": {"description": "How to end app pinning on a phone used with gestures."},
+  "unpinWithButtons": "This app is pinned to the screen. To unpin it, touch and hold the buttons Back and Overview at the same time. If your phone has no Overview button, hold Back and Home.",
+  "@unpinWithButtons": {"description": "How to end app pinning on a phone with buttons at the lower edge. Use the names of the buttons in Android."},
+  "unpinScreenLock": "Your phone may then ask for its screen lock.",
+  "@unpinScreenLock": {"description": "Follows the explanation how to end app pinning. The screen lock is a PIN, a pattern or a password."}
 }

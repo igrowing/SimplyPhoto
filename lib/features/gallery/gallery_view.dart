@@ -14,6 +14,7 @@ import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 import 'package:simplyphoto/shared/star_icon.dart';
 
 /// A gallery: the grid of photos with its toolbar (6). It has no app bar and no choice of folders (GAL-35, GAL-36).
@@ -92,6 +93,17 @@ class _GalleryViewState extends State<GalleryView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!PinnedScope.of(context) || !widget.controller.isSelecting) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.controller.clearSelection();
+    });
+  }
+
+  bool get _isPinned => PinnedScope.read(context)?.value ?? false;
+
+  @override
   void dispose() {
     widget.controller.removeListener(_showLastViewed);
     _scroll.dispose();
@@ -151,8 +163,11 @@ class _GalleryViewState extends State<GalleryView> {
     final texts = AppLocalizations.of(context);
     final total = widget.controller.photos?.length ?? 0;
     final index = _grid(context).indexAt(x: 0, y: offset, count: total);
-    if (widget.controller.source.isRecycleBin) return texts.positionOf(index + 1, total);
     final field = widget.controller.order.field;
+    // No position is to be seen while pinned (PIN-2).
+    if (widget.controller.source.isRecycleBin || (_isPinned && field == SortField.place)) {
+      return texts.positionOf(index + 1, total);
+    }
     return switch (await widget.controller.sortValueAt(index)) {
       DayValue(:final day) => formatDay(day),
       NameValue(:final name) => name,
@@ -182,6 +197,7 @@ class _GalleryViewState extends State<GalleryView> {
     final chosen = await showMenuSheet<SortField>(
       context,
       title: texts.sortBy,
+      route: staysWhilePinned,
       children: [
         for (final field in SortField.values)
           ListTile(
@@ -245,6 +261,7 @@ class _GalleryViewState extends State<GalleryView> {
   }
 
   void _onLongPress(int index) {
+    if (_isPinned) return;
     if (widget.isPicking) return widget.onOpen(index);
     final photo = widget.controller.photos?[index];
     // A selected photo can still be looked at (SEL-4).
@@ -283,10 +300,15 @@ class _GalleryViewState extends State<GalleryView> {
   }
 
   List<ToolbarButton> _buildButtons(AppLocalizations texts) {
-    if (widget.controller.source.isRecycleBin) return _buildBinButtons(texts);
-    final more = ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu()));
+    final isPinned = PinnedScope.of(context);
+    final more = ToolbarButton(
+      icon: Icons.more_vert,
+      label: texts.more,
+      onPressed: () => unawaited(isPinned ? showPinnedMenu(context) : _openMenu()),
+    );
+    if (widget.controller.source.isRecycleBin) return isPinned ? [more] : _buildBinButtons(texts);
     final order = widget.controller.order;
-    if (widget.controller.isSelecting) {
+    if (widget.controller.isSelecting && !isPinned) {
       final marks = widget.stars.ofAll(widget.controller.selectedPhotos);
       return [
         _selectionButton(Icons.share_outlined, texts.share, widget.commands.share),
@@ -306,7 +328,7 @@ class _GalleryViewState extends State<GalleryView> {
     final name = _name(order.field, texts);
     return [
       if (!widget.isPicking) ToolbarButton(icon: Icons.play_arrow, label: texts.slideshow, onPressed: _startSlideshow),
-      ToolbarButton(icon: Icons.search, label: texts.search, onPressed: widget.onSearch),
+      if (!isPinned) ToolbarButton(icon: Icons.search, label: texts.search, onPressed: widget.onSearch),
       ToolbarButton(
         icon: order.descending ? Icons.south : Icons.north,
         label: name,
@@ -398,6 +420,7 @@ class _GalleryViewState extends State<GalleryView> {
                     onTap: _onTap,
                     onLongPress: _onLongPress,
                     showsStars: !widget.isPicking,
+                    hasActiveStars: !PinnedScope.of(context),
                     onStar: (id) => unawaited(widget.commands.toggleFavourite(context, [id])),
                     onStarLongPress: (id) => unawaited(widget.commands.setTags(context, [id])),
                   ),

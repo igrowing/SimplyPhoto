@@ -504,10 +504,11 @@ void main() {
     await drag(tester, const Offset(0, 100));
     final favourite = tester.getRect(detail('Favourite yes'));
     final tags = tester.getRect(detail('Tags Places, a tag so long that it cannot stand beside the star'));
-    expect(tags.top, favourite.top);
-    expect(tags.left, greaterThan(favourite.left));
-    expect(tags.height, greaterThan(tester.getRect(detail('DCIM/Camera/1.jpg')).height));
     final file = tester.getRect(detail('DCIM/Camera/1.jpg'));
+    // The tags have a row of their own.
+    expect(tags.top, greaterThan(favourite.bottom));
+    expect((tags.left, tags.width), (file.left, file.width));
+    expect(tags.height, greaterThan(file.height));
     final taken = tester.getRect(detail('Taken 2017-04-19 17:01:16'));
     final place = tester.getRect(detail('35.500000, 138.750000'));
     expect([
@@ -531,10 +532,39 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('DET-11 favourite stands in the row of metering, or after the values of a video', (tester) async {
+    final texts = lookupAppLocalizations(const Locale('en'));
+    List<String> rowOfFavourite(PhotoDetails details) => [
+      for (final row in detailRows(details, texts, showsPlace: true))
+        if (row.cells.any((cell) => cell.name == texts.detailFavourite)) ...[for (final cell in row.cells) cell.value],
+    ];
+    expect(
+      rowOfFavourite(
+        const PhotoDetails(
+          folder: 'DCIM',
+          name: '1.jpg',
+          camera: CameraData(iso: 100, metering: MeteringMode.spot),
+          tags: ['Rome'],
+        ),
+      ),
+      ['100', texts.meteringSpot, 'no'],
+    );
+    expect(
+      rowOfFavourite(
+        const PhotoDetails(
+          folder: 'DCIM',
+          name: '1.mp4',
+          video: VideoData(container: 'MP4'),
+        ),
+      ),
+      ['MP4', 'no'],
+    );
+  });
+
   testWidgets('DET-4 the rows hold only known values', (tester) async {
     final texts = lookupAppLocalizations(const Locale('en'));
     List<List<String>> rows(PhotoDetails details) => [
-      for (final row in detailRows(details, texts)) [for (final cell in row.cells) cell.value],
+      for (final row in detailRows(details, texts, showsPlace: true)) [for (final cell in row.cells) cell.value],
     ];
     expect(rows(const PhotoDetails(folder: 'DCIM', name: '1.jpg')), [
       ['DCIM/1.jpg'],
@@ -559,8 +589,9 @@ void main() {
         ['DCIM/1.jpg'],
         ['1 KB', '4 × 3'],
         ['2020-01-01 00:00:00', '2021-01-01 00:00:00'],
+        ['yes'],
         ['1.000000, 2.000000'],
-        ['yes', 'Rome'],
+        ['Rome'],
       ],
     );
   });

@@ -11,6 +11,7 @@ import 'package:simplyphoto/platform/location_service.dart';
 import 'package:simplyphoto/platform/map_surface.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/platform/pinning_service.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
@@ -794,6 +795,20 @@ class FakeViews implements PhotoViews {
   @override
   Future<void> choose(BuildContext context, PhotoFilter filter, {required String title}) async =>
       calls.add('choose: ${filter.toJson()}');
+}
+
+/// App pinning, switched by hand.
+class FakePinning implements PinningService {
+  final _states = StreamController<bool>.broadcast(sync: true);
+  bool usesGestures = false;
+
+  void pin({required bool isPinned}) => _states.add(isPinned);
+
+  @override
+  Stream<bool> get states => _states.stream;
+
+  @override
+  Future<bool> hasGestures() async => usesGestures;
 }
 
 class FakeActions implements PhotoActions {

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:simplyphoto/app/selection_line.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 
 /// The tabs of the main screen, in the order shown (TAB-1).
 enum MainTab {
@@ -62,19 +63,37 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: MainTab.values.length, vsync: this);
+class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
+  /// The tabs shown. There is no map while the app is pinned (TAB-8).
+  List<MainTab> _shown = MainTab.values;
+  late TabController _tabs = _createTabs(0);
+
+  TabController _createTabs(int index) {
+    final tabs = TabController(length: _shown.length, initialIndex: index, vsync: this);
+    tabs.animation?.addListener(_followRest);
+    return tabs..addListener(_followRest);
+  }
 
   @override
-  void initState() {
-    super.initState();
-    _tabs.animation?.addListener(_followRest);
-    _tabs.addListener(_followRest);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = PinnedScope.of(context) ? const [MainTab.camera, MainTab.albums] : MainTab.values;
+    if (shown.length == _shown.length) return;
+    final (old, tab) = (_tabs, _tab);
+    _shown = shown;
+    _tabs = _createTabs(shown.contains(tab) ? shown.indexOf(tab) : 0);
+    // The widgets below still listen to the old one now.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      old.dispose();
+      if (mounted) _followRest();
+    });
   }
+
+  MainTab get _tab => _shown[_tabs.index];
 
   void _followRest() {
     final place = _tabs.animation?.value ?? _tabs.index.toDouble();
-    widget.restingTab.value = place == _tabs.index && !_tabs.indexIsChanging ? MainTab.values[_tabs.index] : null;
+    widget.restingTab.value = place == _tabs.index && !_tabs.indexIsChanging ? _tab : null;
   }
 
   @override
@@ -83,9 +102,9 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
     super.dispose();
   }
 
-  Selection? get _selection => widget.selections.value[MainTab.values[_tabs.index]];
+  Selection? get _selection => widget.selections.value[_tab];
 
-  bool _leave() => widget.onLeave?.call(MainTab.values[_tabs.index]) ?? false;
+  bool _leave() => widget.onLeave?.call(_tab) ?? false;
 
   @override
   Widget build(BuildContext context) {
@@ -93,10 +112,9 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
     return ListenableBuilder(
       listenable: Listenable.merge([_tabs, widget.selections, widget.results]),
       builder: (context, _) => PopScope<void>(
-        canPop:
-            _tabs.index == MainTab.camera.index && _selection == null && !widget.results.value.contains(MainTab.camera),
+        canPop: _tab == MainTab.camera && _selection == null && !widget.results.value.contains(MainTab.camera),
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !_leave()) _tabs.animateTo(MainTab.camera.index);
+          if (!didPop && !_leave()) _tabs.animateTo(_shown.indexOf(MainTab.camera));
         },
         child: Scaffold(
           // The keyboard is only used on the map, which it covers instead of moving it.
@@ -116,21 +134,19 @@ class _MainScreenState extends State<MainScreen> with SingleTickerProviderStateM
                       // Another tab would be on its way now.
                       if (!_tabs.indexIsChanging) _leave();
                     },
-                    tabs: [for (final tab in MainTab.values) Tab(text: _name(tab, texts))],
+                    tabs: [for (final tab in _shown) Tab(text: _name(tab, texts))],
                   ),
                 Expanded(
                   child: TabBarView(
                     controller: _tabs,
                     // A swipe on the map moves the map, so there only tapping changes the tab (TAB-2). While
                     // selecting the tab stays (TAB-6).
-                    physics: _tabs.index == MainTab.map.index || _selection != null
-                        ? const NeverScrollableScrollPhysics()
-                        : null,
+                    physics: _tab == MainTab.map || _selection != null ? const NeverScrollableScrollPhysics() : null,
                     children: [
-                      for (final tab in MainTab.values)
+                      for (final tab in _shown)
                         _KeptTab(
                           key: ValueKey(tab),
-                          child: widget.builder(context, tab, (next) => _tabs.animateTo(next.index)),
+                          child: widget.builder(context, tab, (next) => _tabs.animateTo(_shown.indexOf(next))),
                         ),
                     ],
                   ),

@@ -5,21 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app.dart';
 import 'package:simplyphoto/app/main_screen.dart';
-import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/folders/folder_preview.dart';
 import 'package:simplyphoto/features/viewer/viewer_screen.dart';
-import 'package:simplyphoto/shared/address_lookup.dart';
-import 'package:simplyphoto/shared/app_settings.dart';
-import 'package:simplyphoto/shared/input_histories.dart';
-import 'package:simplyphoto/shared/map_memory_store.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
-import 'package:simplyphoto/shared/photo_stars.dart';
-import 'package:simplyphoto/shared/tag_list.dart';
-import 'package:simplyphoto/shared/task_queue.dart';
-import 'package:simplyphoto/shared/word_list.dart';
 
 import '../fakes.dart';
+import 'fake_services.dart';
 
 void main() {
   Future<void> start(
@@ -30,38 +22,14 @@ void main() {
     FakeMap? map,
     MemorySettings? memory,
   }) async {
-    final store = memory ?? MemorySettings();
-    final settings = await AppSettings.load(store);
-    final places = FakePlaces();
-    final library = photos ?? FakePhotos(40);
-    final stars = PhotoStars(library);
-    unawaited(stars.load());
-    final notice = FakeNotice();
-    final services = AppServices(
-      appSettings: settings,
-      places: places,
-      addresses: AddressLookup(
-        photos: photos ?? FakePhotos(40),
-        service: FakeAddresses(),
-        settings: settings,
-        places: places,
-      ),
-      location: FakeLocation(),
-      map: map ?? FakeMap(),
-      mapMemory: MapMemoryStore(store),
-      actions: actions ?? FakeActions(),
-      openVideo: (_) async => FakeVideo(),
-      photos: library,
-      stars: stars,
-      tasks: TaskQueue(notice),
-      notice: notice,
-      tagList: TagList(photos: library, store: store, file: MemoryFile()),
-      words: WordList(library),
-      histories: InputHistories(store),
-      settings: store,
-      access: access ?? FakeAccess(fullAccess),
-      updateLibrary: () async {},
+    final services = await fakeServices(
+      photos ?? FakePhotos(40),
+      access: access,
+      actions: actions,
+      map: map,
+      memory: memory,
     );
+    unawaited(services.stars.load());
     await tester.pumpWidget(SimplyPhotoApp(services: Future.value(services)));
     await tester.pumpAndSettle();
   }

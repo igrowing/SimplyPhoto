@@ -153,13 +153,15 @@ class PhotoTasks {
     AsyncCallback? undo,
   }) {
     if (message == null) return;
+    // Whoever holds the phone now has nothing to do with it (PIN-3).
+    final isPinned = services.pinned.value;
     final failures = report.failures;
     void show() {
       final context = screen();
       if (context.mounted) unawaited(showFailures(context, failures, title: texts.failuresTitle));
     }
 
-    final hasBoth = failures.isNotEmpty && undo != null;
+    final hasBoth = failures.isNotEmpty && undo != null && !isPinned;
     messenger.hideCurrentSnackBar();
     final shown = messenger.showSnackBar(
       SnackBar(
@@ -182,7 +184,9 @@ class PhotoTasks {
         // A reason can be long, and its list must not vanish before it is opened.
         duration: failures.isNotEmpty ? const Duration(seconds: 10) : (undo == null ? _shortTime : _undoTime),
         persist: false,
-        action: undo != null
+        action: isPinned
+            ? null
+            : undo != null
             ? SnackBarAction(label: texts.undo, onPressed: () => unawaited(_undo(messenger, texts, undo)))
             : failures.isEmpty
             ? null

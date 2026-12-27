@@ -16,6 +16,7 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_views.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 
 /// [PhotoViews] of the app: puts the gallery, the map and the viewer together with the services.
 class AppPhotoViews implements PhotoViews {
@@ -46,8 +47,11 @@ class AppPhotoViews implements PhotoViews {
   /// The filter screen.
   FilterScreens get filters => _filters();
 
-  static Future<T?> _push<T>(BuildContext context, Widget Function(BuildContext context) builder) =>
-      Navigator.of(context).push(MaterialPageRoute<T>(builder: builder));
+  static Future<T?> _push<T>(
+    BuildContext context,
+    Widget Function(BuildContext context) builder, {
+    RouteSettings? settings,
+  }) => Navigator.of(context).push(MaterialPageRoute<T>(builder: builder, settings: settings));
 
   static void _say(BuildContext context, String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -158,7 +162,11 @@ class AppPhotoViews implements PhotoViews {
   Future<void> open(BuildContext context, PhotoScreen view, PhotoSource source, {required String title}) async {
     switch (view) {
       case PhotoScreen.gallery:
-        await _push<void>(context, (context) => GalleryScreen(views: this, source: source, title: title));
+        await _push<void>(
+          context,
+          (context) => GalleryScreen(views: this, source: source, title: title),
+          settings: staysWhilePinned,
+        );
       case PhotoScreen.map:
         await _push<void>(
           context,

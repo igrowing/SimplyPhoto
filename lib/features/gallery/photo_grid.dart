@@ -29,6 +29,7 @@ class PhotoGrid extends StatefulWidget {
     required this.onStar,
     required this.onStarLongPress,
     this.showsStars = true,
+    this.hasActiveStars = true,
     this.heading,
     this.headingHeight = 0,
     super.key,
@@ -69,6 +70,9 @@ class PhotoGrid extends StatefulWidget {
 
   /// Whether each photo has its star. Never in the recycle bin.
   final bool showsStars;
+
+  /// Whether the stars can be tapped (GAL-14).
+  final bool hasActiveStars;
 
   /// Lies above the first row and scrolls away with the photos (GAL-37).
   final Widget? heading;
@@ -233,6 +237,7 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
                       onTap: () => widget.onTap(index),
                       onLongPress: () => widget.onLongPress(index),
                       showsStars: widget.showsStars,
+                      hasActiveStars: widget.hasActiveStars,
                       onStar: () => widget.onStar(list[index].id),
                       onStarLongPress: () => widget.onStarLongPress(list[index].id),
                       photos: widget.photos,
@@ -256,6 +261,7 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
 class _Cell extends StatelessWidget {
   const _Cell({
     required this.showsStars,
+    required this.hasActiveStars,
     required this.controller,
     required this.stars,
     required this.onTap,
@@ -274,6 +280,7 @@ class _Cell extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final VoidCallback onStar;
+  final bool hasActiveStars;
   final VoidCallback onStarLongPress;
   final bool showsStars;
   final PhotoRepository photos;
@@ -331,8 +338,8 @@ class _Cell extends StatelessWidget {
               stars: stars,
               id: entry.id,
               isSmall: isSmall,
-              onTap: isSelecting ? null : onStar,
-              onLongPress: isSelecting ? null : onStarLongPress,
+              onTap: isSelecting || !hasActiveStars ? null : onStar,
+              onLongPress: isSelecting || !hasActiveStars ? null : onStarLongPress,
             ),
           ),
       ],
@@ -340,7 +347,7 @@ class _Cell extends StatelessWidget {
   }
 }
 
-/// The star in the corner of a photo (6.2). Not active while selecting (GAL-14); the photo then gets the taps.
+/// The star in the corner of a photo (6.2). Not active while selecting or pinned (GAL-14); the photo then gets the taps.
 class _Star extends StatelessWidget {
   const _Star({
     required this.stars,

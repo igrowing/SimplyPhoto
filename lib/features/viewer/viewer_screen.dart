@@ -24,6 +24,7 @@ import 'package:simplyphoto/shared/photo_hero.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
 import 'package:simplyphoto/shared/pinch_recognizer.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 import 'package:simplyphoto/shared/star_icon.dart';
 
 /// Space between two pages while turning.
@@ -34,6 +35,7 @@ const _movement = Duration(milliseconds: 220);
 
 /// The way into the viewer: the gallery stays visible behind it while the photo grows and shrinks (LOK-2).
 Route<void> viewerRoute(WidgetBuilder builder) => PageRouteBuilder<void>(
+  settings: staysWhilePinned,
   opaque: false,
   transitionDuration: const Duration(milliseconds: 250),
   reverseTransitionDuration: const Duration(milliseconds: 250),
@@ -617,12 +619,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       context,
       children: [
         _menuItem(Icons.play_arrow, texts.slideshow, () => _controller.startSlideshow(isAtNext: true)),
-        _menuItem(
-          Icons.info_outline,
-          texts.details,
-          () => unawaited(_controller.setDetailsOpen(isOpen: !_controller.isDetailsOpen)),
-          isChecked: _controller.isDetailsOpen,
-        ),
+        _detailsItem(texts),
         _menuItem(Icons.rotate_90_degrees_cw_outlined, texts.turn, () => _turnView(1), isEnabled: isImage),
         _menuItem(
           Icons.drive_file_rename_outline,
@@ -638,6 +635,18 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       ],
     );
     if (mounted) chosen?.call();
+  }
+
+  Widget _detailsItem(AppLocalizations texts) => _menuItem(
+    Icons.info_outline,
+    texts.details,
+    () => unawaited(_controller.setDetailsOpen(isOpen: !_controller.isDetailsOpen)),
+    isChecked: _controller.isDetailsOpen,
+  );
+
+  Future<void> _openPinnedMenu() {
+    _controller.menuOpened();
+    return showPinnedMenu(context, items: [_detailsItem(AppLocalizations.of(context))]);
   }
 
   Widget _menuItem(IconData icon, String title, VoidCallback action, {bool isEnabled = true, bool isChecked = false}) =>
@@ -924,7 +933,11 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
             listenable: widget.stars,
             builder: (context, _) => PhotoToolbar(
               isVertical: isVertical,
-              buttons: _controller.isRecycleBin ? _buildBinButtons(texts) : _buildButtons(texts),
+              buttons: PinnedScope.of(context)
+                  ? _buildPinnedButtons(texts)
+                  : _controller.isRecycleBin
+                  ? _buildBinButtons(texts)
+                  : _buildButtons(texts),
             ),
           ),
         ),
@@ -951,6 +964,17 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     ToolbarButton(icon: Icons.edit_outlined, label: texts.edit, onPressed: () => unawaited(_edit())),
     ToolbarButton(icon: Icons.delete_outline, label: texts.delete, onPressed: () => _command(widget.commands.delete)),
     ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
+  ];
+
+  /// Nothing that changes a photo or hands it on (PIN-3).
+  List<ToolbarButton> _buildPinnedButtons(AppLocalizations texts) => [
+    if (!_controller.isRecycleBin)
+      ToolbarButton(
+        icon: Icons.play_arrow,
+        label: texts.slideshow,
+        onPressed: () => _controller.startSlideshow(isAtNext: true),
+      ),
+    ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openPinnedMenu())),
   ];
 
   /// A deleted photo can only be restored or deleted for good (ALB-8).

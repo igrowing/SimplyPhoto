@@ -9,6 +9,7 @@ import 'package:simplyphoto/features/viewer/details_style.dart';
 import 'package:simplyphoto/features/viewer/histogram_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/address_lookup.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 
 /// The details of a photo, half-transparent over it (11).
 class DetailsPanel extends StatefulWidget {
@@ -85,10 +86,11 @@ class _DetailsPanelState extends State<DetailsPanel> {
   void _lookUp(PhotoEntry entry, PhotoDetails details) {
     final PhotoDetails(:latitude, :longitude, :address) = details;
     if (latitude == null || longitude == null || address != null) return;
-    _addressTimer = Timer(
-      _glance,
-      () => unawaited(widget.addresses.lookUp(entry.id, latitude, longitude, ask: _askForAddresses)),
-    );
+    _addressTimer = Timer(_glance, () {
+      // The address would not be shown (DET-6).
+      if (PinnedScope.read(context)?.value ?? false) return;
+      unawaited(widget.addresses.lookUp(entry.id, latitude, longitude, ask: _askForAddresses));
+    });
   }
 
   /// Explains what is sent to whom (AUT-22).
@@ -169,7 +171,9 @@ class _DetailsPanelState extends State<DetailsPanel> {
                                 ),
                               )
                             : _Table(
-                                rows: details == null ? const [] : detailRows(details, texts),
+                                rows: details == null
+                                    ? const []
+                                    : detailRows(details, texts, showsPlace: !PinnedScope.of(context)),
                                 onCopy: (value) => unawaited(_copy(value)),
                               ),
                       ),
@@ -196,10 +200,10 @@ class _DetailsPanelState extends State<DetailsPanel> {
 @immutable
 class DetailCell {
   /// A value whose meaning is plain to see. [name] is for screen readers only.
-  const DetailCell(this.name, this.value) : isNamed = false;
+  const DetailCell(this.name, this.value) : isNamed = false, staysWithNext = false;
 
   /// A value that needs its [name] beside it.
-  const DetailCell.named(this.name, this.value) : isNamed = true;
+  const DetailCell.named(this.name, this.value, {this.staysWithNext = false}) : isNamed = true;
 
   /// What the value is.
   final String name;
@@ -209,19 +213,24 @@ class DetailCell {
 
   /// Whether the name is shown.
   final bool isNamed;
+
+  /// Whether the next cell always stands in the same row.
+  final bool staysWithNext;
 }
 
 /// Values that stand together. The cells of a packed row may need several lines, but as few as possible.
 typedef DetailRow = ({bool isPacked, List<DetailCell> cells});
 
-/// The known values of [details] in the rows of the table in `requirements.md`, 11 (DET-4, DET-11).
-List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts) {
+/// The known values of [details] in the rows of the table in `requirements.md`, 11 (DET-4, DET-11). Position and
+/// place only if it [showsPlace] (DET-6).
+List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {required bool showsPlace}) {
   final PhotoDetails(:camera, :video, :width, :height, :latitude, :longitude) = details;
   final sampleRate = video?.sampleRate;
   final tags = [
     for (final tag in details.tags)
       if (!isSameTag(tag, favoriteTag)) tag,
   ];
+  final favourite = DetailCell.named(texts.detailFavourite, hasFavorite(details.tags) ? texts.yes : texts.no);
   final rows = <DetailRow>[
     (
       isPacked: false,
@@ -273,7 +282,8 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts) {
             MeteringMode.multiSpot => texts.meteringMultiSpot,
             MeteringMode.pattern => texts.meteringPattern,
             MeteringMode.partial => texts.meteringPartial,
-          }),
+          }, staysWithNext: video == null),
+        if (video == null) favourite,
       ],
     ),
     (
@@ -291,25 +301,20 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts) {
                 ? codec
                 : texts.sampleRate(codec, sampleRate % 1000 == 0 ? '${sampleRate ~/ 1000}' : '${sampleRate / 1000}'),
           ),
+        if (video != null) favourite,
       ],
     ),
     (
       isPacked: false,
       cells: [
-        if (latitude != null && longitude != null)
+        if (showsPlace && latitude != null && longitude != null)
           DetailCell(texts.detailPosition, formatPosition(latitude, longitude)),
         // The most precise part first (AUT-19).
-        if ([?details.address, ...?details.place?.parts] case final parts when parts.isNotEmpty)
+        if ([?details.address, ...?details.place?.parts] case final parts when showsPlace && parts.isNotEmpty)
           DetailCell(texts.detailPlace, parts.join(', ')),
       ],
     ),
-    (
-      isPacked: false,
-      cells: [
-        DetailCell.named(texts.detailFavourite, hasFavorite(details.tags) ? texts.yes : texts.no),
-        if (tags.isNotEmpty) DetailCell.named(texts.fieldTags, tags.join(', ')),
-      ],
-    ),
+    (isPacked: false, cells: [if (tags.isNotEmpty) DetailCell.named(texts.fieldTags, tags.join(', '))]),
   ];
   return [
     for (final row in rows)
@@ -362,7 +367,9 @@ class _Table extends StatelessWidget {
       for (final (:isPacked, :cells) in rows) {
         final spans = [for (final cell in cells) _span(cell, style, direction)];
         final natural = [for (final span in spans) _widthOf(span, direction, scaler)];
-        for (final row in arrangeCells(natural, constraints.maxWidth, isPacked: isPacked)) {
+        final pair = cells.indexWhere((cell) => cell.staysWithNext);
+        final arranged = arrangeCells(natural, constraints.maxWidth, isPacked: isPacked, pair: pair < 0 ? null : pair);
+        for (final row in arranged) {
           lines.add(
             DecoratedBox(
               decoration: BoxDecoration(border: Border(bottom: line)),

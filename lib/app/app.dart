@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:simplyphoto/app/home.dart';
+import 'package:simplyphoto/app/pinned_guard.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/app/theme.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 
 /// Root of the app: theme, texts and the main screen.
-class SimplyPhotoApp extends StatelessWidget {
+class SimplyPhotoApp extends StatefulWidget {
   /// Creates the app. The main screen appears when [services] are there.
   const SimplyPhotoApp({required this.services, super.key});
 
@@ -16,8 +18,22 @@ class SimplyPhotoApp extends StatelessWidget {
   final Future<AppServices> services;
 
   @override
+  State<SimplyPhotoApp> createState() => _SimplyPhotoAppState();
+}
+
+class _SimplyPhotoAppState extends State<SimplyPhotoApp> {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  PinnedGuard? _guard;
+
+  @override
+  void dispose() {
+    _guard?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => FutureBuilder(
-    future: services,
+    future: widget.services,
     builder: (context, snapshot) {
       final settings = snapshot.data?.appSettings;
       return ListenableBuilder(
@@ -27,10 +43,15 @@ class SimplyPhotoApp extends StatelessWidget {
     },
   );
 
-  static Widget _buildApp(AsyncSnapshot<AppServices> snapshot, AppSettings? settings) {
+  Widget _buildApp(AsyncSnapshot<AppServices> snapshot, AppSettings? settings) {
+    final pinned = snapshot.data?.pinned;
+    if (pinned != null) _guard ??= PinnedGuard(pinned, _messenger);
     final accent = snapshot.data?.accentColor;
     final language = settings?.language;
     return MaterialApp(
+      scaffoldMessengerKey: _messenger,
+      navigatorObservers: [?_guard],
+      builder: (context, child) => PinnedScope(mode: pinned, child: child ?? const SizedBox.shrink()),
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,

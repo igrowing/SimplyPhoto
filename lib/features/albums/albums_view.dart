@@ -12,6 +12,7 @@ import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 
 /// Space between tiles. The setting for photos does not apply (COL-2).
 const double _tileGap = 8;
@@ -195,6 +196,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   /// Commands of an album (COL-12).
   Future<void> _openAlbumMenu(Album album) async {
+    if (PinnedScope.read(context)?.value ?? false) return;
     final texts = AppLocalizations.of(context);
     final id = album.id;
     if (id is FixedAlbumId) return _tell(texts.albumBelongsToApp);
@@ -414,6 +416,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
   }
 
   Widget _buildTiles(AlbumBoard board, double width) {
+    final isPinned = PinnedScope.of(context);
     final texts = AppLocalizations.of(context);
     final bottom = MediaQuery.paddingOf(context).bottom;
     final isEmpty = board.frequent.isEmpty && board.other.isEmpty;
@@ -428,7 +431,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                   child: CustomScrollView(
                     key: const PageStorageKey('albums'),
                     slivers: [
-                      SliverToBoxAdapter(child: _SearchBar(onTap: widget.onSearch)),
+                      if (!isPinned) SliverToBoxAdapter(child: _SearchBar(onTap: widget.onSearch)),
                       if (board.frequent.isNotEmpty) ..._buildPart(texts.frequentlyUsed, board.frequent, width),
                       if (board.other.isNotEmpty) ..._buildPart(texts.otherAlbums, board.other, width),
                       SliverToBoxAdapter(child: SizedBox(height: bottom + _buttonRoom)),
@@ -450,16 +453,19 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    FloatingActionButton(
-                      heroTag: null,
-                      tooltip: texts.newAlbum,
-                      onPressed: () => unawaited(_create()),
-                      child: const Icon(Icons.add),
-                    ),
+                    if (isPinned)
+                      const SizedBox.shrink()
+                    else
+                      FloatingActionButton(
+                        heroTag: null,
+                        tooltip: texts.newAlbum,
+                        onPressed: () => unawaited(_create()),
+                        child: const Icon(Icons.add),
+                      ),
                     FloatingActionButton(
                       heroTag: null,
                       tooltip: texts.more,
-                      onPressed: () => unawaited(_openMenu()),
+                      onPressed: () => unawaited(isPinned ? showPinnedMenu(context) : _openMenu()),
                       child: const Icon(Icons.more_vert),
                     ),
                   ],

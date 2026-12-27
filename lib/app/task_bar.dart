@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/pinned_mode.dart';
 import 'package:simplyphoto/shared/task_queue.dart';
 
 /// Shows how far a long task is, with a button to cancel it, while [child] stays usable (OPS-11, OPS-13).
@@ -30,6 +31,24 @@ class _TaskBarState extends State<TaskBar> {
     widget.tasks.addListener(_follow);
   }
 
+  bool _isPinned = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isPinned = PinnedScope.of(context);
+    if (isPinned == _isPinned) return;
+    _isPinned = isPinned;
+    if (_bar == null) return;
+    // It is shown again with or without its button.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _bar?.close();
+      _bar = null;
+      _follow();
+    });
+  }
+
   @override
   void dispose() {
     widget.tasks.removeListener(_follow);
@@ -55,7 +74,7 @@ class _TaskBarState extends State<TaskBar> {
             null => texts.changingPhotos,
           }),
         ),
-        action: SnackBarAction(label: texts.cancel, onPressed: widget.tasks.cancel),
+        action: _isPinned ? null : SnackBarAction(label: texts.cancel, onPressed: widget.tasks.cancel),
       ),
     );
     _bar = bar;

@@ -4,19 +4,11 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app_photo_commands.dart';
 import 'package:simplyphoto/app/app_photo_views.dart';
 import 'package:simplyphoto/app/filter_screens.dart';
-import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
-import 'package:simplyphoto/shared/address_lookup.dart';
-import 'package:simplyphoto/shared/app_settings.dart';
-import 'package:simplyphoto/shared/input_histories.dart';
-import 'package:simplyphoto/shared/map_memory_store.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
-import 'package:simplyphoto/shared/photo_stars.dart';
-import 'package:simplyphoto/shared/tag_list.dart';
-import 'package:simplyphoto/shared/task_queue.dart';
-import 'package:simplyphoto/shared/word_list.dart';
 
 import '../fakes.dart';
+import 'fake_services.dart';
 
 void main() {
   late FakePhotos photos;
@@ -28,30 +20,7 @@ void main() {
     photos = _TwoFilters();
     photos.metadata[2] = const PhotoMetadata(latitude: 43.32, longitude: 11.33);
     active = const PhotoFilter();
-    final store = MemorySettings();
-    final settings = await AppSettings.load(store);
-    final places = FakePlaces();
-    final notice = FakeNotice();
-    final services = AppServices(
-      photos: photos,
-      settings: store,
-      access: FakeAccess(fullAccess),
-      updateLibrary: () async {},
-      appSettings: settings,
-      actions: FakeActions(),
-      openVideo: (_) async => FakeVideo(),
-      stars: PhotoStars(photos),
-      tasks: TaskQueue(notice),
-      notice: notice,
-      tagList: TagList(photos: photos, store: store, file: MemoryFile()),
-      words: WordList(photos),
-      histories: InputHistories(store),
-      places: places,
-      addresses: AddressLookup(photos: photos, service: FakeAddresses(), settings: settings, places: places),
-      location: FakeLocation(),
-      map: FakeMap(),
-      mapMemory: MapMemoryStore(store),
-    );
+    final services = await fakeServices(photos);
     late final AppPhotoCommands commands;
     late final FilterScreens filters;
     views = AppPhotoViews(
