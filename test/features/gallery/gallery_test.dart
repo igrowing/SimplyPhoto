@@ -196,11 +196,11 @@ void main() {
       await open(tester, direction: direction);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -100));
       await tester.pump();
-      final track = tester.getRect(find.byKey(const ValueKey('fast-scroll')));
-      expect(direction == TextDirection.ltr ? track.right == 400 : track.left == 0, isTrue);
-      final drag = await tester.startGesture(track.topCenter + const Offset(0, 30));
+      final handle = tester.getRect(find.byKey(const ValueKey('fast-scroll')));
+      expect(direction == TextDirection.ltr ? handle.right == 400 : handle.left == 0, isTrue);
+      final drag = await tester.startGesture(handle.center);
       await drag.moveBy(const Offset(0, 30));
-      await drag.moveTo(track.bottomCenter);
+      await drag.moveBy(const Offset(0, 2000));
       await tester.pump();
       await tester.pump();
       expect(find.text('2024-05-17'), findsOneWidget);
@@ -209,6 +209,27 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
     });
   }
+
+  testWidgets('GAL-15 only the handle moves the photos, not the rest of the edge', (tester) async {
+    await open(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pump();
+    final before = scroll(tester).offset;
+    final handle = tester.getRect(find.byKey(const ValueKey('fast-scroll')));
+    await tester.tapAt(Offset(390, handle.bottom + 200));
+    await tester.pump();
+    expect(scroll(tester).offset, before);
+    // Grabbing the handle does not move it either, only moving it does.
+    final grab = await tester.startGesture(handle.bottomCenter - const Offset(0, 2));
+    await tester.pump();
+    expect(scroll(tester).offset, before);
+    await grab.up();
+    // Elsewhere on the edge the finger scrolls the photos as anywhere.
+    await tester.dragFrom(Offset(390, handle.bottom + 300), const Offset(0, -100));
+    await tester.pump();
+    expect(scroll(tester).offset, inInclusiveRange(before + 50, before + 150));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+  });
 
   testWidgets('GAL-16 the label is beside the handle on any scroll, not only while the handle is dragged', (
     tester,

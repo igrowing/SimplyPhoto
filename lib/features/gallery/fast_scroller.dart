@@ -37,6 +37,8 @@ class _FastScrollerState extends State<FastScroller> {
   bool _isVisible = false;
   bool _isDragging = false;
   bool _isAsking = false;
+  double _grabbedAt = 0;
+  double _grabbedShare = 0;
   double? _askNext;
   String _label = '';
 
@@ -65,11 +67,10 @@ class _FastScrollerState extends State<FastScroller> {
     if (!_isVisible) setState(() => _isVisible = true);
   }
 
-  void _dragTo(double y, double track) {
-    final position = widget.scroll.position;
-    final share = ((y - _handleHeight / 2) / math.max(1, track - _handleHeight)).clamp(0.0, 1.0);
-    final offset = share * position.maxScrollExtent;
-    widget.scroll.jumpTo(offset);
+  /// Moves the handle, grabbed at [_grabbedShare] of its way, by [distance] on a way of [track].
+  void _dragBy(double distance, double track) {
+    final share = (_grabbedShare + distance / math.max(1, track - _handleHeight)).clamp(0.0, 1.0);
+    widget.scroll.jumpTo(share * widget.scroll.position.maxScrollExtent);
   }
 
   /// Asks for the label. While one answer is awaited only the latest place counts.
@@ -102,79 +103,12 @@ class _FastScrollerState extends State<FastScroller> {
           return Stack(
             children: [
               Positioned.fill(child: widget.child),
-              PositionedDirectional(
-                top: 0,
-                end: 0,
-                height: track,
-                width: math.max(48, box.maxWidth / 10),
-                child: IgnorePointer(
-                  ignoring: !_isVisible,
-                  child: GestureDetector(
-                    key: const ValueKey('fast-scroll'),
-                    behavior: HitTestBehavior.opaque,
-                    onVerticalDragStart: (details) {
-                      _isDragging = true;
-                      _show();
-                      _dragTo(details.localPosition.dy, track);
-                    },
-                    onVerticalDragUpdate: (details) => _dragTo(details.localPosition.dy, track),
-                    onVerticalDragEnd: (_) => _endDrag(),
-                    onVerticalDragCancel: () {
-                      if (_isDragging) _endDrag();
-                    },
-                  ),
-                ),
-              ),
               Positioned.fill(
                 bottom: widget.bottomPadding,
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: AnimatedOpacity(
-                      opacity: _isVisible ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: ListenableBuilder(
-                        listenable: widget.scroll,
-                        builder: (context, child) =>
-                            Align(alignment: AlignmentDirectional(1, _share * 2 - 1), child: child),
-                        child: SizedBox(
-                          height: _handleHeight,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_label.isNotEmpty)
-                                Flexible(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: colors.primaryContainer,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                      child: Text(
-                                        _label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(color: colors.onPrimaryContainer),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(width: 8),
-                              Container(
-                                width: 8,
-                                margin: const EdgeInsetsDirectional.only(end: 4),
-                                decoration: BoxDecoration(
-                                  color: colors.primary,
-                                  border: Border.all(color: colors.surface),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                child: ListenableBuilder(
+                  listenable: widget.scroll,
+                  builder: (context, child) => Align(alignment: AlignmentDirectional(1, _share * 2 - 1), child: child),
+                  child: _buildHandle(colors, gripWidth: math.max(48, box.maxWidth / 10), track: track),
                 ),
               ),
             ],
@@ -183,6 +117,72 @@ class _FastScrollerState extends State<FastScroller> {
       ),
     );
   }
+
+  /// The handle and its label. Only they take touches: the rest of the edge belongs to the photos (GAL-15).
+  Widget _buildHandle(ColorScheme colors, {required double gripWidth, required double track}) => IgnorePointer(
+    ignoring: !_isVisible,
+    child: GestureDetector(
+      key: const ValueKey('fast-scroll'),
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: (details) {
+        _isDragging = true;
+        _show();
+        _grabbedAt = details.globalPosition.dy;
+        _grabbedShare = _share;
+      },
+      onVerticalDragUpdate: (details) => _dragBy(details.globalPosition.dy - _grabbedAt, track),
+      onVerticalDragEnd: (_) => _endDrag(),
+      onVerticalDragCancel: () {
+        if (_isDragging) _endDrag();
+      },
+      child: ExcludeSemantics(
+        child: AnimatedOpacity(
+          opacity: _isVisible ? 1 : 0,
+          duration: const Duration(milliseconds: 200),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: gripWidth),
+            child: SizedBox(
+              height: _handleHeight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (_label.isNotEmpty)
+                    Flexible(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          child: Text(
+                            _label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: colors.onPrimaryContainer),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 8,
+                    margin: const EdgeInsetsDirectional.only(end: 4),
+                    decoration: BoxDecoration(
+                      color: colors.primary,
+                      border: Border.all(color: colors.surface),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   double get _share {
     if (!widget.scroll.hasClients || !widget.scroll.position.hasContentDimensions) return 0;
