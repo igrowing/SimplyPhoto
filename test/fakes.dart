@@ -62,6 +62,7 @@ class FakeIndex implements MediaIndex {
   List<MediaRow> rows = [];
   String? currentVersion;
   int reads = 0;
+  int pages = 0;
   Object? failure;
   // A folder that is on no machine. `/root` is one on Linux, where nobody else may look into it.
   Map<String, String> roots = {'primary': '/no-such-volume'};
@@ -80,6 +81,7 @@ class FakeIndex implements MediaIndex {
   Stream<List<MediaRow>> read({required int pageSize}) async* {
     reads++;
     for (var i = 0; i < rows.length; i += pageSize) {
+      pages++;
       yield rows.sublist(i, i + pageSize > rows.length ? rows.length : i + pageSize);
       if (failure case final failure?) throw failure;
     }

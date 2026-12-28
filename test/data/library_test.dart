@@ -71,6 +71,24 @@ void main() {
     ];
   }
 
+  test('OPS-11 a command does not wait until the whole index was read, which goes on after it', () async {
+    index.rows = [for (var i = 1; i <= 8000; i++) mediaRow(i, 'DCIM/Camera/$i.jpg')];
+    await updater.update();
+    for (final read in [updater.update, updater.rebuild]) {
+      index.pages = 0;
+      final reading = read();
+      while (index.pages == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(await updater.exclusive(() async => index.pages), lessThan(4));
+      await reading;
+      if (read == updater.rebuild) expect(index.pages, greaterThan(8), reason: 'it is over when all is read');
+      await updater.update();
+      expect(photos.isReading, isFalse);
+      expect((await photos.photos(const CameraPhotos(), SortOrder.initial)).length, 8000);
+    }
+  });
+
   test('CAM-1 the Camera tab shows the photos of camera folders only, newest first', () async {
     index.rows = [
       mediaRow(1, 'DCIM/Camera/a.jpg'),

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 /// Height of [PhotoToolbar] without the system's area below it, for a normal text size.
 const double photoToolbarHeight = 64;
 
+/// The most a vertical [PhotoToolbar] takes, without the system's area beside it.
+const double verticalPhotoToolbarWidth = 112;
+
 /// The half-transparent toolbar over an edge of the photos (6.5, 9.3).
 class PhotoToolbar extends StatelessWidget {
   /// Creates a toolbar with [buttons], from the start of the line to its end.
@@ -22,7 +25,7 @@ class PhotoToolbar extends StatelessWidget {
       left: !isVertical,
       child: ConstrainedBox(
         constraints: isVertical
-            ? const BoxConstraints(minWidth: photoToolbarHeight + 16, maxWidth: 112)
+            ? const BoxConstraints(minWidth: photoToolbarHeight + 16, maxWidth: verticalPhotoToolbarWidth)
             : const BoxConstraints(minHeight: photoToolbarHeight),
         child: Flex(
           direction: isVertical ? Axis.vertical : Axis.horizontal,

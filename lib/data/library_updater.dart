@@ -65,6 +65,9 @@ class LibraryUpdater {
   Future<void>? _running;
   bool _again = false;
   int _waiting = 0;
+
+  /// Whether the index was not read to its end, as a command of the user came first.
+  bool _isCutShort = false;
   bool _hasFailed = false;
   bool _disposed = false;
   final _sinceRefresh = Stopwatch();
@@ -102,10 +105,14 @@ class LibraryUpdater {
       await tx.execute('UPDATE photo SET metadata_read = 0');
     });
     await update();
+    // The update after the command goes on. Beginning one here could keep the command waiting.
+    if (_isCutShort) await changes.firstWhere((_) => !_isCutShort, orElse: () {});
     if (_hasFailed) throw StateError('The library could not be read again');
   }
 
   /// Runs [work], which changes files and the library together, while no update runs. An update follows.
+  ///
+  /// A running update stops at the next safe point, so that the user does not wait for it (OPS-11).
   Future<T> exclusive<T>(Future<T> Function() work) async {
     _waiting++;
     // Several may wait, and only one goes on.
@@ -129,24 +136,26 @@ class LibraryUpdater {
       _again = false;
       _hasFailed = false;
       try {
-        await _updateOnce();
+        _isCutShort = !await _updateOnce();
       }
       // The outer edge of the background task.
       // ignore: avoid_catches_without_on_clauses
       catch (e, s) {
         _hasFailed = true;
+        _isCutShort = false;
         if (!_disposed) _log.severe('The library could not be updated', e, s);
       }
-    } while (_again && !_disposed && _waiting == 0);
-    _isReading = false;
+    } while (_again && !_mustStop);
+    _isReading = _isCutShort;
     if (!_disposed) _changes.add(null);
   }
 
-  Future<void> _updateOnce() async {
-    if (await _updateElsewhere?.call() ?? false) return;
+  /// Returns whether the whole index was read, if that was needed.
+  Future<bool> _updateOnce() async {
+    if (await _updateElsewhere?.call() ?? false) return true;
     final access = (await _access.state()).level;
     // Without permission nothing can be concluded about photos (PRM-6).
-    if (access == AccessLevel.none || _disposed) return;
+    if (access == AccessLevel.none || _disposed) return true;
     _sinceRefresh
       ..reset()
       ..start();
@@ -157,12 +166,12 @@ class LibraryUpdater {
     final known = await _db.getOptional("SELECT value FROM setting WHERE key = 'index.state'");
     if (state == null || known == null || known['value'] != state) {
       _isReading = true;
-      await _readIndex();
-      if (_disposed) return;
+      if (!await _readIndex()) return false;
       await _db.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('index.state', ?)", [state ?? '']);
     }
     await _readMetadata();
     await _findTowns();
+    return true;
   }
 
   static const _stampKey = 'places.stamp';
@@ -181,7 +190,7 @@ class LibraryUpdater {
     }
     var hasFound = false;
     // An update follows after a waiting command of the user.
-    while (!_disposed && _waiting == 0) {
+    while (!_mustStop) {
       final rows = await _db.getAll(
         'SELECT id, latitude, longitude FROM photo WHERE town IS NULL AND latitude IS NOT NULL LIMIT $_townBatch',
       );
@@ -200,7 +209,11 @@ class LibraryUpdater {
     if (hasFound) _changed(now: true);
   }
 
-  Future<void> _readIndex() async {
+  /// Whether an update stops here. The next one begins again.
+  bool get _mustStop => _disposed || _waiting > 0;
+
+  /// Returns whether it came to the end.
+  Future<bool> _readIndex() async {
     final last = await _db.get('SELECT coalesce(max(seen), 0) AS seen FROM photo');
     final run = (last['seen'] as int) + 1;
     // Photos in the bin, which another app may have restored.
@@ -211,10 +224,11 @@ class LibraryUpdater {
     final roots = await _index.volumes();
     var isFirst = true;
     await for (final page in _pages()) {
-      if (_disposed) return;
+      if (_mustStop) return false;
       final listed = <(MediaRow, BinnedFile?)>[];
       final late = <List<Object?>>[];
       final gone = await _goneFiles(page, roots);
+      if (_mustStop) return false;
       for (final row in page) {
         final file = binnedFileOf(row.path);
         // The index lists files that are gone, some phones for years. The disk decides (LIB-9).
@@ -245,7 +259,7 @@ class LibraryUpdater {
       _changed(now: isFirst);
       isFirst = false;
     }
-    if (_disposed) return;
+    if (_mustStop) return false;
     await _readUnlisted(run);
     // Not deleted: a photo may return, with a memory card or a permission, and is then known again.
     await _db.execute('UPDATE photo SET missing_since = ? WHERE seen < ? AND missing_since IS NULL', [
@@ -257,6 +271,7 @@ class LibraryUpdater {
       _now().subtract(_labelMemory).millisecondsSinceEpoch ~/ 1000,
     ]);
     _changed(now: true);
+    return true;
   }
 
   /// Volume and path of the photos in [page] that are not on the disk. Those in the system's bin are its own matter.
@@ -392,7 +407,7 @@ class LibraryUpdater {
     // Files that cannot be opened now are left for the next update, so this pass goes strictly downwards.
     (int, int)? after;
     // What is left is read after a waiting command of the user.
-    while (!_disposed && _waiting == 0) {
+    while (!_mustStop) {
       final (modified, id) = after ?? (1 << 62, 0);
       final rows = await _db.getAll(
         'SELECT id, volume, path, kind, index_taken, modified, known, taken_entered, $metadataColumns FROM photo '

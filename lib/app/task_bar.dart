@@ -64,7 +64,11 @@ class _TaskBarState extends State<TaskBar> {
     }
     if (_bar != null) return;
     final texts = AppLocalizations.of(context);
-    final bar = ScaffoldMessenger.of(context).showSnackBar(
+    // Behind another message it would come late, and could not be closed when the task is done.
+    final messenger = ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..removeCurrentSnackBar();
+    final bar = messenger.showSnackBar(
       SnackBar(
         duration: const Duration(days: 1),
         content: ListenableBuilder(

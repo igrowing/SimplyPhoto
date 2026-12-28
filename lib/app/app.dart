@@ -56,7 +56,10 @@ class _SimplyPhotoAppState extends State<SimplyPhotoApp> {
     return MaterialApp(
       scaffoldMessengerKey: _messenger,
       navigatorObservers: [?_guard],
-      builder: (context, child) => PinnedScope(mode: pinned, child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => PinnedScope(
+        mode: pinned,
+        child: MessagePlace(child: child ?? const SizedBox.shrink()),
+      ),
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,

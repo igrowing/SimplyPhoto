@@ -581,6 +581,27 @@ void main() {
       expect(photos.commands, ['bin 1', 'restore 1']);
     });
 
+    for (final size in const [Size(400, 800), Size(800, 360)]) {
+      testWidgets('OPS-8 the message about a deleted photo is not in the way of the next command, $size', (
+        tester,
+      ) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size;
+        addTearDown(tester.view.reset);
+        final photos = FakePhotos(9);
+        await start(tester, photos: photos);
+        await tester.tap(photo(2));
+        await tester.pumpAndSettle();
+        for (final number in [2, 3, 4]) {
+          await tester.tap(find.descendant(of: find.byType(ViewerScreen), matching: find.text('Delete')));
+          await tester.pumpAndSettle();
+          expect(photos.commands.last, 'bin $number');
+          expect(find.byType(SnackBar), findsWidgets);
+        }
+      });
+    }
+
     testWidgets('OPS-15, OPS-22 a protected photo is named and nothing is deleted', (tester) async {
       final photos = FakePhotos(40)..protected.add(3);
       await start(tester, photos: photos);
@@ -762,6 +783,29 @@ void main() {
       }
       expect(find.textContaining(RegExp(r'^\d of 7 photos changed$')), findsOneWidget);
       expect(photos.metadata.length, lessThan(7));
+    });
+
+    testWidgets('OPS-11 the progress takes the place of an earlier message and goes when the task is done', (
+      tester,
+    ) async {
+      final photos = FakePhotos(9);
+      await start(tester, photos: photos);
+      await select(tester, [2]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 photo moved to the recycle bin'), findsOneWidget);
+      photos.beforeChange = () => Future<void>.delayed(const Duration(milliseconds: 1800));
+      await select(tester, [3]);
+      await tester.tap(find.text('Fav./Tags'));
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Changing photos: 0 of 1'), findsOneWidget);
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('PRM-1 without access to files nothing is changed', (tester) async {
