@@ -25,7 +25,7 @@ The pipeline writes nothing to the repository. Both builds take the version name
 as pushed, and the number after `+` from the number of the run (`--build-number`). So raise the version name yourself
 before you push.
 
-`ship_apk.bat` raises the last number of the name with `tool/bump_version.dart` and keeps the number after `+`.
+`ship_apk.bat` builds the version that `pubspec.yaml` names and changes nothing in it.
 
 Android refuses a lower number than is installed. A release built by the pipeline therefore has a higher one than a local
 build, and `ship_apk.bat` cannot install over it unless you raise the number after `+` above that of the release.

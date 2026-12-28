@@ -98,8 +98,8 @@ The most important tips are also in the app, under ⋮ *More* > *About/How-to*.
 <p align="center">
   <img src="screenshots/phone/06-details.png" alt="Details and histogram over a photo" width="24%">
   <img src="screenshots/phone/16-selection.png" alt="Several selected photos" width="24%">
-  <img src="screenshots/phone/21-filter.png" alt="The filter" width="24%">
   <img src="screenshots/phone/04-gallery-dark-5-columns.png" alt="The dark gallery with five columns" width="24%">
+  <img src="screenshots/phone/08-settings.png" alt="The settings" width="24%">
 </p>
 
 ## What makes it different

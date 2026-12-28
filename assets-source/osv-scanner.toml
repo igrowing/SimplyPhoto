@@ -1,0 +1,7 @@
+# Read by OSV-Scanner for the files of this folder only (the security job in .github/workflows/ci.yml).
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+# Comes back after this date. By then, update pillow in requirements.txt if a fixed version is out.
+ignoreUntil = 2027-03-31
+reason = "Pillow ImageMath crash, no fixed release yet. sample.py does not use ImageMath, and Pillow is not part of the app."
