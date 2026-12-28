@@ -105,6 +105,8 @@ use the editor you love. SimplyPhoto opens it for you.
 - **Open source** - SimplyPhoto is free, under the [MIT license](LICENSE). Look inside, learn from it, improve it. Ideas and bug reports are
 welcome as [issues](https://github.com/igrowing/SimplyPhoto/issues).
 
+  How it is built and works inside, with diagrams, is in [architecture.md](architecture.md).
+
    The map comes from [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org), data from [OpenStreetMap](https://www.openstreetmap.org/copyright). Place names come from [GeoNames](https://www.geonames.org). The app names everybody whose work is in it under *About/How-to*.
 
 - If you like the app and it makes your life a bit simpler:
