@@ -999,7 +999,7 @@
   "@howToSelectText": {"description": "Tip on how to use the app. Names of buttons and menu items are those of the app."},
   "howToSearch": "Search",
   "@howToSearch": {"description": "Heading of a tip on how to use the app."},
-  "howToSearchText": "On the Camera tab or in an open album tap 🔍 Search and type a few words, such as “beach italy”. It searches all your photos, not only the open album: tags, places, folders, titles and what the app recognized. To find albums, tap 🔍 Search on the Albums tab and tick “Only in album names”. Without the tick it searches photos there too.",
+  "howToSearchText": "Tap 🔍 Search and type a few words, such as “beach italy”. It searches all your photos, also when an album is open: tags, places, folders, titles and what the app recognized. To find an album, tap 🔍 Search on the Albums tab and tick “Only in album names” below the search field. You see the albums whose name has all your words. Tap one to open it.",
   "@howToSearchText": {"description": "Tip on how to use the app. Names of buttons and menu items are those of the app."},
   "howToFilter": "Filters",
   "@howToFilter": {"description": "Heading of a tip on how to use the app."},
