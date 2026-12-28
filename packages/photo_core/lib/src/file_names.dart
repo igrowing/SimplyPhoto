@@ -42,5 +42,11 @@ PhotoKind? kindOfFile(String path) {
   return _videoExtensions.contains(extension) ? PhotoKind.video : null;
 }
 
+/// Whether the file at [path] is a document with pages, which the app does not show although the system calls it an
+/// image (`LIB-23`): DjVu.
+bool isDocument(String path, String? mimeType) =>
+    const {'.djvu', '.djv'}.contains(p.posix.extension(path).toLowerCase()) ||
+    (mimeType?.toLowerCase().contains('djvu') ?? false);
+
 /// Bytes of the longest name. Leaves room for what the recycle bin and unfinished copies add to it.
 const longestPhotoName = 225;

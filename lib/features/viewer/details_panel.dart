@@ -19,6 +19,7 @@ class DetailsPanel extends StatefulWidget {
     required this.settings,
     required this.addresses,
     required this.entry,
+    required this.onClose,
     super.key,
   });
 
@@ -33,6 +34,9 @@ class DetailsPanel extends StatefulWidget {
 
   /// The photo.
   final PhotoEntry entry;
+
+  /// Closes the details. The photo stays open.
+  final VoidCallback onClose;
 
   @override
   State<DetailsPanel> createState() => _DetailsPanelState();
@@ -147,11 +151,14 @@ class _DetailsPanelState extends State<DetailsPanel> {
                       child: Padding(
                         padding: side + const EdgeInsets.all(6),
                         child: hasFailed
-                            ? Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: Text(texts.detailsFailed, style: detailsTableStyle(context)),
+                            ? Row(
+                                children: [
+                                  _CloseArrow(onTap: widget.onClose),
+                                  Expanded(child: Text(texts.detailsFailed, style: detailsTableStyle(context))),
+                                ],
                               )
                             : _Table(
+                                onClose: widget.onClose,
                                 rows: details == null
                                     ? const []
                                     : detailRows(details, texts, showsPlace: !PinnedScope.of(context)),
@@ -334,14 +341,42 @@ List<DetailRow> detailRows(PhotoDetails details, AppLocalizations texts, {requir
   ];
 }
 
-/// The details as a compact table (DET-11).
+/// The small arrow before path and name that closes the details (DET-13).
+class _CloseArrow extends StatelessWidget {
+  const _CloseArrow({required this.onTap});
+
+  /// Wide enough for a finger. The lines of the table are low.
+  static const double width = 48;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    // A place of its own for screen readers, not that of the whole table (NFR-18).
+    container: true,
+    button: true,
+    child: Tooltip(
+      message: AppLocalizations.of(context).closeDetails,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: width, maxWidth: width, minHeight: 32),
+          child: Icon(Icons.arrow_back, size: 20, color: Theme.of(context).colorScheme.onSurface),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The details as a compact table (DET-11), with an arrow in its first line that closes them.
 class _Table extends StatelessWidget {
-  const _Table({required this.rows, required this.onCopy});
+  const _Table({required this.rows, required this.onCopy, required this.onClose});
 
   static const _cellPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 1);
 
   final List<DetailRow> rows;
   final ValueChanged<String> onCopy;
+  final VoidCallback onClose;
 
   InlineSpan _span(DetailCell cell, TextStyle style, TextDirection direction) {
     // Paths, numbers and positions stay readable inside right-to-left text (NFR-16).
@@ -374,16 +409,24 @@ class _Table extends StatelessWidget {
       final theme = Theme.of(context);
       final style = detailsTableStyle(context);
       final line = BorderSide(color: theme.colorScheme.onSurface.withValues(alpha: 0.35), width: 0.5);
-      final column = constraints.maxWidth / tableColumns;
-      final lines = <Widget>[];
-      for (final (:isPacked, :cells) in rows) {
+      final lines = <Widget>[
+        if (rows.isEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _CloseArrow(onTap: onClose),
+          ),
+      ];
+      for (final (place, (:isPacked, :cells)) in rows.indexed) {
+        final width = constraints.maxWidth - (place == 0 ? _CloseArrow.width : 0);
+        final column = width / tableColumns;
         final spans = [for (final cell in cells) _span(cell, style, direction)];
         final natural = [for (final span in spans) _widthOf(span, direction, scaler)];
         final columns = [for (final cell in cells) ?cell.columns];
         final arranged = columns.length == cells.length
             ? [fixedCells(columns)]
-            : arrangeCells(natural, constraints.maxWidth, isPacked: isPacked);
+            : arrangeCells(natural, width, isPacked: isPacked);
         for (final row in arranged) {
+          final hasArrow = lines.isEmpty;
           lines.add(
             DecoratedBox(
               decoration: BoxDecoration(border: Border(bottom: line)),
@@ -391,6 +434,7 @@ class _Table extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (hasArrow) _CloseArrow(onTap: onClose),
                     for (final (place, (:index, :span)) in row.indexed)
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -404,7 +448,12 @@ class _Table extends StatelessWidget {
                             onLongPress: () => onCopy(cells[index].value),
                             child: InkWell(
                               onLongPress: () => onCopy(cells[index].value),
-                              child: Padding(padding: _cellPadding, child: Text.rich(spans[index])),
+                              child: Padding(
+                                padding: _cellPadding,
+                                child: hasArrow
+                                    ? Align(alignment: AlignmentDirectional.centerStart, child: Text.rich(spans[index]))
+                                    : Text.rich(spans[index]),
+                              ),
                             ),
                           ),
                         ),

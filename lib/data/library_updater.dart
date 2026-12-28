@@ -162,7 +162,7 @@ class LibraryUpdater {
     // The version is read first: a change during the reading is then noticed next time.
     final version = await _index.version();
     // Which photos the user selected is not part of the version, so a partial index is always read (PRM-5).
-    final state = version == null || access == AccessLevel.partial ? null : '${access.name} $version';
+    final state = version == null || access == AccessLevel.partial ? null : '${access.name} $version $_rules';
     final known = await _db.getOptional("SELECT value FROM setting WHERE key = 'index.state'");
     if (state == null || known == null || known['value'] != state) {
       _isReading = true;
@@ -173,6 +173,9 @@ class LibraryUpdater {
     await _findTowns();
     return true;
   }
+
+  /// Raised when other files of the same index belong into the library. The index is then read again.
+  static const _rules = 2;
 
   static const _stampKey = 'places.stamp';
 
@@ -242,7 +245,9 @@ class LibraryUpdater {
       }
       final rows = [
         for (final (row, file) in listed)
-          if (!isServingFile(file?.origin ?? row.path)) _values(row, run, file),
+          // A document that is in the bin already can still be restored.
+          if (!isServingFile(file?.origin ?? row.path) && (file != null || !isDocument(row.path, row.mimeType)))
+            _values(row, run, file),
       ];
       await _db.executeBatch('UPDATE photo SET seen = ? WHERE volume = ? AND origin = ? AND media_id = ?', late);
       // A photo another app deleted or restored keeps everything known about it (LIB-17).

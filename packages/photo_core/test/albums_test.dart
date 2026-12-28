@@ -265,13 +265,6 @@ void main() {
     expect(isFolderIn(folder('Pictures/Petshop'), folder('Pictures/Pets')), isFalse);
   });
 
-  test('GAL-37 the photos begin below a heading', () {
-    const grid = GridGeometry(width: 100, columns: 2, gap: 0, top: 30);
-    expect((grid.topOf(0), grid.topOf(2), grid.heightOf(4)), (30, 80, 130));
-    expect(grid.indexAt(x: 0, y: 10, count: 4), 0);
-    expect(grid.indexAt(x: 60, y: 85, count: 4), 3);
-  });
-
   test('COL-8, ALB-3 a saved album is sorted among the folders and can move to "Frequently used"', () {
     const id = SavedAlbumId(volume: 'primary', path: 'DCIM/Camera/Best.spalbum');
     const saved = SavedAlbum(id: id, filter: PhotoFilter(minRating: 5), order: SortOrder.initial, created: 7);

@@ -1,15 +1,15 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart' show NumberFormat;
+
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/gallery/fast_scroller.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/gallery/photo_grid.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/copy_or_move.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
@@ -34,8 +34,6 @@ class GalleryView extends StatefulWidget {
     required this.onFilter,
     required this.onSettings,
     required this.onAbout,
-    this.heading,
-    this.onBack,
     this.isPicking = false,
     super.key,
   });
@@ -76,12 +74,6 @@ class GalleryView extends StatefulWidget {
   /// Shown if there are no photos and none are being read.
   final Widget empty;
 
-  /// Name of what is shown, above the first row (GAL-37). The Camera tab has none.
-  final String? heading;
-
-  /// Leaves what is shown, with an arrow before [heading]. `null` if there is no arrow.
-  final VoidCallback? onBack;
-
   /// Whether a photo is chosen here, and nothing else is done with it.
   final bool isPicking;
 
@@ -90,9 +82,10 @@ class GalleryView extends StatefulWidget {
 }
 
 class _GalleryViewState extends State<GalleryView> {
-  final _scroll = ScrollController();
   double _width = 0;
-  double _height = 0;
+
+  /// Height of the part of the photos that no toolbar covers.
+  double _room = 0;
   PhotoId? _shownPhoto;
 
   @override
@@ -110,12 +103,13 @@ class _GalleryViewState extends State<GalleryView> {
     });
   }
 
+  ScrollController get _scroll => widget.controller.scroll;
+
   bool get _isPinned => PinnedScope.read(context)?.value ?? false;
 
   @override
   void dispose() {
     widget.controller.removeListener(_showLastViewed);
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -128,8 +122,7 @@ class _GalleryViewState extends State<GalleryView> {
     final index = list.ids.indexOf(id.value);
     if (index < 0) return;
     final grid = _grid(context);
-    final top = grid.topOf(index);
-    final room = _height - photoToolbarHeight - MediaQuery.paddingOf(context).bottom;
+    final (top, room) = (grid.topOf(index), _room);
     if (top >= _scroll.offset && top + grid.cell <= _scroll.offset + room) return;
     _scroll.jumpTo((top - (room - grid.cell) / 2).clamp(0, _scroll.position.maxScrollExtent));
   }
@@ -143,45 +136,7 @@ class _GalleryViewState extends State<GalleryView> {
     width: _width,
     columns: columnsFor(width: _width, cellWidth: widget.controller.cellWidth),
     gap: widget.settings.photoGap / MediaQuery.devicePixelRatioOf(context),
-    top: widget.heading == null ? 0 : _headingHeight(context),
   );
-
-  double _headingHeight(BuildContext context) {
-    final text = MediaQuery.textScalerOf(context).scale(Theme.of(context).textTheme.titleLarge?.fontSize ?? 22) * 1.4;
-    return math.max(24 + text, widget.onBack == null ? 0 : kMinInteractiveDimension);
-  }
-
-  Widget? _buildHeading(BuildContext context, int count) {
-    final heading = widget.heading;
-    if (heading == null) return null;
-    final number = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(count);
-    final onBack = widget.onBack;
-    return Container(
-      height: _headingHeight(context),
-      padding: EdgeInsetsDirectional.only(start: onBack == null ? 16 : 4, end: 16),
-      alignment: AlignmentDirectional.centerStart,
-      child: Row(
-        children: [
-          if (onBack != null)
-            IconButton(
-              tooltip: AppLocalizations.of(context).back,
-              onPressed: onBack,
-              icon: const Icon(Icons.arrow_back),
-            ),
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: _HeadingText(
-                name: heading,
-                number: number,
-                style: Theme.of(context).textTheme.titleLarge ?? const TextStyle(),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Future<String> _labelAt(double offset) async {
     final texts = AppLocalizations.of(context);
@@ -235,6 +190,16 @@ class _GalleryViewState extends State<GalleryView> {
     if (chosen == null) return;
     if (_scroll.hasClients) _scroll.jumpTo(0);
     await widget.controller.chooseOrder(chosen);
+  }
+
+  /// Asks whether the selected photos are copied or moved, and does it (SEL-7).
+  Future<void> _copyOrMove() async {
+    final chosen = await askCopyOrMove(context);
+    if (chosen == null || !mounted) return;
+    await switch (chosen) {
+      FolderTransfer.copy => _onSelection(widget.commands.copy),
+      FolderTransfer.move => _onSelection(widget.commands.move, endsAlways: true),
+    };
   }
 
   /// Runs a command on the selected photos and then ends the selection, if the user wants that (SEL-8).
@@ -337,8 +302,7 @@ class _GalleryViewState extends State<GalleryView> {
       final marks = widget.stars.ofAll(widget.controller.selectedPhotos);
       return [
         _selectionButton(Icons.share_outlined, texts.share, widget.commands.share),
-        _selectionButton(Icons.copy_outlined, texts.copyTo, widget.commands.copy),
-        _selectionButton(Icons.drive_file_move_outlined, texts.moveTo, widget.commands.move, endsAlways: true),
+        ToolbarButton(icon: copyOrMoveIcon, label: texts.copyOrMove, onPressed: () => unawaited(_copyOrMove())),
         _selectionButton(Icons.delete_outline, texts.delete, widget.commands.delete, endsAlways: true),
         ToolbarButton(
           picture: StarIcon(marks: marks),
@@ -411,96 +375,44 @@ class _GalleryViewState extends State<GalleryView> {
       }
       if (list == null) return const SizedBox.shrink();
       if (list.isEmpty) {
-        if (widget.controller.isReading && widget.heading == null) return const _Reading();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ?_buildHeading(context, 0),
-            Expanded(child: widget.empty),
-          ],
-        );
+        // Only at the first start, and it opens on the photos of the camera.
+        final isFirst = widget.controller.isReading && widget.controller.source is CameraPhotos;
+        return isFirst ? const _Reading() : widget.empty;
       }
-      final bottom = photoToolbarHeight + MediaQuery.paddingOf(context).bottom;
-      return LayoutBuilder(
-        builder: (context, box) {
-          _width = box.maxWidth;
-          _height = box.maxHeight;
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: FastScroller(
-                  scroll: _scroll,
-                  labelAt: _labelAt,
-                  bottomPadding: bottom,
-                  child: PhotoGrid(
-                    controller: widget.controller,
-                    photos: widget.photos,
-                    list: list,
-                    scroll: _scroll,
-                    bottomPadding: bottom,
-                    gap: _grid(context).gap,
-                    headingHeight: _grid(context).top,
-                    heading: _buildHeading(context, list.length),
-                    stars: widget.stars,
-                    onTap: _onTap,
-                    onLongPress: _onLongPress,
-                    showsStars: !widget.isPicking,
-                    hasActiveStars: !PinnedScope.of(context),
-                    onStar: (id) => unawaited(widget.commands.toggleFavourite(context, [id])),
-                    onStarLongPress: (id) => unawaited(widget.commands.setTags(context, [id])),
-                  ),
-                ),
+      return ToolbarLayout(
+        toolbar: (context, {required isVertical}) => ListenableBuilder(
+          listenable: widget.stars,
+          builder: (context, _) => PhotoToolbar(isVertical: isVertical, buttons: _buildButtons(texts)),
+        ),
+        builder: (context, bottomPadding) => LayoutBuilder(
+          builder: (context, box) {
+            _width = box.maxWidth;
+            _room = box.maxHeight - bottomPadding;
+            return FastScroller(
+              scroll: _scroll,
+              labelAt: _labelAt,
+              bottomPadding: bottomPadding,
+              child: PhotoGrid(
+                controller: widget.controller,
+                photos: widget.photos,
+                list: list,
+                scroll: _scroll,
+                bottomPadding: bottomPadding,
+                gap: _grid(context).gap,
+                stars: widget.stars,
+                onTap: _onTap,
+                onLongPress: _onLongPress,
+                showsStars: !widget.isPicking,
+                hasActiveStars: !PinnedScope.of(context),
+                onStar: (id) => unawaited(widget.commands.toggleFavourite(context, [id])),
+                onStarLongPress: (id) => unawaited(widget.commands.setTags(context, [id])),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: ListenableBuilder(
-                  listenable: widget.stars,
-                  builder: (context, _) => PhotoToolbar(buttons: _buildButtons(texts)),
-                ),
-              ),
-            ],
-          );
-        },
+            );
+          },
+        ),
       );
     },
   );
-}
-
-/// Name and number of what is shown. A long name is shortened, the number never.
-class _HeadingText extends StatelessWidget {
-  const _HeadingText({required this.name, required this.number, required this.style});
-
-  final String name;
-  final String number;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    final whole = AppLocalizations.of(context).albumHeading(name, number);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final painter = TextPainter(
-          text: TextSpan(text: whole, style: style),
-          maxLines: 1,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout(maxWidth: box.maxWidth);
-        final isLong = painter.didExceedMaxLines;
-        painter.dispose();
-        if (!isLong) return Text(whole, style: style, maxLines: 1);
-        return Row(
-          children: [
-            Flexible(
-              child: Text(name, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            Text(' ($number)', style: style, maxLines: 1),
-          ],
-        );
-      },
-    );
-  }
 }
 
 /// Shown on first start until the first photos are known (STA-2).

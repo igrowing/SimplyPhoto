@@ -11,8 +11,14 @@ class FolderChanges {
   final AppSettings _settings;
 
   /// Gives [folder] another name or path. Throws a [FolderException].
-  Future<PhotoFolder> rename(PhotoFolder folder, String text) async {
-    final renamed = await _photos.renameFolder(folder, text);
+  Future<PhotoFolder> rename(PhotoFolder folder, String text) async =>
+      _follow(folder, await _photos.renameFolder(folder, text));
+
+  /// Moves [folder] with everything in it into [parent] on the same volume (OPS-25). Throws a [FolderException].
+  Future<PhotoFolder> moveInto(PhotoFolder parent, PhotoFolder folder) async =>
+      _follow(folder, await _photos.moveFolderInto(parent, folder));
+
+  Future<PhotoFolder> _follow(PhotoFolder folder, PhotoFolder renamed) async {
     await (
       _settings.setLibrary(_settings.library.renamed(folder, renamed)),
       _settings.setAlbums(_settings.albums.renamed(folder, renamed)),

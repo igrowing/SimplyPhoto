@@ -52,6 +52,7 @@ void main() {
 
     test('VIE-22 shows a photo or a video', () {
       expect((view(file('a.jpg')) as ViewPhoto).kind, PhotoKind.image);
+      expect(view(file('a.djvu', type: 'image/vnd.djvu')), isNot(isA<ViewPhoto>()), reason: 'LIB-23');
       expect((view(file('a', type: 'video/mp4')) as ViewPhoto).kind, PhotoKind.video);
     });
 

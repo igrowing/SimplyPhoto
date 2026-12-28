@@ -4,6 +4,7 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
+import 'package:simplyphoto/shared/selected_mark.dart';
 
 /// Space between tiles. The setting for photos does not apply (COL-2).
 const double _tileGap = 8;
@@ -19,8 +20,6 @@ List<Widget> albumPart(
   required double width,
   required Widget Function(BuildContext context, Album album, double side) tile,
 }) {
-  final columns = columnsFor(width: width, cellWidth: _tileWidth);
-  final side = (width - (columns - 1) * _tileGap) / columns;
   return [
     SliverToBoxAdapter(
       child: Padding(
@@ -28,17 +27,51 @@ List<Widget> albumPart(
         child: Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
       ),
     ),
-    SliverGrid.builder(
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        mainAxisSpacing: _tileGap,
-        crossAxisSpacing: _tileGap,
-      ),
-      itemCount: albums.length,
-      itemBuilder: (context, index) =>
-          Builder(key: ValueKey(albums[index].id.key), builder: (context) => tile(context, albums[index], side)),
-    ),
+    _tiles(albums, width, tile),
   ];
+}
+
+Widget _tiles(List<Album> albums, double width, Widget Function(BuildContext context, Album album, double side) tile) {
+  final columns = columnsFor(width: width, cellWidth: _tileWidth);
+  final side = (width - (columns - 1) * _tileGap) / columns;
+  return SliverGrid.builder(
+    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      mainAxisSpacing: _tileGap,
+      crossAxisSpacing: _tileGap,
+    ),
+    itemCount: albums.length,
+    itemBuilder: (context, index) =>
+        Builder(key: ValueKey(albums[index].id.key), builder: (context) => tile(context, albums[index], side)),
+  );
+}
+
+/// Albums that a search found, without parts (SEA-20).
+class FoundAlbums extends StatelessWidget {
+  /// Shows the tiles of [albums].
+  const FoundAlbums({required this.albums, required this.photos, required this.onTap, super.key});
+
+  /// The albums.
+  final List<Album> albums;
+
+  /// Where previews come from.
+  final PhotoRepository photos;
+
+  /// Called with the album the user tapped.
+  final ValueChanged<Album> onTap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => CustomScrollView(
+      slivers: [
+        _tiles(
+          albums,
+          box.maxWidth,
+          (context, album, side) => AlbumTile(album: album, photos: photos, side: side, onTap: () => onTap(album)),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The square picture of an album with its name and number (COL-3, COL-4).
@@ -63,13 +96,13 @@ class AlbumTile extends StatelessWidget {
   /// Width and height.
   final double side;
 
-  /// Opens the album.
+  /// Opens the album, or selects it.
   final VoidCallback onTap;
 
-  /// Opens its menu.
+  /// Starts selecting.
   final VoidCallback? onLongPress;
 
-  /// Whether it is chosen. Then it has a frame and a check mark.
+  /// Whether it is selected. Then it has the same mark as a selected photo.
   final bool isSelected;
 
   static const _shade = Color(0xA6000000);
@@ -135,35 +168,12 @@ class AlbumTile extends StatelessWidget {
               ),
             ],
           ),
-          if (isSelected) const _Chosen(),
+          if (isSelected) const SelectedMark(),
           Material(
             type: MaterialType.transparency,
             child: InkWell(onTap: onTap, onLongPress: onLongPress),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// The frame and check mark of a chosen tile.
-class _Chosen extends StatelessWidget {
-  const _Chosen();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(border: Border.all(color: colors.primary, width: 4)),
-      child: Align(
-        alignment: AlignmentDirectional.topEnd,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: colors.primary, shape: BoxShape.circle),
-            child: Icon(Icons.check, size: 32, color: colors.onPrimary),
-          ),
-        ),
       ),
     );
   }

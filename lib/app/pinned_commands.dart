@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/shared/copy_or_move.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 
 /// [PhotoCommands] that do nothing while the app is pinned, whoever calls them (PIN-3, PIN-5).
@@ -40,6 +41,10 @@ class PinnedCommands implements PhotoCommands {
 
   @override
   Future<bool> move(BuildContext context, List<PhotoId> ids) => _unlessPinned(() => _commands.move(context, ids));
+
+  @override
+  Future<bool> transferAlbums(BuildContext context, List<Album> albums, FolderTransfer kind) =>
+      _unlessPinned(() => _commands.transferAlbums(context, albums, kind));
 
   @override
   Future<bool> rename(BuildContext context, PhotoId id) => _unlessPinned(() => _commands.rename(context, id));

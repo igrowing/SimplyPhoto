@@ -1043,9 +1043,37 @@ class LibraryRepository implements PhotoRepository {
   Future<PhotoFolder> renameFolder(PhotoFolder folder, String text) => _change(() async {
     final to = PhotoFolder(volume: folder.volume, path: renamedPath(folder, text), count: folder.count);
     if (to.path == folder.path) return to;
-    final (oldPath, newPath) = (await pathOf(folder), await pathOf(to));
     // Another case of the same name is the same folder.
-    if (to.key != folder.key && await isTaken(newPath)) throw const FolderException(FolderProblem.exists);
+    if (to.key != folder.key && await isTaken(await pathOf(to))) throw const FolderException(FolderProblem.exists);
+    return _moveFolder(folder, to);
+  });
+
+  @override
+  Future<PhotoFolder> freePlaceIn(
+    PhotoFolder parent,
+    PhotoFolder folder, {
+    Iterable<PhotoFolder> planned = const [],
+  }) async {
+    final wanted = folderInside(parent, folder);
+    final name = p.posix.basename(wanted.path);
+    final plannedKeys = {for (final other in planned) other.key};
+    var place = wanted;
+    for (var number = 1; plannedKeys.contains(place.key) || await isTaken(await pathOf(place)); number++) {
+      place = folderInside(parent, folder, name: '$name($number)');
+    }
+    return place;
+  }
+
+  @override
+  Future<PhotoFolder> moveFolderInto(PhotoFolder parent, PhotoFolder folder) => _change(() async {
+    if (parent.volume != folder.volume) throw const FolderException(FolderProblem.failed, 'Another storage');
+    if (folderInside(parent, folder).key == folder.key) return folder;
+    return _moveFolder(folder, await freePlaceIn(parent, folder));
+  });
+
+  /// Gives [folder] the path of [to] on the same volume, where nothing is yet.
+  Future<PhotoFolder> _moveFolder(PhotoFolder folder, PhotoFolder to) async {
+    final (oldPath, newPath) = (await pathOf(folder), await pathOf(to));
     await moveFolder(oldPath, newPath);
     try {
       await _db.writeTransaction((tx) async {
@@ -1065,7 +1093,7 @@ class LibraryRepository implements PhotoRepository {
     await _scan(changed: [newPath], gone: [oldPath]);
     _changes.add(null);
     return to;
-  });
+  }
 
   @override
   Future<bool> removeEmptyFolder(PhotoFolder folder) => _change(() async {

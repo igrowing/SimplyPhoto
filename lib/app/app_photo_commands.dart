@@ -14,6 +14,7 @@ import 'package:simplyphoto/features/tags/tag_picker_controller.dart';
 import 'package:simplyphoto/features/tags/tag_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/shared/copy_or_move.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/folder_commands.dart';
@@ -328,13 +329,17 @@ class AppPhotoCommands implements PhotoCommands {
   @override
   Future<bool> move(BuildContext context, List<PhotoId> ids) => _transfer(context, ids, isCopy: false);
 
-  Future<bool> _transfer(BuildContext context, List<PhotoId> ids, {required bool isCopy}) async {
-    if (ids.isEmpty) return false;
+  /// Asks for the folder photos or [albums] are copied or moved to. `null` if there is none.
+  Future<PhotoFolder?> _askDestination(
+    BuildContext context, {
+    required bool isCopy,
+    List<PhotoFolder> albums = const [],
+  }) async {
     final texts = AppLocalizations.of(context);
-    if (!await _mayChangeFiles(context) || !context.mounted) return false;
+    if (!await _mayChangeFiles(context) || !context.mounted) return null;
     final remembered = RememberedFolder(services.settings, 'files.destination');
     final last = await remembered.readChosen();
-    if (!context.mounted) return false;
+    if (!context.mounted) return null;
     final folder = await _open<PhotoFolder>(
       context,
       (context) => DestinationScreen(
@@ -342,12 +347,140 @@ class AppPhotoCommands implements PhotoCommands {
         settings: services.appSettings,
         title: isCopy ? texts.copyDestination : texts.moveDestination,
         last: last,
+        albums: albums,
       ),
     );
-    if (folder == null) return false;
-    await remembered.write(folder);
+    if (folder != null) await remembered.write(folder);
+    return folder;
+  }
+
+  static String _nameOf(PhotoFolder folder, AppLocalizations texts) =>
+      folder.path.isEmpty ? texts.internalStorage : folder.path.split('/').last;
+
+  @override
+  Future<bool> transferAlbums(BuildContext context, List<Album> albums, FolderTransfer kind) async {
+    final isCopy = kind == FolderTransfer.copy;
+    final texts = AppLocalizations.of(context);
+    // What lies in another chosen folder goes with it.
+    final chosen = [
+      for (final album in albums)
+        if (album.id case FolderAlbumId(:final folder)) folder,
+    ];
+    final folders = [
+      for (final folder in chosen)
+        if (!chosen.any((other) => other.key != folder.key && isFolderIn(folder, other))) folder,
+    ];
+    if (folders.isEmpty) return false;
+    final parent = await _askDestination(context, isCopy: isCopy, albums: folders);
+    if (parent == null || !context.mounted) return false;
+    final whole = [
+      for (final folder in folders)
+        if (!isCopy && folder.volume == parent.volume) folder,
+    ];
+    final changes = FolderChanges(photos: _photos, settings: services.appSettings);
+    try {
+      for (final folder in whole) {
+        await changes.moveInto(parent, folder);
+      }
+    } on FolderException catch (e, s) {
+      _log.warning('An album could not be moved', e, s);
+      if (context.mounted) _say(context, texts.folderFailed);
+      return false;
+    }
+    if (!context.mounted) return true;
+    final name = _nameOf(parent, texts);
+    if (whole.length == folders.length) {
+      _say(context, texts.albumsMoved(whole.length, name));
+      return true;
+    }
+    return _transferPhotosOf(context, folders.where((folder) => !whole.contains(folder)), parent, isCopy: isCopy);
+  }
+
+  /// Copies [folders] with their subfolders into [parent], photo by photo, or moves them so to another storage.
+  Future<bool> _transferPhotosOf(
+    BuildContext context,
+    Iterable<PhotoFolder> folders,
+    PhotoFolder parent, {
+    required bool isCopy,
+  }) async {
+    final texts = AppLocalizations.of(context);
+    final parts = <(PhotoFolder from, PhotoFolder to, List<PhotoId> ids)>[];
+    final places = <PhotoFolder>[];
+    try {
+      final known = await _photos.folders();
+      for (final folder in folders) {
+        final place = await _photos.freePlaceIn(parent, folder, planned: places);
+        places.add(place);
+        for (final below in known.where((other) => isFolderIn(other, folder))) {
+          final list = await _photos.photos(AlbumPhotos(FolderAlbumId(below)), SortOrder.initial);
+          parts.add((below, movedFolder(below, from: folder, to: place), [for (final id in list.ids) PhotoId(id)]));
+        }
+      }
+    } on Exception catch (e, s) {
+      _log.severe('The photos of an album could not be read', e, s);
+      if (context.mounted) _say(context, texts.folderFailed);
+      return false;
+    }
     if (!context.mounted) return false;
-    final name = folder.path.isEmpty ? texts.internalStorage : folder.path.split('/').last;
+    final ids = [for (final (_, _, ids) in parts) ...ids];
+    if (ids.isEmpty) {
+      _say(context, texts.nothingToShow);
+      return false;
+    }
+    return _tasks.begin(
+      context,
+      ids,
+      title: isCopy ? texts.copyingPhotos : texts.movingPhotos,
+      everyFormat: !isCopy,
+      work: ({required onProgress, required isCancelled}) async {
+        var (before, done) = (0, 0);
+        final failures = <PhotoFailure>[];
+        for (final (_, to, ids) in parts) {
+          if (isCancelled()) break;
+          void progress(int count) => onProgress(before + count);
+          final report = isCopy
+              ? await _photos.copyPhotos(ids, to, onProgress: progress, isCancelled: isCancelled)
+              : await _photos.movePhotos(ids, to, onProgress: progress, isCancelled: isCancelled);
+          before += ids.length;
+          done += report.done;
+          failures.addAll(report.failures);
+        }
+        return ChangeReport(done: done, total: ids.length, failures: failures);
+      },
+      after: isCopy ? null : (report) => _removeEmptied([for (final (from, _, _) in parts) from]),
+      message: _transferMessage(texts, _nameOf(parent, texts), isCopy: isCopy),
+    );
+  }
+
+  /// Removes the folders all photos were moved out of. One with other files stays.
+  Future<void> _removeEmptied(List<PhotoFolder> folders) async {
+    for (final folder in [...folders]..sort((a, b) => b.path.length.compareTo(a.path.length))) {
+      try {
+        await _photos.removeEmptyFolder(folder);
+      } on FolderException catch (e, s) {
+        // Its photos are where the user wants them.
+        _log.warning('An emptied folder could not be removed', e, s);
+      }
+    }
+  }
+
+  static String? Function(ChangeReport report) _transferMessage(
+    AppLocalizations texts,
+    String name, {
+    required bool isCopy,
+  }) =>
+      (report) => _messageOf(
+        report,
+        texts,
+        all: (count) => isCopy ? texts.photosCopied(count, name) : texts.photosMoved(count, name),
+        some: isCopy ? texts.photosCopiedOf : texts.photosMovedOf,
+      );
+
+  Future<bool> _transfer(BuildContext context, List<PhotoId> ids, {required bool isCopy}) async {
+    if (ids.isEmpty) return false;
+    final texts = AppLocalizations.of(context);
+    final folder = await _askDestination(context, isCopy: isCopy);
+    if (folder == null || !context.mounted) return false;
     return _tasks.begin(
       context,
       ids,
@@ -357,12 +490,7 @@ class AppPhotoCommands implements PhotoCommands {
       work: ({required onProgress, required isCancelled}) => isCopy
           ? _photos.copyPhotos(ids, folder, onProgress: onProgress, isCancelled: isCancelled)
           : _photos.movePhotos(ids, folder, onProgress: onProgress, isCancelled: isCancelled),
-      message: (report) => _messageOf(
-        report,
-        texts,
-        all: (count) => isCopy ? texts.photosCopied(count, name) : texts.photosMoved(count, name),
-        some: isCopy ? texts.photosCopiedOf : texts.photosMovedOf,
-      ),
+      message: _transferMessage(texts, _nameOf(folder, texts), isCopy: isCopy),
     );
   }
 

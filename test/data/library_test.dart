@@ -109,6 +109,17 @@ void main() {
     expect((await db.get('SELECT count(*) AS n FROM photo'))['n'], 0);
   });
 
+  test('LIB-23 documents that the system calls images are not in the library', () async {
+    index.rows = [
+      mediaRow(1, 'Download/book.djvu', mimeType: 'image/vnd.djvu'),
+      mediaRow(2, 'Download/BOOK.DJV'),
+      mediaRow(3, 'Download/book', mimeType: 'image/x-djvu'),
+      mediaRow(4, 'Download/a.jpg'),
+    ];
+    await updater.update();
+    expect([for (final row in await db.getAll('SELECT path FROM photo')) row['path']], ['Download/a.jpg']);
+  });
+
   test('LIB-11, LIB-12 the photo decides about its date, not the media index', () async {
     index.rows = [
       mediaRow(1, 'DCIM/Camera/none.jpg', taken: 1700000000000),
@@ -454,6 +465,44 @@ void main() {
       });
       expect(File(p.join(storage.path, 'Pictures/Animals/Birds/b.jpg')).existsSync(), isTrue);
       expect(index.scans, hasLength(1));
+    });
+
+    test('OPS-25 an album moves with its subfolders into another one, and stays the same album', () async {
+      await fill(['Pictures/Flowers/a.jpg', 'Pictures/Flowers/Roses/b.jpg', 'Pictures/Pets/c.jpg']);
+      await db.execute('UPDATE photo SET rating = 4');
+      followDisk();
+      final (flowers, pets) = (at('Pictures/Flowers'), at('Pictures/Pets'));
+      final moved = await photos.moveFolderInto(pets, flowers);
+      expect(moved.path, 'Pictures/Pets/Flowers');
+      await updater.update();
+      expect(await namesOf(FolderAlbumId(moved)), ['a.jpg']);
+      expect(await namesOf(FolderAlbumId(at('Pictures/Pets/Flowers/Roses'))), ['b.jpg']);
+      expect(await namesOf(FolderAlbumId(pets)), ['c.jpg']);
+      expect((await db.get('SELECT count(*) AS n FROM photo WHERE rating = 4'))['n'], 3);
+      // It is there already.
+      expect((await photos.moveFolderInto(pets, moved)).path, moved.path);
+      // And back.
+      expect((await photos.moveFolderInto(at('Pictures'), moved)).path, 'Pictures/Flowers');
+      expect(File(p.join(storage.path, 'Pictures/Flowers/Roses/b.jpg')).existsSync(), isTrue);
+    });
+
+    test('OPS-25, OPS-3 a folder of the same name is neither overwritten nor mixed with the moved one', () async {
+      await fill(['Pictures/Flowers/a.jpg', 'Pictures/Pets/Flowers/a.jpg']);
+      followDisk();
+      final (flowers, pets) = (at('Pictures/Flowers'), at('Pictures/Pets'));
+      expect((await photos.freePlaceIn(pets, flowers)).path, 'Pictures/Pets/Flowers(1)');
+      final first = await photos.freePlaceIn(pets, flowers);
+      final second = await photos.freePlaceIn(pets, flowers, planned: [first]);
+      expect(second.path, 'Pictures/Pets/Flowers(2)', reason: 'two albums of the same name, copied together');
+      expect((await photos.moveFolderInto(pets, flowers)).path, 'Pictures/Pets/Flowers(1)');
+      for (final name in ['Flowers', 'Flowers(1)']) {
+        expect(File(p.join(storage.path, 'Pictures/Pets/$name/a.jpg')).existsSync(), isTrue);
+      }
+      await expectLater(
+        photos.moveFolderInto(at('Pictures/Pets/Flowers'), pets),
+        refuses(FolderProblem.name),
+        reason: 'into itself',
+      );
     });
 
     test('13.2 a folder can get another case or a path', () async {

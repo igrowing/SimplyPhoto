@@ -191,6 +191,63 @@ void main() {
     expect(isOpen, findsNothing);
   });
 
+  testWidgets('VIE-30 a floating arrow comes and goes with the toolbar and leads back to the gallery', (tester) async {
+    await open(tester);
+    final back = find.byKey(const ValueKey('viewer-back'));
+    expect(tester.getTopLeft(back), const Offset(4, 4));
+    expect(back.hitTestable(), findsOneWidget);
+    await tester.tapAt(const Offset(200, 400));
+    await settle(tester);
+    expect(isToolbarShown(tester), isFalse);
+    expect(back.hitTestable(), findsNothing);
+    await tester.tapAt(const Offset(200, 400));
+    await settle(tester);
+    await tester.tap(back);
+    await settle(tester);
+    expect(isOpen, findsNothing);
+  });
+
+  testWidgets('DET-13 the small arrow before the path closes the details only', (tester) async {
+    await open(tester);
+    await drag(tester, const Offset(0, 100));
+    final back = find.byKey(const ValueKey('viewer-back'));
+    expect(back.hitTestable(), findsNothing);
+    final arrow = find.byTooltip('Close details');
+    final (place, path) = (tester.getRect(arrow), tester.getRect(detail('DCIM/Camera/1.jpg')));
+    expect(path.left, inInclusiveRange(place.right, place.right + 8));
+    expect(path.center.dy, closeTo(place.center.dy, 1));
+    await tester.tap(arrow);
+    await settle(tester);
+    expect(find.byType(DetailsPanel), findsNothing);
+    expect(isOpen, findsOneWidget);
+    expect(back.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('DET-13, VIE-30 the floating arrow appears then, also when the toolbar had hidden itself', (
+    tester,
+  ) async {
+    await open(tester);
+    await drag(tester, const Offset(0, 100));
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Close details'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('viewer-back')).hitTestable(), findsOneWidget);
+    expect(find.text('Delete').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.text('Delete').hitTestable(), findsNothing);
+  });
+
+  testWidgets('NFR-18 a screen reader finds the small arrow at its own place', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester);
+    await drag(tester, const Offset(0, 100));
+    final node = tester.getSemantics(find.byTooltip('Close details'));
+    expect(node.rect.size, tester.getSize(find.byTooltip('Close details')));
+    semantics.dispose();
+  });
+
   testWidgets('NAV-2 Back closes the details first, DET-2 they are open again next time', (tester) async {
     await open(tester);
     await drag(tester, const Offset(0, 100));
@@ -364,7 +421,7 @@ void main() {
     await tester.tap(find.byTooltip('Play'));
     await settle(tester);
     expect(find.byKey(const ValueKey('moving picture')), findsOneWidget);
-    expect(find.byType(IconButton), findsNothing);
+    expect(find.byTooltip('Close video'), findsNothing);
     expect(isToolbarShown(tester), isFalse);
     await tester.tapAt(const Offset(200, 300));
     await settle(tester);
@@ -509,8 +566,10 @@ void main() {
     final file = tester.getRect(detail('DCIM/Camera/1.jpg'));
     // The tags have a row of their own.
     expect(tags.top, greaterThan(favourite.bottom));
-    expect((tags.left, tags.width), (file.left, file.width));
-    expect(tags.height, greaterThan(file.height));
+    expect((tags.left, tags.width), (12, 336));
+    // In the first row there is the arrow, too.
+    expect(file.left, tags.left + 48);
+    expect(tags.height, greaterThan(favourite.height));
     final taken = tester.getRect(detail('Taken 2017-04-19 17:01:16'));
     final place = tester.getRect(detail('35.500000, 138.750000'));
     expect([

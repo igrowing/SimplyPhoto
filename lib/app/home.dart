@@ -26,7 +26,7 @@ import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/settings/problem_reports_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
-import 'package:simplyphoto/shared/filter_text.dart';
+import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 
 /// Puts the features into the main screen and follows the life of the app.
@@ -105,14 +105,17 @@ class _HomeState extends State<Home> {
 
   /// Numbers behind the names of the tabs (TAB-9).
   final _counts = ValueNotifier<Map<MainTab, int>>(const {});
-  final _tabsWithResult = ValueNotifier<Set<MainTab>>(const {});
+
   final _selections = ValueNotifier<Map<MainTab, Selection>>(const {});
 
   /// A result has the order and cell size of the tab it is shown in (GAL-29).
   static String _settingsKeyOf(MainTab tab) => tab == MainTab.camera ? 'camera' : albumsSettingsKey;
 
-  /// The gallery of the album that is open now.
+  /// The gallery of the album that is open now. It comes and goes while the screen is being built.
   GalleryController? _albumGallery;
+
+  /// The same after that.
+  final _shownGallery = ValueNotifier<GalleryController?>(null);
 
   @override
   void initState() {
@@ -121,13 +124,9 @@ class _HomeState extends State<Home> {
     _camera
       ..addListener(_followSelections)
       ..addListener(_count);
-    _albums.addListener(_count);
-    _results.addListener(
-      () => _tabsWithResult.value = {
-        for (final tab in MainTab.values)
-          if (_results.of(tab).isNotEmpty) tab,
-      },
-    );
+    _albums
+      ..addListener(_count)
+      ..addListener(_followSelections);
     unawaited(_camera.load());
     unawaited(_albums.load());
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
@@ -162,6 +161,22 @@ class _HomeState extends State<Home> {
     _albumGallery = gallery;
     gallery?.addListener(_followSelections);
     _followSelections();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _shownGallery.value = _albumGallery;
+    });
+  }
+
+  Heading? _headingOf(BuildContext context, MainTab tab) {
+    final texts = AppLocalizations.of(context);
+    if (_results.of(tab).lastOrNull case final result?) {
+      return Heading(name: result.title(texts), content: result.gallery);
+    }
+    if (tab != MainTab.albums) return null;
+    if (_albums.opened case final album?) {
+      final gallery = _shownGallery.value;
+      return gallery == null ? null : Heading(name: albumName(album, texts), content: gallery);
+    }
+    return _albums.words.isEmpty ? null : Heading(name: texts.searchHeading(_albums.words), content: _albums);
   }
 
   /// The gallery at the bottom of [tab].
@@ -178,7 +193,9 @@ class _HomeState extends State<Home> {
     final next = {
       for (final tab in MainTab.values)
         if (_topGallery(tab) case final gallery? when gallery.isSelecting)
-          tab: Selection(count: gallery.selectedCount, onCancel: gallery.clearSelection),
+          tab: Selection(count: gallery.selectedCount, onCancel: gallery.clearSelection)
+        else if (tab == MainTab.albums && _topGallery(tab) == null && _albums.isSelecting)
+          tab: Selection(count: _albums.selectedCount, onCancel: _albums.clearSelection),
     };
     final isSame =
         next.length == _selections.value.length &&
@@ -194,14 +211,14 @@ class _HomeState extends State<Home> {
     _selections.value = next;
   }
 
-  /// Back and a tap on the name of the tab close the top-most thing first (NAV-2).
+  /// Back closes the top-most thing first (NAV-2).
   bool _leave(MainTab tab) {
     if (_topGallery(tab)?.clearSelection() ?? false) return true;
     if (_results.close(tab)) {
       _followOrder(tab);
       return true;
     }
-    return tab == MainTab.albums && _albums.close();
+    return tab == MainTab.albums && (_albums.close() || _albums.clearSelection() || _albums.endSearch());
   }
 
   /// The order may have been changed in a result that is closed now (GAL-29).
@@ -215,7 +232,12 @@ class _HomeState extends State<Home> {
   Future<void> _search(MainTab tab) async {
     final order = await _orderOf(tab);
     if (!mounted) return;
-    final text = await _views.search(context, initial: _results.searchOf(tab), order: order);
+    final searched = _results.searchOf(tab);
+    // Below a filter the albums found could not be seen.
+    final hasAlbums = tab == MainTab.albums && _albums.opened == null && _results.filterOf(tab).isEmpty;
+    final text = hasAlbums
+        ? await _views.searchAlbums(context, _albums, photosFor: searched, order: order)
+        : await _views.search(context, initial: searched, order: order);
     if (text == null || !mounted) return;
     _results.search(tab, text);
     _followOrder(tab);
@@ -293,7 +315,7 @@ class _HomeState extends State<Home> {
     _lifecycle.dispose();
     _requests.dispose();
     _results.dispose();
-    _tabsWithResult.dispose();
+    _shownGallery.dispose();
     _counts.dispose();
     _tab.dispose();
     _camera.dispose();
@@ -306,18 +328,17 @@ class _HomeState extends State<Home> {
   Widget _buildNoAccess() => NoAccessView(onAsk: () => unawaited(_access.ask(_explainAllFiles)));
 
   Widget _buildResult(MainTab tab, TabResult result, AppLocalizations texts) {
-    final TabResult(:gallery, :filter, :isSearch) = result;
-    final conditions = isSearch ? filter.words : describeFilter(filter, texts);
+    final TabResult(:gallery, :isSearch) = result;
     void change() => unawaited(isSearch ? _search(tab) : _filter(tab));
     return _views.buildGallery(
       context,
       gallery,
-      heading: isSearch ? texts.searchHeading(conditions) : texts.filterHeading(conditions),
+
       onSearch: () => unawaited(_search(tab)),
       onFilter: () => unawaited(_filter(tab)),
       empty: MessageView(
         icon: Icons.search_off,
-        text: texts.nothingFound(conditions),
+        text: texts.nothingFound(result.conditions(texts)),
         action: isSearch ? texts.changeSearch : texts.changeFilter,
         onAction: change,
       ),
@@ -333,7 +354,8 @@ class _HomeState extends State<Home> {
         child: MainScreen(
           selections: _selections,
           counts: _counts,
-          results: _tabsWithResult,
+          headingOf: _headingOf,
+          headings: Listenable.merge([_results, _albums, _shownGallery]),
           restingTab: _tab,
           onLeave: _leave,
           builder: (context, tab, showTab) => ListenableBuilder(
@@ -384,12 +406,13 @@ class _HomeState extends State<Home> {
                     startOrder: startOrder,
                     settingsKey: albumsSettingsKey,
                   ),
-                  onGallery: _setAlbumGallery,
-                  builder: (context, gallery, heading, empty) => _views.buildGallery(
+                  onShown: _setAlbumGallery,
+                  onGone: (gallery) {
+                    if (gallery == _albumGallery) _setAlbumGallery(null);
+                  },
+                  builder: (context, gallery, empty) => _views.buildGallery(
                     context,
                     gallery,
-                    heading: heading,
-                    onBack: () => _leave(tab),
                     onSearch: () => unawaited(_search(tab)),
                     onFilter: () => unawaited(_filter(tab)),
                     empty: empty,

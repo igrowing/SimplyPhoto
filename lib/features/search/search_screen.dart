@@ -30,8 +30,55 @@ typedef FoundPhotoOpener = void Function(
   required Object scope,
 });
 
-/// Finds photos by words (8). Returns the text to show as a gallery, an empty one to end the search (SEA-17), and
-/// `null` if the user went back.
+/// What the user searched for.
+sealed class SearchAnswer {
+  const SearchAnswer();
+}
+
+/// Photos that fit [text]. An empty text ends the search (SEA-17).
+final class PhotosSearched extends SearchAnswer {
+  /// Creates it.
+  const PhotosSearched(this.text);
+
+  /// The words.
+  final String text;
+}
+
+/// Albums with [text] in their name (SEA-20). An empty text ends the search.
+final class AlbumsSearched extends SearchAnswer {
+  /// Creates it.
+  const AlbumsSearched(this.text);
+
+  /// Parts of the name.
+  final String text;
+}
+
+/// One album that was tapped in the preview.
+final class AlbumFound extends SearchAnswer {
+  /// Creates it.
+  const AlbumFound(this.album);
+
+  /// The album.
+  final Album album;
+}
+
+/// Finds albums by their names, for the Albums tab (SEA-20).
+class AlbumSearch {
+  /// Creates it.
+  const AlbumSearch({required this.find, required this.build, this.isActive = false});
+
+  /// The albums with the text in their name.
+  final List<Album> Function(String text) find;
+
+  /// Shows albums as tiles.
+  final Widget Function(BuildContext context, List<Album> albums, ValueChanged<Album> onTap) build;
+
+  /// Whether the active search is one for albums.
+  final bool isActive;
+}
+
+/// Finds photos by words (8), and albums by their names where these are shown. Returns a [SearchAnswer], or `null` if
+/// the user went back.
 class SearchScreen extends StatefulWidget {
   /// Creates the screen.
   const SearchScreen({
@@ -41,6 +88,7 @@ class SearchScreen extends StatefulWidget {
     required this.order,
     this.onOpen,
     this.initial = '',
+    this.albums,
     super.key,
   });
 
@@ -59,6 +107,9 @@ class SearchScreen extends StatefulWidget {
   /// Text of the active search.
   final String initial;
 
+  /// Finds albums if the user asks for that. `null` where there are none.
+  final AlbumSearch? albums;
+
   /// Opens a photo of the preview (SEA-14). While a photo is chosen for something there is none, and the tap shows all
   /// photos found (GAL-8).
   final FoundPhotoOpener? onOpen;
@@ -75,6 +126,7 @@ class _SearchScreenState extends State<SearchScreen> {
     initial: widget.initial,
   );
   final _focus = FocusNode();
+  late bool _onlyAlbums = widget.albums?.isActive ?? false;
 
   @override
   void dispose() {
@@ -83,11 +135,21 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
+  /// The albums found, `null` if photos are searched for.
+  List<Album>? get _albums => _onlyAlbums ? widget.albums?.find(_controller.query) : null;
+
+  bool get _isNothingFound => _albums?.isEmpty ?? _controller.isNothingFound;
+
   Future<void> _finish() async {
-    if (_controller.isNothingFound) return;
+    if (_isNothingFound) return;
     final query = _controller.query;
     unawaited(widget.histories.add(searchHistory, query));
-    Navigator.pop(context, query);
+    Navigator.pop<SearchAnswer>(context, _onlyAlbums ? AlbumsSearched(query) : PhotosSearched(query));
+  }
+
+  void _openAlbum(Album album) {
+    unawaited(widget.histories.add(searchHistory, _controller.query));
+    Navigator.pop<SearchAnswer>(context, AlbumFound(album));
   }
 
   Future<void> _chooseEarlier() async {
@@ -116,7 +178,7 @@ class _SearchScreenState extends State<SearchScreen> {
     onSubmitted: (_) => unawaited(_finish()),
     decoration: InputDecoration(
       border: InputBorder.none,
-      hintText: texts.searchHint,
+      hintText: _onlyAlbums ? texts.albumNameHint : texts.searchHint,
       suffixIcon: _controller.text.text.isEmpty
           ? null
           : IconButton(
@@ -129,6 +191,15 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
     ),
   );
+
+  Widget _buildAlbums(AlbumSearch search, List<Album> albums, AppLocalizations texts) => albums.isEmpty
+      ? Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(texts.nothingFound(_controller.query), textAlign: TextAlign.center),
+          ),
+        )
+      : Listener(onPointerDown: (_) => _focus.unfocus(), child: search.build(context, albums, _openAlbum));
 
   Widget _buildWords(AppLocalizations texts) {
     final words = _controller.suggestions;
@@ -244,9 +315,13 @@ class _SearchScreenState extends State<SearchScreen> {
     return ListenableBuilder(
       listenable: Listenable.merge([_controller, _controller.text]),
       builder: (context, _) {
-        final count = _controller.query.isNotEmpty && _controller.query == _controller.foundFor
-            ? _controller.found?.length
-            : null;
+        final (search, albums) = (widget.albums, _albums);
+        final count =
+            albums?.length ??
+            (_controller.query.isNotEmpty && _controller.query == _controller.foundFor
+                ? _controller.found?.length
+                : null);
+        final action = albums == null ? texts.searchAllWords : texts.searchAlbums;
         final (words, preview) = (_buildWords(texts), _buildPreview(texts));
         final hasPreview = _controller.found != null;
         return Scaffold(
@@ -265,18 +340,32 @@ class _SearchScreenState extends State<SearchScreen> {
             child: LayoutBuilder(
               builder: (context, whole) => Column(
                 children: [
-                  Expanded(
-                    child: LayoutBuilder(
-                      // Beside each other if there is more width than height (SEA-13).
-                      builder: (context, box) => Flex(
-                        direction: box.maxWidth > box.maxHeight * 1.2 ? Axis.horizontal : Axis.vertical,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(flex: 2, child: words),
-                          if (hasPreview) Expanded(flex: 3, child: preview),
-                        ],
-                      ),
+                  if (search != null)
+                    CheckboxListTile(
+                      value: _onlyAlbums,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(texts.onlyAlbumNames, style: Theme.of(context).textTheme.bodyLarge),
+                      onChanged: (value) {
+                        setState(() => _onlyAlbums = value ?? false);
+                        // The user goes on typing.
+                        _focus.requestFocus();
+                      },
                     ),
+                  Expanded(
+                    child: search != null && albums != null
+                        ? _buildAlbums(search, albums, texts)
+                        : LayoutBuilder(
+                            // Beside each other if there is more width than height (SEA-13).
+                            builder: (context, box) => Flex(
+                              direction: box.maxWidth > box.maxHeight * 1.2 ? Axis.horizontal : Axis.vertical,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(flex: 2, child: words),
+                                if (hasPreview) Expanded(flex: 3, child: preview),
+                              ],
+                            ),
+                          ),
                   ),
                   // Above a keyboard in landscape the words need the room, and the keyboard has a key for this.
                   if (whole.maxHeight >= _roomForButton)
@@ -285,12 +374,12 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: SizedBox(
                         width: double.infinity,
                         child: FilledButton(
-                          onPressed: _controller.isNothingFound ? null : () => unawaited(_finish()),
+                          onPressed: _isNothingFound ? null : () => unawaited(_finish()),
                           child: Text(
                             count == null
-                                ? texts.searchAllWords
+                                ? action
                                 : texts.albumHeading(
-                                    texts.searchAllWords,
+                                    action,
                                     NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag())
                                         .format(count),
                                   ),

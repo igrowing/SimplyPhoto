@@ -83,6 +83,18 @@ String renamedPath(PhotoFolder folder, String text) {
   return path;
 }
 
+/// The place of [folder] inside [parent], called [name] there or as before (`OPS-25`).
+///
+/// Throws a [FolderException] if [parent] is the folder itself or lies in it.
+PhotoFolder folderInside(PhotoFolder parent, PhotoFolder folder, {String? name}) {
+  if (folder.path.isEmpty || isFolderIn(parent, folder)) throw const FolderException(FolderProblem.name);
+  return PhotoFolder(
+    volume: parent.volume,
+    path: p.posix.join(parent.path, name ?? p.posix.basename(folder.path)),
+    count: folder.count,
+  );
+}
+
 /// Whether the folder can get another name. The root of a storage and the system's own folders cannot.
 bool canRenameFolder(PhotoFolder folder) =>
     folder.path.isNotEmpty && !_standardFolders.contains(folder.path.toLowerCase());

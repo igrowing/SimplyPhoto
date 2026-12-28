@@ -156,6 +156,11 @@ class ViewerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows the toolbar, and with it the arrow back (VIE-30), if it is hidden.
+  void showToolbar() {
+    if (!_isToolbarShown) toggleToolbar();
+  }
+
   /// Hides the toolbar, for a video or a slideshow.
   void hideToolbar() {
     _toolbarTimer?.cancel();

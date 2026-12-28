@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
-import 'package:simplyphoto/shared/album_name.dart';
+
 import 'package:simplyphoto/shared/message_view.dart';
 
 /// All albums share their order and size of the cells.
@@ -16,7 +16,8 @@ class OpenedAlbum extends StatefulWidget {
   const OpenedAlbum({
     required this.album,
     required this.createGallery,
-    required this.onGallery,
+    required this.onShown,
+    required this.onGone,
     required this.builder,
     super.key,
   });
@@ -27,11 +28,14 @@ class OpenedAlbum extends StatefulWidget {
   /// Creates the state of its gallery. A saved album has an order of its own (TAB-3).
   final GalleryController Function(PhotoSource source, SortOrder? startOrder) createGallery;
 
-  /// Called with the gallery when it is there, and with `null` when it goes.
-  final ValueChanged<GalleryController?> onGallery;
+  /// Called with the gallery when it is there.
+  final ValueChanged<GalleryController> onShown;
 
-  /// Builds the gallery with its heading and what it shows without photos.
-  final Widget Function(BuildContext context, GalleryController gallery, String heading, Widget empty) builder;
+  /// Called with the gallery when it goes. Another one may be there already.
+  final ValueChanged<GalleryController> onGone;
+
+  /// Builds the gallery with what it shows without photos.
+  final Widget Function(BuildContext context, GalleryController gallery, Widget empty) builder;
 
   @override
   State<OpenedAlbum> createState() => _OpenedAlbumState();
@@ -47,12 +51,12 @@ class _OpenedAlbumState extends State<OpenedAlbum> {
   void initState() {
     super.initState();
     unawaited(_gallery.load());
-    widget.onGallery(_gallery);
+    widget.onShown(_gallery);
   }
 
   @override
   void dispose() {
-    widget.onGallery(null);
+    widget.onGone(_gallery);
     _gallery.dispose();
     super.dispose();
   }
@@ -63,7 +67,6 @@ class _OpenedAlbumState extends State<OpenedAlbum> {
     return widget.builder(
       context,
       _gallery,
-      albumName(widget.album, texts),
       MessageView(
         icon: Icons.photo_album_outlined,
         text: widget.album.saved == null ? texts.emptyAlbum : texts.emptySavedAlbum,

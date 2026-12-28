@@ -6,6 +6,8 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/filter_screens.dart';
 import 'package:simplyphoto/app/gallery_screen.dart';
 import 'package:simplyphoto/app/services.dart';
+import 'package:simplyphoto/features/albums/album_tile.dart';
+import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/gallery/gallery_view.dart';
 import 'package:simplyphoto/features/map/map_picker_screen.dart';
@@ -13,6 +15,7 @@ import 'package:simplyphoto/features/map/map_view.dart';
 import 'package:simplyphoto/features/search/search_screen.dart';
 import 'package:simplyphoto/features/viewer/viewer_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_views.dart';
@@ -67,8 +70,6 @@ class AppPhotoViews implements PhotoViews {
     required VoidCallback onSearch,
     required VoidCallback onFilter,
     required Widget empty,
-    String? heading,
-    VoidCallback? onBack,
     ValueChanged<int>? onPicked,
   }) => GalleryView(
     controller: gallery,
@@ -76,8 +77,6 @@ class AppPhotoViews implements PhotoViews {
     settings: services.appSettings,
     stars: services.stars,
     commands: _commands(),
-    heading: heading,
-    onBack: onBack,
     isPicking: onPicked != null,
     onOpen: onPicked ?? (index) => openGalleryPhoto(context, gallery, index, isSlideshow: false),
     onSlideshow: (index) => openGalleryPhoto(context, gallery, index, isSlideshow: true),
@@ -151,13 +150,66 @@ class AppPhotoViews implements PhotoViews {
     ),
   );
 
-  /// Opens the search. Returns the text to search for, `null` if the user went back. While [isPicking] no photo opens.
+  /// Opens the search for photos. Returns the text to search for, `null` if the user went back. While [isPicking] no
+  /// photo opens.
   Future<String?> search(
     BuildContext context, {
     required String initial,
     required SortOrder order,
     bool isPicking = false,
-  }) => _push<String>(
+  }) async => switch (await _openSearch(context, initial: initial, order: order, isPicking: isPicking)) {
+    PhotosSearched(:final text) => text,
+    _ => null,
+  };
+
+  /// Opens the search from the tiles of [albums], where it can also find albums (SEA-20). [photosFor] is the text of
+  /// the active search for photos. What concerns albums is done here. Returns the text to search photos for.
+  Future<String?> searchAlbums(
+    BuildContext context,
+    AlbumsController albums, {
+    required String photosFor,
+    required SortOrder order,
+    bool isPicking = false,
+  }) async {
+    final texts = AppLocalizations.of(context);
+    String nameOf(Album album) => albumName(album, texts);
+    final isActive = albums.words.isNotEmpty && photosFor.isEmpty;
+    final answer = await _openSearch(
+      context,
+      initial: isActive ? albums.words : photosFor,
+      order: order,
+      isPicking: isPicking,
+      albums: AlbumSearch(
+        isActive: isActive,
+        find: (text) => [...?albums.board?.all.where((album) => isAlbumFound(nameOf(album), text))],
+        build: (context, found, onTap) => FoundAlbums(albums: found, photos: services.photos, onTap: onTap),
+      ),
+    );
+    switch (answer) {
+      case null:
+        return null;
+      case PhotosSearched(:final text):
+        albums.clearSelection();
+        return text;
+      case AlbumsSearched(:final text):
+        albums.search(text, nameOf: nameOf);
+        // Photos found before would lie above the albums.
+        return '';
+      case AlbumFound(:final album):
+        albums
+          ..endSearch()
+          ..open(album);
+        return '';
+    }
+  }
+
+  Future<SearchAnswer?> _openSearch(
+    BuildContext context, {
+    required String initial,
+    required SortOrder order,
+    required bool isPicking,
+    AlbumSearch? albums,
+  }) => _push<SearchAnswer>(
     context,
     (screen) => SearchScreen(
       photos: services.photos,
@@ -165,6 +217,7 @@ class AppPhotoViews implements PhotoViews {
       histories: services.histories,
       order: order,
       initial: initial,
+      albums: albums,
       onOpen: isPicking
           ? null
           : (list, index, {required source, required order, required scope}) =>

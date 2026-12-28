@@ -10,6 +10,9 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
+import 'package:simplyphoto/shared/photo_toolbar.dart';
+import 'package:simplyphoto/shared/selected_mark.dart';
+import 'package:simplyphoto/shared/top_line.dart';
 
 import '../../fakes.dart';
 
@@ -30,8 +33,7 @@ void main() {
     commands = FakeCommands();
   });
 
-  Widget gallery(GalleryController controller, {String? heading}) => GalleryView(
-    heading: heading,
+  Widget gallery(GalleryController controller) => GalleryView(
     controller: controller,
     photos: photos,
     settings: appSettings,
@@ -69,7 +71,14 @@ void main() {
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
           child: Directionality(textDirection: direction, child: child ?? const SizedBox()),
         ),
-        home: Scaffold(body: gallery(controller, heading: heading)),
+        home: Scaffold(
+          body: Column(
+            children: [
+              if (heading != null) HeadingLine(name: heading, content: controller, onBack: () => opened.add('back')),
+              Expanded(child: gallery(controller)),
+            ],
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -253,6 +262,32 @@ void main() {
     expect(find.text('empty'), findsOneWidget);
   });
 
+  testWidgets('3.6 the icons of the toolbar are in one line, also when a label needs two', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 700);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.bottomCenter,
+          child: PhotoToolbar(
+            buttons: [
+              for (final label in ['Date', 'Copy/Move it', 'More', 'Hide', 'Search', 'Share'])
+                ToolbarButton(icon: Icons.star, label: label, onPressed: () {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    final heights = {
+      for (final label in ['Date', 'Copy/Move it']) tester.getSize(find.text(label)).height,
+    };
+    expect(heights, hasLength(2), reason: 'one label needs two lines');
+    final icons = find.byIcon(Icons.star);
+    expect({for (var i = 0; i < 6; i++) tester.getTopLeft(icons.at(i)).dy}, hasLength(1));
+  });
+
   testWidgets('NFR-20 large text does not overflow', (tester) async {
     await open(tester, size: const Size(320, 480), textScale: 2);
     await tester.tap(find.text('Date'));
@@ -301,17 +336,79 @@ void main() {
     expect(gap(), 12);
   });
 
-  testWidgets('GAL-37 a heading with the number is above the photos and scrolls away with them', (tester) async {
-    await open(tester, heading: 'Pets', textScale: 1.5);
+  testWidgets('GAL-37 arrow, name and number stay above the photos, an arrow up leads to the first', (tester) async {
+    final controller = await open(tester, heading: 'Pets', textScale: 1.5);
     final heading = find.text('Pets (400)');
-    expect(heading, findsOneWidget);
-    expect(tester.getBottomLeft(heading).dy, lessThan(tester.getTopLeft(find.byType(PhotoPreview).first).dy));
+    final place = tester.getRect(heading);
+    expect(place.bottom, lessThan(tester.getTopLeft(find.byType(PhotoPreview).first).dy));
+    expect(find.byTooltip('To the beginning'), findsNothing);
     await tester.tap(find.text('Slideshow'));
     expect(opened, ['slideshow 0']);
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
     await tester.pumpAndSettle();
-    expect(heading, findsNothing);
+    expect(tester.getTopLeft(heading), place.topLeft);
+    final up = find.byTooltip('To the beginning');
+    expect(tester.getRect(up).right, greaterThan(390));
+    await tester.tap(up);
+    await tester.pumpAndSettle();
+    expect(controller.scroll.offset, 0);
+    expect(up, findsNothing);
+    await tester.tap(find.byTooltip('Back'));
+    expect(opened.last, 'back');
+  });
+
+  testWidgets('GAL-37 a long name is shortened, its number never', (tester) async {
+    await open(tester, heading: 'Pets of all my friends and neighbours in the old town');
+    expect(tester.getRect(find.text(' (400)')).right, lessThanOrEqualTo(400));
+  });
+
+  testWidgets('3.6 on a wide screen the toolbar is at the right, beside the photos', (tester) async {
+    await open(tester, size: const Size(800, 380));
+    final (toolbar, grid) = (tester.getRect(find.byType(PhotoToolbar)), tester.getRect(find.byType(PhotoGrid)));
+    expect((toolbar.top, toolbar.right, toolbar.bottom), (0, 800, 380));
+    expect((grid.right, grid.height), (toolbar.left, 380));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    // The phone is turned: the photos stay in view.
+    tester.view.physicalSize = const Size(380, 800);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(PhotoToolbar)).bottom, 800);
+    expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller?.offset, greaterThan(0));
+  });
+
+  testWidgets('3.6, NFR-17 with large text the buttons at the right can be scrolled', (tester) async {
+    final controller = await open(tester, size: const Size(800, 300), textScale: 2);
+    controller.toggleSelected(0);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.drag(find.byType(PhotoToolbar), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Select all'), findsOneWidget);
+  });
+
+  testWidgets('SEL-7 one button copies or moves, after a question', (tester) async {
+    final controller = await open(tester);
+    Future<void> choose(String answer) async {
+      controller.toggleSelected(1);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy/Move'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(answer));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Cancel');
+    expect(commands.calls, isEmpty);
+    expect(controller.isSelecting, isTrue);
+    controller.clearSelection();
+    await choose('Copy');
+    controller.clearSelection();
+    await choose('Move');
+    expect(commands.calls, ['copy 2', 'move 2']);
+    expect(controller.isSelecting, isFalse);
   });
 
   testWidgets('SEL-1 to SEL-5 a long press selects, more taps add, and the last one ends it', (tester) async {
@@ -413,6 +510,10 @@ void main() {
     ]) {
       if (!controller.isSelecting) {
         await tester.longPress(find.byKey(const ValueKey(2)));
+        await tester.pumpAndSettle();
+      }
+      if (label != 'Delete') {
+        await tester.tap(find.text('Copy/Move'));
         await tester.pumpAndSettle();
       }
       await tester.tap(find.text(label));

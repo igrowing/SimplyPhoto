@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
+import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/filter_text.dart';
 
 /// Photos found by a search or a filter, shown as a gallery above the content of a tab (GAL-37).
 class TabResult {
@@ -16,6 +18,13 @@ class TabResult {
 
   /// Whether it is a search. Otherwise it is a filter.
   final bool isSearch;
+
+  /// What was asked for, in words.
+  String conditions(AppLocalizations texts) => isSearch ? filter.words : describeFilter(filter, texts);
+
+  /// Its name in the line above it (GAL-37).
+  String title(AppLocalizations texts) =>
+      isSearch ? texts.searchHeading(conditions(texts)) : texts.filterHeading(conditions(texts));
 }
 
 /// The search and the filter that are active in each `Tab`, or in another place with a gallery. A search lies above the filter (GAL-30, GAL-31).

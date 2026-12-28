@@ -3,8 +3,53 @@ import 'package:flutter/material.dart';
 /// Height of [PhotoToolbar] without the system's area below it, for a normal text size.
 const double photoToolbarHeight = 64;
 
-/// The most a vertical [PhotoToolbar] takes, without the system's area beside it.
-const double verticalPhotoToolbarWidth = 112;
+/// Width of a vertical [PhotoToolbar], without the system's area beside it. Always the same, so that the photos beside
+/// it stay where they are when its buttons change.
+const double verticalPhotoToolbarWidth = 96;
+
+/// Whether toolbars lie at the right edge, where a screen that is wider than high has more room (3.6).
+bool isToolbarBeside(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width > size.height;
+}
+
+/// Lays a [toolbar] over the lower edge of a scrolling content, or beside it at the right edge (3.6).
+class ToolbarLayout extends StatelessWidget {
+  /// Creates the layout.
+  const ToolbarLayout({required this.toolbar, required this.builder, super.key});
+
+  /// Builds the toolbar.
+  final Widget Function(BuildContext context, {required bool isVertical}) toolbar;
+
+  /// Builds the content. Its end needs a room of `bottomPadding`, so that it can be scrolled above the toolbar.
+  final Widget Function(BuildContext context, double bottomPadding) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final isBeside = isToolbarBeside(context);
+    final padding = MediaQuery.paddingOf(context);
+    final width = verticalPhotoToolbarWidth + padding.right;
+    // The same widgets in both cases, so that the content keeps its state when the phone is turned.
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          top: 0,
+          right: isBeside ? width : 0,
+          bottom: 0,
+          child: builder(context, padding.bottom + (isBeside ? 0 : photoToolbarHeight)),
+        ),
+        Positioned(
+          left: isBeside ? null : 0,
+          top: isBeside ? 0 : null,
+          right: 0,
+          bottom: 0,
+          child: toolbar(context, isVertical: isBeside),
+        ),
+      ],
+    );
+  }
+}
 
 /// The half-transparent toolbar over an edge of the photos (6.5, 9.3).
 class PhotoToolbar extends StatelessWidget {
@@ -20,16 +65,36 @@ class PhotoToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
-    child: SafeArea(
-      top: isVertical,
-      left: !isVertical,
-      child: ConstrainedBox(
-        constraints: isVertical
-            ? const BoxConstraints(minWidth: photoToolbarHeight + 16, maxWidth: verticalPhotoToolbarWidth)
-            : const BoxConstraints(minHeight: photoToolbarHeight),
-        child: Flex(
-          direction: isVertical ? Axis.vertical : Axis.horizontal,
-          children: [for (final button in buttons) Expanded(child: button)],
+    child: SafeArea(top: isVertical, left: !isVertical, child: isVertical ? _buildColumn() : _buildRow()),
+  );
+
+  /// The icons stay in one line when some labels need two.
+  Widget _buildRow() => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: photoToolbarHeight),
+    child: Center(
+      heightFactor: 1,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [for (final button in buttons) Expanded(child: button)],
+      ),
+    ),
+  );
+
+  /// The buttons share the height. If it is too low for all, such as with large text, they can be scrolled.
+  Widget _buildColumn() => SizedBox(
+    width: verticalPhotoToolbarWidth,
+    child: LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        primary: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: IntrinsicHeight(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final button in buttons) Expanded(child: button)],
+            ),
+          ),
         ),
       ),
     ),

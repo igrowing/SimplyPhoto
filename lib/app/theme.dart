@@ -15,13 +15,12 @@ class MessagePlace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
     final theme = Theme.of(context);
     final messages = theme.snackBarTheme;
     final inset = messages.insetPadding ?? EdgeInsets.zero;
-    final right = size.width <= size.height
-        ? inset.right
-        : inset.right + verticalPhotoToolbarWidth + MediaQuery.paddingOf(context).right;
+    final right = isToolbarBeside(context)
+        ? inset.right + verticalPhotoToolbarWidth + MediaQuery.paddingOf(context).right
+        : inset.right;
     // Always a theme, so that the screens below keep their state when the phone is turned.
     return Theme(
       data: theme.copyWith(

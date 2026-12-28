@@ -10,6 +10,7 @@ import 'package:simplyphoto/shared/photo_hero.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/pinch_recognizer.dart';
+import 'package:simplyphoto/shared/selected_mark.dart';
 import 'package:simplyphoto/shared/star_icon.dart';
 import 'package:simplyphoto/shared/video_badge.dart';
 
@@ -30,8 +31,7 @@ class PhotoGrid extends StatefulWidget {
     required this.onStarLongPress,
     this.showsStars = true,
     this.hasActiveStars = true,
-    this.heading,
-    this.headingHeight = 0,
+
     super.key,
   });
 
@@ -73,12 +73,6 @@ class PhotoGrid extends StatefulWidget {
 
   /// Whether the stars can be tapped (GAL-14).
   final bool hasActiveStars;
-
-  /// Lies above the first row and scrolls away with the photos (GAL-37).
-  final Widget? heading;
-
-  /// Height of [heading], 0 without one.
-  final double headingHeight;
 
   @override
   State<PhotoGrid> createState() => _PhotoGridState();
@@ -135,7 +129,7 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
     final grid = _grid;
     if (pinch == null || grid == null) return;
     final columns = columnsAfterPinch(columns: pinch.columns, scale: pinch.scale);
-    final settled = GridGeometry(width: grid.width, columns: columns, gap: grid.gap, top: grid.top);
+    final settled = GridGeometry(width: grid.width, columns: columns, gap: grid.gap);
     _settleFrom = (pinch.cell * pinch.scale / settled.cell).clamp(0.5, 2);
     _settleFocus = pinch.focus;
     setState(() {
@@ -197,12 +191,7 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
       },
       child: LayoutBuilder(
         builder: (context, box) {
-          final grid = GridGeometry(
-            width: box.maxWidth,
-            columns: _columns(box.maxWidth, gap),
-            gap: gap,
-            top: widget.headingHeight,
-          );
+          final grid = GridGeometry(width: box.maxWidth, columns: _columns(box.maxWidth, gap), gap: gap);
           _keepPlace(grid, box.maxHeight);
           final list = widget.list;
           final pinch = _pinch;
@@ -220,7 +209,6 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
               controller: widget.scroll,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-                if (widget.heading case final heading?) SliverToBoxAdapter(child: heading),
                 SliverPadding(
                   padding: EdgeInsets.only(bottom: widget.bottomPadding),
                   sliver: SliverGrid.builder(
@@ -323,7 +311,7 @@ class _Cell extends StatelessWidget {
                   if (entry.kind == PhotoKind.video)
                     PositionedDirectional(top: 6, end: 6, child: VideoBadge(duration: isSmall ? null : entry.duration)),
                   if (time != null) PositionedDirectional(start: 4, bottom: 4, child: _TimeLeft(time)),
-                  if (isSelected) _SelectedMark(isSmall: isSmall),
+                  if (isSelected) SelectedMark(isSmall: isSmall),
                 ],
               ),
             ),
@@ -414,39 +402,4 @@ class _TimeLeft extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Frame and mark of a selected photo. The same in both themes, as it lies on photos (SEL-1).
-const selectionColor = Color(0xFF00C853);
-
-/// Marks a selected photo clearly, on light and on dark photos (SEL-1).
-class _SelectedMark extends StatelessWidget {
-  const _SelectedMark({required this.isSmall});
-
-  final bool isSmall;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: selectionColor.withValues(alpha: 0.2),
-        border: Border.all(color: selectionColor, width: isSmall ? 3 : 5),
-      ),
-      child: Align(
-        alignment: AlignmentDirectional.topStart,
-        child: Padding(
-          padding: EdgeInsets.all(isSmall ? 3 : 8),
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              color: selectionColor,
-              shape: BoxShape.circle,
-              // Keeps the mark apart from a photo of the same colour.
-              boxShadow: [BoxShadow(color: Color(0x99000000), blurRadius: 3)],
-            ),
-            child: Icon(Icons.check, size: isSmall ? 21 : 33, color: Colors.black),
-          ),
-        ),
-      ),
-    );
-  }
 }

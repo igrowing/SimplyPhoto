@@ -31,3 +31,25 @@ Future<T?> showMenuSheet<T>(
     ),
   ),
 );
+
+/// A line of [showMenuSheet] that closes it with a value. Greyed out unless it [isEnabled].
+class MenuChoice<T extends Object> extends StatelessWidget {
+  /// Creates the line.
+  const MenuChoice({required this.icon, required this.text, required this.value, this.isEnabled = true, super.key});
+
+  /// Picture before the text.
+  final IconData icon;
+
+  /// What it does.
+  final String text;
+
+  /// What the sheet returns. `null` if nothing is to be done.
+  final T? value;
+
+  /// Whether it can be chosen.
+  final bool isEnabled;
+
+  @override
+  Widget build(BuildContext context) =>
+      ListTile(leading: Icon(icon), title: Text(text), enabled: isEnabled, onTap: () => Navigator.pop(context, value));
+}

@@ -412,8 +412,15 @@ class AlbumBoard {
   /// "Other albums" (`COL-8`).
   final List<Album> other;
 
+  /// All albums in the order shown.
+  List<Album> get all => [...frequent, ...other];
+
   /// The album [id], or `null` if it has no tile.
-  Album? find(AlbumId id) => [...frequent, ...other].where((album) => album.id == id).firstOrNull;
+  Album? find(AlbumId id) => all.where((album) => album.id == id).firstOrNull;
+
+  /// Only the albums that fit [test].
+  AlbumBoard where(bool Function(Album album) test) =>
+      AlbumBoard(frequent: frequent.where(test).toList(), other: other.where(test).toList());
 }
 
 /// Puts the folders of the library into albums (3.4). [contents] holds no hidden folder.

@@ -52,6 +52,19 @@ List<FolderNode> buildFolderTree(Iterable<PhotoFolder> folders) {
   });
 }
 
+/// The folders above [folders] that have no photos of their own, such as `Pictures`, by path. An album can be moved
+/// into one of them (`FOL-16`).
+List<PhotoFolder> foldersAbove(Iterable<PhotoFolder> folders) {
+  final found = <PhotoFolder>[];
+  void collect(FolderNode node) {
+    if (node.own == 0 && node._children.isNotEmpty) found.add(node.folder);
+    node.children.forEach(collect);
+  }
+
+  buildFolderTree(folders).forEach(collect);
+  return found;
+}
+
 /// The nodes from a volume down to the folder at [path], as far as they exist.
 List<FolderNode> wayTo(List<FolderNode> volumes, {required String volume, required String path}) {
   FolderNode? find(Iterable<FolderNode> nodes, bool Function(FolderNode node) test) => nodes.where(test).firstOrNull;

@@ -24,7 +24,9 @@ import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/features/map/map_picker_screen.dart' show ChosenPoint;
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/message_view.dart';
+import 'package:simplyphoto/shared/top_line.dart';
 
 /// Lets the user choose photos or a position for another app (6.7).
 class PickHome extends StatefulWidget {
@@ -130,6 +132,7 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
   );
   late final AppLifecycleListener _lifecycle;
   GalleryController? _albumGallery;
+  final _shownGallery = ValueNotifier<GalleryController?>(null);
   Future<ChosenPoint?> Function()? _takePoint;
 
   GalleryController _createGallery(PhotoSource source, [SortOrder? startOrder]) => GalleryController(
@@ -163,6 +166,7 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
     _albums.dispose();
     _access.dispose();
     _picked.dispose();
+    _shownGallery.dispose();
     super.dispose();
   }
 
@@ -244,7 +248,10 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
         (_results.of(tab).lastOrNull?.gallery ?? (tab == MainTab.albums ? _albumGallery : _camera))?.order ??
         await GalleryController.rememberedOrder(widget.services.settings, _settingsKey);
     if (!mounted) return;
-    final text = await _views.search(context, initial: _results.searchOf(tab), order: order, isPicking: true);
+    final searched = _results.searchOf(tab);
+    final text = tab == MainTab.albums && _albums.opened == null
+        ? await _views.searchAlbums(context, _albums, photosFor: searched, order: order, isPicking: true)
+        : await _views.search(context, initial: searched, order: order, isPicking: true);
     if (text == null || !mounted) return;
     _results.search(tab, text);
     _followOrder(tab);
@@ -265,22 +272,36 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
       unawaited(widget.services.settings.write(_searchKey, ''));
       return;
     }
-    if (tab == MainTab.albums && _albums.close()) return;
+    if (tab == MainTab.albums && (_albums.close() || _albums.endSearch())) return;
     if (_tabs.index != 0) return _tabs.animateTo(0);
     unawaited(widget.services.requests.cancel());
   }
 
-  Widget _buildGallery(
-    MainTab tab,
-    GalleryController gallery, {
-    required Widget empty,
-    String? heading,
-    VoidCallback? onBack,
-  }) => _views.buildGallery(
+  void _setAlbumGallery(GalleryController? gallery) {
+    _albumGallery = gallery;
+    // It comes and goes while the screen is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _shownGallery.value = _albumGallery;
+    });
+  }
+
+  /// The line above what is open inside the tab, in place of the tabs (GAL-37).
+  Widget? _buildHeading(AppLocalizations texts) {
+    final (String, HeadedContent)? open = switch (_results.of(_tab).lastOrNull) {
+      final result? => (result.title(texts), result.gallery),
+      null when _tab != MainTab.albums => null,
+      null => switch ((_albums.opened, _shownGallery.value)) {
+        (final album?, final gallery?) => (albumName(album, texts), gallery),
+        (null, _) when _albums.words.isNotEmpty => (texts.searchHeading(_albums.words), _albums),
+        _ => null,
+      },
+    };
+    return open == null ? null : HeadingLine(name: open.$1, content: open.$2, onBack: _leave);
+  }
+
+  Widget _buildGallery(MainTab tab, GalleryController gallery, {required Widget empty}) => _views.buildGallery(
     context,
     gallery,
-    heading: heading,
-    onBack: onBack,
     onPicked: (index) => unawaited(_pick(gallery, index)),
     onSearch: () => unawaited(_search(tab)),
     onFilter: () {},
@@ -331,9 +352,11 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
         key: ValueKey((album.id.key, album.saved?.filter, album.saved?.order)),
         album: album,
         createGallery: _createGallery,
-        onGallery: (gallery) => _albumGallery = gallery,
-        builder: (context, gallery, heading, empty) =>
-            _buildGallery(tab, gallery, heading: heading, onBack: _leave, empty: empty),
+        onShown: _setAlbumGallery,
+        onGone: (gallery) {
+          if (gallery == _albumGallery) _setAlbumGallery(null);
+        },
+        builder: (context, gallery, empty) => _buildGallery(tab, gallery, empty: empty),
       ),
       empty: _buildEmpty(() => MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow)),
     ),
@@ -342,7 +365,6 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
   Widget _buildResult(MainTab tab, TabResult result, AppLocalizations texts) => _buildGallery(
     tab,
     result.gallery,
-    heading: texts.searchHeading(result.filter.words),
     empty: MessageView(
       icon: Icons.search_off,
       text: texts.nothingFound(result.filter.words),
@@ -387,6 +409,22 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
     },
   );
 
+  Widget _buildTabs(AppLocalizations texts) => TabBar(
+    controller: _tabs,
+    isScrollable: true,
+    tabAlignment: TabAlignment.start,
+    tabs: [
+      for (final tab in _shown)
+        Tab(
+          text: switch (tab) {
+            MainTab.camera => texts.tabCamera,
+            MainTab.albums => texts.tabAlbums,
+            MainTab.map => texts.tabMap,
+          },
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
@@ -400,50 +438,39 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
           resizeToAvoidBottomInset: false,
           body: SafeArea(
             bottom: false,
-            child: Column(
-              children: [
-                _buildTopLine(texts),
-                TabBar(
-                  controller: _tabs,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  tabs: [
-                    for (final tab in _shown)
-                      Tab(
-                        text: switch (tab) {
-                          MainTab.camera => texts.tabCamera,
-                          MainTab.albums => texts.tabAlbums,
-                          MainTab.map => texts.tabMap,
-                        },
-                      ),
-                  ],
-                ),
-                Expanded(
-                  child: ListenableBuilder(
-                    listenable: _tabs,
-                    builder: (context, _) => TabBarView(
-                      controller: _tabs,
-                      // A swipe on the map moves the map (TAB-2).
-                      physics: _tab == MainTab.map ? const NeverScrollableScrollPhysics() : null,
-                      children: [
-                        for (final tab in _shown)
-                          KeptTab(
-                            key: ValueKey(tab),
-                            child: ListenableBuilder(
-                              listenable: _results,
-                              builder: (context, content) => ResultLayers(
-                                results: _results.of(tab),
-                                builder: (result) => _buildResult(tab, result, texts),
-                                child: content ?? const SizedBox.shrink(),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_tabs, _results, _albums, _shownGallery]),
+              builder: (context, _) {
+                final heading = _buildHeading(texts);
+                return Column(
+                  children: [
+                    _buildTopLine(texts),
+                    heading ?? _buildTabs(texts),
+                    Expanded(
+                      child: TabBarView(
+                        controller: _tabs,
+                        // A swipe on the map moves the map (TAB-2). Without the tabs to be seen the tab stays.
+                        physics: _tab == MainTab.map || heading != null ? const NeverScrollableScrollPhysics() : null,
+                        children: [
+                          for (final tab in _shown)
+                            KeptTab(
+                              key: ValueKey(tab),
+                              child: ListenableBuilder(
+                                listenable: _results,
+                                builder: (context, content) => ResultLayers(
+                                  results: _results.of(tab),
+                                  builder: (result) => _buildResult(tab, result, texts),
+                                  child: content ?? const SizedBox.shrink(),
+                                ),
+                                child: _buildTab(tab, texts),
                               ),
-                              child: _buildTab(tab, texts),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),

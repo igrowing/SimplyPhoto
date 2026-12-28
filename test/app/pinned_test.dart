@@ -144,7 +144,9 @@ void main() {
     await tester.longPress(find.widgetWithText(AlbumTile, 'Pets'));
     await tester.pumpAndSettle();
     expect(menu(tester), isEmpty);
-    await tap(tester, find.byTooltip('More'));
+    expect(find.textContaining('selected'), findsNothing);
+    expect(buttons(tester), ['Date', 'More']);
+    await tap(tester, find.text('More'));
     expect(menu(tester), ['About/How-to', 'How to unpin']);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

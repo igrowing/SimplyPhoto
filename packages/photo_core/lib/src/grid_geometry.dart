@@ -23,7 +23,7 @@ int columnsAfterPinch({required int columns, required double scale}) {
 /// Where the square cells of a gallery lie.
 class GridGeometry {
   /// Creates the geometry of a grid with [columns] columns and [gap] between cells.
-  const GridGeometry({required this.width, required this.columns, required this.gap, this.top = 0});
+  const GridGeometry({required this.width, required this.columns, required this.gap});
 
   /// Width of the grid.
   final double width;
@@ -34,9 +34,6 @@ class GridGeometry {
   /// Space between cells, not at the edges (`GAL-1`).
   final double gap;
 
-  /// Room for a heading above the first row (`GAL-37`).
-  final double top;
-
   /// Width and height of a cell.
   double get cell => math.max(0, (width - gap * (columns - 1)) / columns);
 
@@ -46,13 +43,13 @@ class GridGeometry {
   /// The photo at horizontal position [x] and distance [y] from the top, for [count] photos.
   int indexAt({required double x, required double y, required int count}) {
     final column = (x / rowExtent).floor().clamp(0, columns - 1);
-    final row = math.max(0, ((y - top) / rowExtent).floor());
+    final row = math.max(0, (y / rowExtent).floor());
     return (row * columns + column).clamp(0, math.max(0, count - 1));
   }
 
   /// Distance of the row with photo [index] from the top.
-  double topOf(int index) => top + (index ~/ columns) * rowExtent;
+  double topOf(int index) => (index ~/ columns) * rowExtent;
 
-  /// Height with heading of the grid with [count] photos.
-  double heightOf(int count) => count == 0 ? top : top + ((count + columns - 1) ~/ columns) * rowExtent - gap;
+  /// Height of the grid with [count] photos.
+  double heightOf(int count) => count == 0 ? 0 : ((count + columns - 1) ~/ columns) * rowExtent - gap;
 }

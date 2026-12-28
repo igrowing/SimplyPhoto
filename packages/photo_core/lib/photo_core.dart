@@ -2,6 +2,7 @@
 library;
 
 export 'package:photo_core/src/access.dart';
+export 'package:photo_core/src/album_commands.dart';
 export 'package:photo_core/src/albums.dart';
 export 'package:photo_core/src/camera_folders.dart';
 export 'package:photo_core/src/file_names.dart';

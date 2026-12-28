@@ -811,6 +811,10 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         FadeTransition(opacity: route, child: _buildPages(context)),
         _buildVideoControls(bottom: bottom),
         _buildDetails(isWide: isWide),
+        Align(
+          alignment: AlignmentDirectional.topStart,
+          child: FadeTransition(opacity: route, child: _buildBack()),
+        ),
         if (_isHintShown)
           TwistHint(
             onDone: () {
@@ -944,33 +948,58 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
                   settings: widget.store,
                   addresses: widget.addresses,
                   entry: current,
+                  onClose: () {
+                    _controller.showToolbar();
+                    unawaited(_controller.setDetailsOpen(isOpen: false));
+                  },
                 ),
               ),
       ),
     );
   }
 
+  /// Shows [child] while [isShown]. It neither takes taps nor is read out otherwise.
+  Widget _fade(Widget child, {required bool isShown}) => IgnorePointer(
+    ignoring: !isShown,
+    child: ExcludeSemantics(
+      excluding: !isShown,
+      child: AnimatedOpacity(opacity: isShown ? 1 : 0, duration: _movement, child: child),
+    ),
+  );
+
+  /// The way back to the gallery (VIE-30). The details have an arrow of their own in the same corner.
+  Widget _buildBack() => _fade(
+    isShown: _controller.isToolbarShown && !_controller.isDetailsOpen,
+    SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: IconButton(
+          key: const ValueKey('viewer-back'),
+          tooltip: AppLocalizations.of(context).back,
+          style: IconButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
+            foregroundColor: Theme.of(context).colorScheme.onSurface,
+          ),
+          onPressed: _close,
+          icon: const Icon(Icons.arrow_back),
+        ),
+      ),
+    ),
+  );
+
   Widget _buildToolbar({required bool isVertical}) {
     final texts = AppLocalizations.of(context);
-    final isShown = _controller.isToolbarShown;
-    return IgnorePointer(
-      ignoring: !isShown,
-      child: ExcludeSemantics(
-        excluding: !isShown,
-        child: AnimatedOpacity(
-          opacity: isShown ? 1 : 0,
-          duration: _movement,
-          child: ListenableBuilder(
-            listenable: widget.stars,
-            builder: (context, _) => PhotoToolbar(
-              isVertical: isVertical,
-              buttons: PinnedScope.of(context)
-                  ? _buildPinnedButtons(texts)
-                  : _controller.isRecycleBin
-                  ? _buildBinButtons(texts)
-                  : _buildButtons(texts),
-            ),
-          ),
+    return _fade(
+      isShown: _controller.isToolbarShown,
+      ListenableBuilder(
+        listenable: widget.stars,
+        builder: (context, _) => PhotoToolbar(
+          isVertical: isVertical,
+          buttons: PinnedScope.of(context)
+              ? _buildPinnedButtons(texts)
+              : _controller.isRecycleBin
+              ? _buildBinButtons(texts)
+              : _buildButtons(texts),
         ),
       ),
     );

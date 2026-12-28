@@ -41,7 +41,7 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => unawaited(
               Navigator.of(context)
-                  .push<String>(
+                  .push<SearchAnswer>(
                     MaterialPageRoute(
                       builder: (_) => SearchScreen(
                         photos: photos,
@@ -53,7 +53,7 @@ void main() {
                       ),
                     ),
                   )
-                  .then((value) => result = value),
+                  .then((value) => result = value is PhotosSearched ? value.text : value),
             ),
             child: const Text('open'),
           ),

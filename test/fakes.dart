@@ -23,6 +23,7 @@ import 'package:simplyphoto/platform/text_file.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
+import 'package:simplyphoto/shared/copy_or_move.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_views.dart';
 
@@ -169,11 +170,18 @@ MediaRow mediaRow(
 );
 
 /// The content of a folder with numbered photos, the newest at [time].
-FolderContent folderContent(String path, {int images = 0, int videos = 0, int time = 1000, int bytes = 1000}) {
+FolderContent folderContent(
+  String path, {
+  String volume = 'primary',
+  int images = 0,
+  int videos = 0,
+  int time = 1000,
+  int bytes = 1000,
+}) {
   CoverPhoto photo(int id, PhotoKind kind) =>
       CoverPhoto(PhotoEntry(id: PhotoId(id), kind: kind, modified: 1, duration: null), time);
   return FolderContent(
-    folder: PhotoFolder(volume: 'primary', path: path, count: images + videos),
+    folder: PhotoFolder(volume: volume, path: path, count: images + videos),
     images: images,
     videos: videos,
     bytes: bytes,
@@ -684,6 +692,24 @@ class FakePhotos implements PhotoRepository {
   }
 
   @override
+  Future<PhotoFolder> freePlaceIn(
+    PhotoFolder parent,
+    PhotoFolder folder, {
+    Iterable<PhotoFolder> planned = const [],
+  }) async {
+    final place = folderInside(parent, folder);
+    return planned.any((other) => other.key == place.key)
+        ? folderInside(parent, folder, name: '${folder.path.split('/').last}(1)')
+        : place;
+  }
+
+  @override
+  Future<PhotoFolder> moveFolderInto(PhotoFolder parent, PhotoFolder folder) async {
+    _command('move folder ${folder.path} into ${parent.path}');
+    return folderInside(parent, folder);
+  }
+
+  @override
   Future<bool> removeEmptyFolder(PhotoFolder folder) async {
     _command('remove ${folder.path}');
     return emptyFolders.remove(folder.key);
@@ -1058,6 +1084,12 @@ class FakeCommands implements PhotoCommands {
 
   @override
   Future<bool> move(BuildContext context, List<PhotoId> ids) => _call('move', ids);
+
+  @override
+  Future<bool> transferAlbums(BuildContext context, List<Album> albums, FolderTransfer kind) async {
+    calls.add('${kind.name} albums ${albums.map((album) => album.name).join(' ')}');
+    return answer;
+  }
 
   @override
   Future<bool> rename(BuildContext context, PhotoId id) => _call('rename', [id]);

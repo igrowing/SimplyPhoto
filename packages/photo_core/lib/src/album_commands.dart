@@ -1,0 +1,55 @@
+import 'package:photo_core/src/albums.dart';
+import 'package:photo_core/src/folder_rules.dart';
+import 'package:photo_core/src/places/fold_text.dart';
+
+/// What the user can do with selected albums (`COL-12`).
+enum AlbumCommand {
+  /// Copy the folder with its photos into another one (`OPS-25`).
+  copy,
+
+  /// Move the folder into another one (`OPS-25`).
+  move,
+
+  /// Hide it in this app (`COL-13`).
+  hide,
+
+  /// Hide the folder from all apps (`COL-23`).
+  hideFromAll,
+
+  /// Give it another name.
+  rename,
+
+  /// Delete it.
+  delete,
+
+  /// Move it to "Frequently used" or back (`COL-10`).
+  setFrequent,
+}
+
+/// The commands that work for each of [albums] (`COL-14`). The others are inactive. None without an album.
+Set<AlbumCommand> commandsFor(Iterable<AlbumId> albums) {
+  if (albums.isEmpty) return const {};
+  final common = albums.map(_commandsOf).reduce((all, some) => all.intersection(some));
+  return albums.length == 1 ? common : (common..remove(AlbumCommand.rename));
+}
+
+Set<AlbumCommand> _commandsOf(AlbumId id) => switch (id) {
+  FixedAlbumId() => {},
+  MessengerAlbumId() => {AlbumCommand.hide, AlbumCommand.setFrequent},
+  SavedAlbumId() => {AlbumCommand.rename, AlbumCommand.delete, AlbumCommand.setFrequent},
+  FolderAlbumId(:final folder) => {
+    if (folder.path.isNotEmpty) AlbumCommand.copy,
+    if (canRenameFolder(folder)) ...[AlbumCommand.move, AlbumCommand.rename],
+    AlbumCommand.hide,
+    if (canHideFromAllApps(folder)) AlbumCommand.hideFromAll,
+    AlbumCommand.delete,
+    AlbumCommand.setFrequent,
+  },
+};
+
+/// Whether an album called [name] is found by [text]: every word of it is in the name, in any case and without accents
+/// (`SEA-20`). An empty text finds every album.
+bool isAlbumFound(String name, String text) {
+  final folded = foldText(name);
+  return foldText(text).split(' ').every(folded.contains);
+}

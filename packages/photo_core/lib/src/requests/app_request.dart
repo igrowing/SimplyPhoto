@@ -44,6 +44,7 @@ class ForeignFile {
 
   /// Whether it is a photo or a video, `null` if neither.
   PhotoKind? get kind => switch (mimeType?.split('/').first.toLowerCase()) {
+    _ when isDocument(name, mimeType) => null,
     'image' => PhotoKind.image,
     'video' => PhotoKind.video,
     // Some apps do not know what they hand over.

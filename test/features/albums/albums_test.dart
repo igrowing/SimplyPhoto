@@ -7,6 +7,8 @@ import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/photo_toolbar.dart';
+import 'package:simplyphoto/shared/selected_mark.dart';
 
 import '../../fakes.dart';
 
@@ -77,15 +79,43 @@ void main() {
 
   Finder tileOf(String name) => find.widgetWithText(AlbumTile, name);
 
-  Future<void> choose(WidgetTester tester, String album, String command) async {
-    await tester.longPress(tileOf(album));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(command));
+  Finder button(String label) => find.widgetWithText(ToolbarButton, label);
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
     await tester.pumpAndSettle();
   }
 
-  bool isEnabled(WidgetTester tester, String command) =>
-      tester.widget<ListTile>(find.ancestor(of: find.text(command), matching: find.byType(ListTile))).enabled;
+  Future<void> select(WidgetTester tester, String album) async {
+    if (controller.selectedAlbums.any((other) => other.name == album)) return;
+    await (controller.isSelecting ? tester.tap(tileOf(album)) : tester.longPress(tileOf(album)));
+    await tester.pumpAndSettle();
+  }
+
+  /// Runs a command from the button that holds it on the selected albums.
+  Future<void> run(WidgetTester tester, String command) async {
+    await tap(tester, command.startsWith('Hide') ? button('Hide') : button('More'));
+    await tap(tester, find.widgetWithText(ListTile, command));
+  }
+
+  Future<void> choose(WidgetTester tester, String album, String command) async {
+    await select(tester, album);
+    await run(tester, command);
+  }
+
+  bool isActive(WidgetTester tester, String label) => tester.widget<ToolbarButton>(button(label)).onPressed != null;
+
+  /// Which of [commands] can be chosen in the sheet of the button [label].
+  Future<List<String>> active(WidgetTester tester, String label, List<String> commands) async {
+    await tap(tester, button(label));
+    final found = [
+      for (final command in commands)
+        if (tester.widget<ListTile>(find.widgetWithText(ListTile, command)).enabled) command,
+    ];
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    return found;
+  }
 
   testWidgets('COL-1, COL-2, COL-4 shows both parts with square tiles that touch the edges', (tester) async {
     await open(tester);
@@ -103,14 +133,12 @@ void main() {
   testWidgets('COL-19 the albums are sorted, choosing the order again reverses it', (tester) async {
     await open(tester);
     Future<void> sort(String field) async {
-      await tester.tap(find.byTooltip('More'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Sort albums by …'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(field));
-      await tester.pumpAndSettle();
+      await tap(tester, find.byIcon(controller.order.descending ? Icons.south : Icons.north));
+      expect(find.text('Sort albums by'), findsOneWidget);
+      await tap(tester, find.widgetWithText(ListTile, field));
     }
 
+    expect(find.bySemanticsLabel('Sorted by Date, descending'), findsOneWidget);
     await sort('Name');
     expect(tiles(tester).skip(4), ['Birds', 'Friends', 'Pets', 'Pictures']);
     await sort('Name');
@@ -126,34 +154,99 @@ void main() {
     expect(tiles(tester), ['', '', '', 'Pets', 'Birds', 'Friends', 'Viber', 'Pictures']);
   });
 
-  testWidgets('COL-14 built-in albums have no menu, messengers cannot be renamed', (tester) async {
+  testWidgets('COL-24 a long press starts selecting albums, as with photos', (tester) async {
     await open(tester);
-    await tester.longPress(tileOf('Everything'));
+    expect((isActive(tester, 'Copy/Move'), isActive(tester, 'Hide')), (false, false));
+    expect(isActive(tester, 'New album'), isTrue);
+    await select(tester, 'Pets');
+    expect(controller.selectedCount, 1);
+    expect(find.descendant(of: tileOf('Pets'), matching: find.byType(SelectedMark)), findsOneWidget);
+    expect((isActive(tester, 'Copy/Move'), isActive(tester, 'Hide')), (true, true));
+    // All between, then one is taken away.
+    await tester.longPress(tileOf('Friends'));
     await tester.pumpAndSettle();
-    expect(find.text('Rename'), findsNothing);
-    expect(find.textContaining('This album belongs to the app.'), findsOneWidget);
-    await tester.longPress(tileOf('Viber'));
-    await tester.pumpAndSettle();
-    expect((isEnabled(tester, 'Rename'), isEnabled(tester, 'Hide from all apps')), (false, false));
-    expect(isEnabled(tester, 'Hide'), isTrue);
-    await tester.tapAt(const Offset(5, 5));
-    await tester.pumpAndSettle();
-    await tester.longPress(tileOf('Pictures'));
-    await tester.pumpAndSettle();
-    expect(isEnabled(tester, 'Rename'), isFalse);
-    expect(find.text('Hide from all apps'), findsNothing);
+    expect([for (final album in controller.selectedAlbums) album.name], ['Pets', 'Birds', 'Friends']);
+    await tap(tester, tileOf('Birds'));
+    expect([for (final album in controller.selectedAlbums) album.name], ['Pets', 'Friends']);
+    expect(controller.opened, isNull);
+    await tap(tester, tileOf('Pets'));
+    await tap(tester, tileOf('Friends'));
+    expect(controller.isSelecting, isFalse);
+    await run(tester, 'Select all');
+    expect(controller.selectedCount, 8);
   });
 
-  testWidgets('COL-13 Hide says what it does and hides the tile at once', (tester) async {
+  testWidgets('COL-14 what does not work for all selected albums is inactive', (tester) async {
+    const menu = ['Rename', 'Delete', 'Move to Frequently used'];
+    const hiding = ['Hide', 'Hide from all apps'];
     await open(tester);
-    await choose(tester, 'Pets', 'Hide');
-    expect(find.text('Pets is hidden'), findsOneWidget);
-    expect(find.textContaining('Settings > Hidden albums'), findsOneWidget);
-    await tester.tap(find.text('OK'));
+    expect(await active(tester, 'More', [...menu, 'Settings', 'About/How-to']), ['Settings', 'About/How-to']);
+    await select(tester, 'Pets');
+    expect(await active(tester, 'More', menu), menu);
+    expect(await active(tester, 'Hide', hiding), hiding);
+    expect(await active(tester, 'Copy/Move', ['Move', 'Copy', 'Cancel']), ['Move', 'Copy', 'Cancel']);
+    await select(tester, 'Friends');
+    expect(await active(tester, 'More', menu), menu.skip(1));
+    // A folder of the system can be copied, but not renamed or moved.
+    await select(tester, 'Pictures');
+    expect(await active(tester, 'Hide', hiding), ['Hide']);
+    expect(await active(tester, 'Copy/Move', ['Move', 'Copy']), ['Copy']);
+    await select(tester, 'Viber');
+    expect(isActive(tester, 'Copy/Move'), isFalse);
+    expect(await active(tester, 'More', menu.sublist(0, 2)), isEmpty);
+    // The albums of the app itself.
+    await select(tester, 'Everything');
+    expect((isActive(tester, 'Copy/Move'), isActive(tester, 'Hide')), (false, false));
+    expect(await active(tester, 'More', menu), isEmpty);
+  });
+
+  testWidgets('OPS-25, SEL-8 selected albums are copied or moved', (tester) async {
+    await open(tester);
+    await select(tester, 'Pets');
+    await select(tester, 'Friends');
+    Future<void> transfer(String kind) async {
+      await tap(tester, button('Copy/Move'));
+      await tap(tester, find.widgetWithText(ListTile, kind));
+    }
+
+    await transfer('Cancel');
+    expect(commands.calls, isEmpty);
+    await settings.setDeselectsAfterAction(value: false);
+    await transfer('Copy');
+    expect((commands.calls.single, controller.selectedCount), ('copy albums Pets Friends', 2));
+    await transfer('Move');
+    expect((commands.calls.last, controller.selectedCount), ('move albums Pets Friends', 0));
+  });
+
+  testWidgets('SEA-20 the tab shows only the albums a search found, in all their parts', (tester) async {
+    await open(tester);
+    String nameOf(Album album) => albumName(album, AppLocalizations.of(tester.element(find.byType(AlbumsView))));
+    controller.search('p', nameOf: nameOf);
     await tester.pumpAndSettle();
-    expect(tiles(tester), isNot(contains('Pets')));
-    expect(tiles(tester), contains('Birds'));
-    expect(hidden, 1);
+    expect(tiles(tester), ['', 'Pets', 'Pictures']);
+    expect(controller.shownCount, 3);
+    controller.search('zebra', nameOf: nameOf);
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Change search'));
+    expect(searches, 1);
+    expect(controller.endSearch(), isTrue);
+    await tester.pumpAndSettle();
+    expect(tiles(tester), hasLength(8));
+  });
+
+  testWidgets('COL-13 Hide hides all selected tiles at once, says where they are, and can be undone', (tester) async {
+    await open(tester);
+    await select(tester, 'Pets');
+    await choose(tester, 'Friends', 'Hide');
+    expect(find.textContaining('2 albums are hidden in SimplyPhoto.'), findsOneWidget);
+    expect(find.textContaining('Settings > Hidden albums'), findsOneWidget);
+    // There is no video any more.
+    expect(tiles(tester).skip(3), ['Birds', 'Pictures']);
+    expect((hidden, controller.isSelecting), (1, false));
+    await tap(tester, find.text('Undo'));
+    expect(tiles(tester).skip(4), ['Pets', 'Birds', 'Friends', 'Pictures']);
+    await choose(tester, 'Pets', 'Hide');
+    expect(find.textContaining('“Pets” is hidden'), findsOneWidget);
     expect(photos.commands, isEmpty);
   });
 
@@ -165,7 +258,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(photos.commands, isEmpty);
     await choose(tester, 'Pets', 'Hide from all apps');
-    await tester.tap(find.text('Hide'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Hide'));
     await tester.pumpAndSettle();
     expect(photos.commands, ['hide Pictures/Pets']);
     expect([for (final folder in settings.albums.hiddenFromAll) (folder.path, folder.count)], [('Pictures/Pets', 5)]);
@@ -175,7 +268,7 @@ void main() {
     await open(tester);
     photos.refusal = const FolderException(FolderProblem.failed);
     await choose(tester, 'Friends', 'Hide from all apps');
-    await tester.tap(find.text('Hide'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Hide'));
     await tester.pumpAndSettle();
     expect(find.text('The folder could not be changed.'), findsOneWidget);
     expect(settings.albums.hiddenFromAll, isEmpty);
@@ -183,7 +276,7 @@ void main() {
 
   testWidgets('COL-22 a new album has a tile at once and is kept until it is deleted', (tester) async {
     await open(tester);
-    await tester.tap(find.byTooltip('New album'));
+    await tester.tap(button('New album'));
     await tester.pumpAndSettle();
     photos.refusal = const FolderException(FolderProblem.exists);
     await tester.enterText(find.byType(TextField), 'Holiday');
@@ -199,7 +292,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tiles(tester), contains('Holiday'));
     await choose(tester, 'Holiday', 'Delete');
-    await tester.tap(find.text('Delete'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(photos.commands, ['create Holiday', 'remove Pictures/Holiday']);
     expect(tiles(tester), isNot(contains('Holiday')));
@@ -211,6 +304,9 @@ void main() {
     mayChangeFiles = false;
     await choose(tester, 'Pets', 'Rename');
     expect(find.textContaining('needs access to your files'), findsOneWidget);
+    // This screen alone does not lay messages above the toolbar.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     mayChangeFiles = true;
     await choose(tester, 'Pets', 'Rename');
     expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, 'Pets');
@@ -265,48 +361,34 @@ void main() {
     expect(find.text('Friends'), findsOneWidget);
   });
 
-  testWidgets('TAB-13 the buttons hide while scrolling down and return when scrolling up', (tester) async {
+  testWidgets('3.6, TAB-13 the toolbar stays, below the albums or at the right of a wide screen', (tester) async {
     await open(tester, size: const Size(400, 500));
-    double opacity() => tester
-        .widget<AnimatedOpacity>(
-          find.ancestor(of: find.byTooltip('New album'), matching: find.byType(AnimatedOpacity)).first,
-        )
-        .opacity;
-    expect(opacity(), 1);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
-    await tester.pumpAndSettle();
-    expect(opacity(), 0);
-    // The finger trembles a little as it lifts.
-    final finger = await tester.startGesture(tester.getCenter(find.byType(CustomScrollView)));
-    await finger.moveBy(const Offset(0, -80));
-    await finger.moveBy(const Offset(0, 0.3));
-    await finger.up();
-    await tester.pumpAndSettle();
-    expect(opacity(), 0);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 60));
-    await tester.pumpAndSettle();
-    expect(opacity(), 1);
+    Rect bar() => tester.getRect(find.byType(PhotoToolbar));
+    expect((bar().left, bar().right, bar().bottom), (0, 400, 500));
+    expect(
+      [for (final button in tester.widgetList<ToolbarButton>(find.byType(ToolbarButton))) button.label],
+      ['New album', 'Search', 'Date', 'Copy/Move', 'Hide', 'More'],
+    );
+    final place = bar();
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -5000));
     await tester.pumpAndSettle();
-    expect(opacity(), 1);
-  });
-
-  testWidgets('3.6 the search bar lies above the albums and scrolls with them, + is at the start', (tester) async {
-    await open(tester, size: const Size(400, 500));
-    final search = tester.getRect(find.text('Search'));
-    expect(search.bottom, lessThan(tester.getRect(find.text('Frequently used')).top));
-    final (add, more) = (tester.getRect(find.byTooltip('New album')), tester.getRect(find.byTooltip('More')));
-    expect((add.left, more.right, add.top), (16, 384, more.top));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+    expect(bar(), place);
+    expect(tester.getRect(tileOf('Pictures')).bottom, place.top);
+    expect(controller.isScrolled.value, isTrue);
+    controller.showBeginning();
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.text('Search')).top, lessThan(search.top));
+    expect(controller.isScrolled.value, isFalse);
+    tester.view.physicalSize = const Size(800, 380);
+    await tester.pumpAndSettle();
+    expect((bar().top, bar().right, bar().bottom), (0, 800, 380));
+    expect(tester.getRect(find.byType(CustomScrollView)).right, bar().left);
   });
 
   testWidgets('COL-22 without any photos an album can still be created', (tester) async {
     photos.contents = [];
     await open(tester);
     expect(find.text('no albums'), findsOneWidget);
-    expect(find.byTooltip('New album'), findsOneWidget);
+    expect(button('New album'), findsOneWidget);
   });
 
   testWidgets('ALB-3, ALB-10, COL-13 a saved album can be renamed and deleted, but not hidden', (tester) async {
@@ -324,12 +406,9 @@ void main() {
     ];
     photos.filtered = [];
     await open(tester);
-    await tester.longPress(tileOf('Cats'));
-    await tester.pumpAndSettle();
-    expect(find.text('Hide'), findsNothing);
-    expect(find.text('Hide from all apps'), findsNothing);
-    await tester.tap(find.text('Rename'));
-    await tester.pumpAndSettle();
+    await select(tester, 'Cats');
+    expect((isActive(tester, 'Hide'), isActive(tester, 'Copy/Move')), (false, false));
+    await run(tester, 'Rename');
     await tester.enterText(find.byType(TextField), 'Dogs');
     await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
     await tester.pumpAndSettle();
@@ -341,7 +420,7 @@ void main() {
     expect(tileOf('Dogs'), findsNothing);
   });
 
-  testWidgets('SEA-16 the search bar opens the search', (tester) async {
+  testWidgets('SEA-16 the button opens the search', (tester) async {
     await open(tester);
     await tester.tap(find.text('Search'));
     expect(searches, 1);
@@ -354,12 +433,12 @@ void main() {
     await open(tester);
     await choose(tester, 'Pets', 'Delete');
     expect(find.text('Delete “Pets”?'), findsOneWidget);
-    expect(find.textContaining('The 4 photos in it go to the recycle bin.'), findsOneWidget);
+    expect(find.textContaining('4 photos go to the recycle bin.'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(commands.calls, isEmpty);
     await choose(tester, 'Pets', 'Delete');
-    await tester.tap(find.text('Delete'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(commands.calls, ['delete 1 2 3 4']);
     await commands.removal?.remove();
@@ -367,6 +446,19 @@ void main() {
     expect(settings.albums.created, isEmpty);
     await commands.removal?.undo();
     expect(settings.albums.created.single.time, 77);
+  });
+
+  testWidgets('COL-12 several albums are deleted after one question with the number of photos', (tester) async {
+    await open(tester);
+    await select(tester, 'Pets');
+    await choose(tester, 'Birds', 'Delete');
+    expect(find.text('Delete 2 albums?'), findsOneWidget);
+    expect(find.textContaining('8 photos go to the recycle bin.'), findsOneWidget);
+    await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+    expect((commands.calls.single, controller.isSelecting), ('delete 1 2 3 4 1 2 3 4', false));
+    // The folder in the other one goes first.
+    await commands.removal?.remove();
+    expect(photos.commands, ['remove Pictures/Pets/Birds', 'remove Pictures/Pets']);
   });
 
   testWidgets('ALB-10 a saved album asks whether its content is deleted too', (tester) async {
@@ -412,8 +504,8 @@ void main() {
     photos.bin[9] = 1;
     await open(tester);
     expect(tiles(tester).last, isEmpty);
-    await tester.longPress(tileOf('Recycle bin'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('This album belongs to the app.'), findsOneWidget);
+    await select(tester, 'Recycle bin');
+    expect((isActive(tester, 'Copy/Move'), isActive(tester, 'Hide')), (false, false));
+    expect(await active(tester, 'More', ['Rename', 'Delete', 'Move to Frequently used']), isEmpty);
   });
 }

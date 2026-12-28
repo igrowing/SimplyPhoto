@@ -53,12 +53,13 @@ photos never leave your phone unless you share them.
 | --- | --- |
 | **Resize the gallery** | Pinch. Drag the handle at the right edge to race through the years |
 | **Sort** | Tap the third button. Choose the same order again to reverse it |
-| **Look at a photo** | Tap it. Swipe sideways for the next one, down for details, up to leave. Double-tap to zoom, twist two fingers to turn |
+| **Look at a photo** | Tap it. Swipe sideways for the next one, down for details, up or the arrow to leave. Double-tap to zoom, twist two fingers to turn |
 | **Mark a favourite** | Tap the star. Long-press it to choose tags |
 | **Select several** | Long-press a photo, then tap others. Long-press one further away to take all in between |
 | **Search** | Tap *Search* and type a few words, such as "beach italy" |
 | **Save a filter as an album** | *More > Filter*, set your conditions, then *More > Save as album* |
-| **Arrange albums** | Tap *+* to create one. Long-press an album to rename, hide or delete it, or to move it to the top |
+| **Arrange albums** | Tap *New album* to create one. Long-press an album to select it, then *Copy/Move* or *Hide*. *More* renames or deletes it, or moves it to *Frequently used* |
+| **Find an album** | On the *Albums* tab tap *Search* and tick *Only in album names* |
 | **See a trip on the map** | Open the *Map* tab. Or select photos and choose *More > Show in map* |
 | **Get a deleted photo back** | Open *Recycle bin*, the last album, select it and tap *Restore* |
 | **Lend your phone** | Pin the app in Android's list of recent apps |

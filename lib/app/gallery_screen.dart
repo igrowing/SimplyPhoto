@@ -5,12 +5,12 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app_photo_views.dart';
 import 'package:simplyphoto/app/kept_padding.dart';
 import 'package:simplyphoto/app/result_layers.dart';
-import 'package:simplyphoto/app/selection_line.dart';
+
 import 'package:simplyphoto/app/tab_results.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
-import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/message_view.dart';
+import 'package:simplyphoto/shared/top_line.dart';
 
 /// Order and size of the cells while a photo is chosen for its position (GAL-32).
 const positionSettingsKey = 'pickingPosition';
@@ -114,23 +114,28 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _followOrder();
   }
 
-  Widget _build(BuildContext context, GalleryController gallery, {required String heading, required Widget empty}) =>
-      widget.views.buildGallery(
-        context,
-        gallery,
-        heading: heading,
-        // Like the system's Back: a search result closes first (NAV-2).
-        onBack: () => unawaited(Navigator.of(context).maybePop()),
-        onSearch: () => unawaited(_search()),
-        onFilter: () => unawaited(_filter()),
-        onPicked: widget.isPicking
-            ? (index) {
-                final list = gallery.photos;
-                if (list != null && index < list.length) Navigator.pop(context, list[index].id);
-              }
-            : null,
-        empty: empty,
-      );
+  Widget _buildLine(BuildContext context, GalleryController top, AppLocalizations texts) => top.isSelecting
+      ? SelectionLine(count: top.selectedCount, onCancel: top.clearSelection)
+      : HeadingLine(
+          name: _results.of(_here).lastOrNull?.title(texts) ?? widget.title,
+          content: top,
+          // Like the system's Back: a search result closes first (NAV-2).
+          onBack: () => unawaited(Navigator.of(context).maybePop()),
+        );
+
+  Widget _build(BuildContext context, GalleryController gallery, {required Widget empty}) => widget.views.buildGallery(
+    context,
+    gallery,
+    onSearch: () => unawaited(_search()),
+    onFilter: () => unawaited(_filter()),
+    onPicked: widget.isPicking
+        ? (index) {
+            final list = gallery.photos;
+            if (list != null && index < list.length) Navigator.pop(context, list[index].id);
+          }
+        : null,
+    empty: empty,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -147,19 +152,17 @@ class _GalleryScreenState extends State<GalleryScreen> {
             bottom: false,
             child: Column(
               children: [
-                if (top.isSelecting) SelectionLine(count: top.selectedCount, onCancel: top.clearSelection),
+                _buildLine(context, top, texts),
                 Expanded(
                   child: ResultLayers(
                     results: _results.of(_here),
                     builder: (result) {
-                      final conditions = result.isSearch ? result.filter.words : describeFilter(result.filter, texts);
                       return _build(
                         context,
                         result.gallery,
-                        heading: result.isSearch ? texts.searchHeading(conditions) : texts.filterHeading(conditions),
                         empty: MessageView(
                           icon: Icons.search_off,
-                          text: texts.nothingFound(conditions),
+                          text: texts.nothingFound(result.conditions(texts)),
                           action: result.isSearch ? texts.changeSearch : texts.changeFilter,
                           onAction: () => unawaited(result.isSearch ? _search() : _filter()),
                         ),
@@ -168,7 +171,6 @@ class _GalleryScreenState extends State<GalleryScreen> {
                     child: _build(
                       context,
                       _gallery,
-                      heading: widget.title,
                       empty: MessageView(icon: Icons.photo_outlined, text: texts.nothingToShow),
                     ),
                   ),

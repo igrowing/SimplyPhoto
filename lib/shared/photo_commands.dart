@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/shared/copy_or_move.dart';
 
 /// What the user can do with one or several photos, in a gallery and in the viewer (3.6).
 ///
@@ -29,6 +30,9 @@ abstract interface class PhotoCommands {
 
   /// Asks for a folder and moves the photos into it (19.1).
   Future<bool> move(BuildContext context, List<PhotoId> ids);
+
+  /// Asks for a folder and copies or moves the folders of [albums] into it, with everything below them (OPS-25).
+  Future<bool> transferAlbums(BuildContext context, List<Album> albums, FolderTransfer kind);
 
   /// Asks for a new name of one photo (VIE-15).
   Future<bool> rename(BuildContext context, PhotoId id);

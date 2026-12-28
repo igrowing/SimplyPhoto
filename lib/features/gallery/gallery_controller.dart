@@ -1,14 +1,16 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/shared/top_line.dart';
 
 /// Width of a cell on first use. Gives 2 columns on a phone in portrait (GAL-2).
 const double initialCellWidth = 200;
 
 /// State of one gallery: its photos, their order and the size of the cells.
-class GalleryController extends ChangeNotifier {
+class GalleryController extends ChangeNotifier implements HeadedContent {
   /// Creates the state of a gallery of [source]. Its order and cell size are remembered under [settingsKey]. A
   /// [startOrder] takes the place of the remembered one, and is not remembered (TAB-3).
   GalleryController({
@@ -21,6 +23,7 @@ class GalleryController extends ChangeNotifier {
   }) : _orderKey = _orderKeyOf(_settingsKey),
        _cellWidthKey = 'gallery.$_settingsKey.cellWidth' {
     _picked?.addListener(notifyListeners);
+    scroll.addListener(_followScroll);
   }
 
   static final _log = Logger('GalleryController');
@@ -46,6 +49,23 @@ class GalleryController extends ChangeNotifier {
   StreamSubscription<void>? _subscription;
   int _request = 0;
   bool _disposed = false;
+
+  /// The place in the photos. The one gallery that shows this state scrolls with it.
+  final scroll = ScrollController();
+
+  @override
+  ValueListenable<bool> get isScrolled => _isScrolled;
+  final _isScrolled = ValueNotifier(false);
+
+  void _followScroll() => _isScrolled.value = scroll.hasClients && scroll.offset > 0;
+
+  @override
+  int? get shownCount => _list?.length;
+
+  @override
+  void showBeginning() {
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
 
   /// Which photos are shown.
   final PhotoSource source;
@@ -222,6 +242,8 @@ class GalleryController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _picked?.removeListener(notifyListeners);
+    scroll.dispose();
+    _isScrolled.dispose();
     unawaited(_subscription?.cancel());
     super.dispose();
   }

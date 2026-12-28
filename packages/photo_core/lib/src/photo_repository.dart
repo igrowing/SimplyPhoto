@@ -290,6 +290,17 @@ abstract interface class PhotoRepository {
   /// Throws a [FolderException]. The folder then has its old name.
   Future<PhotoFolder> renameFolder(PhotoFolder folder, String text);
 
+  /// A place for [folder] inside [parent] that nothing is at. It has a number if its name is taken there, or by one
+  /// of the [planned] folders, which do not exist yet (`OPS-25`).
+  /// Throws a [FolderException].
+  Future<PhotoFolder> freePlaceIn(PhotoFolder parent, PhotoFolder folder, {Iterable<PhotoFolder> planned = const []});
+
+  /// Moves [folder] with everything in it into [parent] on the same volume, and returns its new place (`OPS-25`). It
+  /// stays if it is there already.
+  ///
+  /// Throws a [FolderException]. The folder then is where it was.
+  Future<PhotoFolder> moveFolderInto(PhotoFolder parent, PhotoFolder folder);
+
   /// Removes [folder] if nothing is in it. Returns whether it was removed.
   Future<bool> removeEmptyFolder(PhotoFolder folder);
 

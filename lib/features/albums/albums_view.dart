@@ -1,25 +1,23 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart' show AsyncCallback;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/albums/album_order_menu.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/album_questions.dart';
+import 'package:simplyphoto/shared/copy_or_move.dart';
+import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/photo_toolbar.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
-
-/// Room for the floating buttons below the last tile.
-const double _buttonRoom = 88;
-
-/// A finger moves so far without meaning it.
-const double _tremble = 16;
 
 /// The Albums tab: the tiles, and in their place the photos of the opened album (3.4).
 class AlbumsView extends StatefulWidget {
@@ -32,6 +30,7 @@ class AlbumsView extends StatefulWidget {
     required this.openedBuilder,
     required this.askForFiles,
     required this.onHidden,
+
     required this.onSearch,
     required this.onSettings,
     required this.onAbout,
@@ -44,7 +43,7 @@ class AlbumsView extends StatefulWidget {
   /// Where previews come from.
   final PhotoRepository photos;
 
-  /// Deletes the photos of an album.
+  /// Deletes, copies and moves the photos of albums.
   final PhotoCommands commands;
 
   /// Shown if there are no albums.
@@ -81,10 +80,6 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   /// Place of the tile the album was opened from.
   Rect _origin = Rect.zero;
-  bool _hasButtons = true;
-
-  /// Where scrolling last changed its direction.
-  double _turn = 0;
 
   AlbumsController get _controller => widget.controller;
 
@@ -101,6 +96,15 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     });
     _shown = _controller.opened;
     if (_shown != null) _opening.value = 1;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!PinnedScope.of(context) || !_controller.isSelecting) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _controller.clearSelection();
+    });
   }
 
   @override
@@ -131,7 +135,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     if (mounted && !widget.commands.isTelling) _tell(AppLocalizations.of(context).albumGone);
   }
 
-  void _open(BuildContext tile, Album album) {
+  void _onTap(BuildContext tile, Album album) {
+    if (_controller.isSelecting) return _controller.toggleSelected(album);
     final (box, area) = (tile.findRenderObject(), _area.currentContext?.findRenderObject());
     if (box is RenderBox && area is RenderBox) {
       _origin = box.localToGlobal(Offset.zero, ancestor: area) & box.size;
@@ -139,54 +144,47 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     _controller.open(album);
   }
 
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.depth != 0) return false;
-    final metrics = notification.metrics;
-    // How far the list was moved against the direction that counted last.
-    final pixels = metrics.pixels.clamp(metrics.minScrollExtent, metrics.maxScrollExtent);
-    _turn = _hasButtons ? min(_turn, pixels) : max(_turn, pixels);
-    final hasTurned = (pixels - _turn).abs() > _tremble;
-    final show = metrics.extentAfter <= 0 || (hasTurned ? !_hasButtons : _hasButtons);
-    if (show != _hasButtons) {
-      _turn = pixels;
-      setState(() => _hasButtons = show);
-    }
-    return false;
+  void _onLongPress(Album album) {
+    final isPinned = PinnedScope.read(context)?.value ?? false;
+    if (_controller.isPicking || isPinned || _controller.isSelected(album)) return;
+    unawaited(HapticFeedback.selectionClick());
+    _controller.selectUpTo(album);
   }
-
-  static String _fieldName(AlbumField field, AppLocalizations texts) => switch (field) {
-    AlbumField.date => texts.sortDate,
-    AlbumField.name => texts.sortName,
-    AlbumField.number => texts.sortNumber,
-    AlbumField.size => texts.sortSize,
-  };
 
   Future<void> _chooseOrder() async {
-    final texts = AppLocalizations.of(context);
-    final order = _controller.order;
-    final chosen = await showMenuSheet<AlbumField>(
-      context,
-      title: texts.sortAlbumsTitle,
-      children: [
-        for (final field in AlbumField.values)
-          ListTile(
-            title: Text(_fieldName(field, texts)),
-            selected: field == order.field,
-            trailing: field == order.field ? Icon(order.descending ? Icons.arrow_downward : Icons.arrow_upward) : null,
-            onTap: () => Navigator.pop(context, field),
-          ),
-      ],
-    );
-    if (chosen != null) await _controller.chooseOrder(chosen);
+    final chosen = await askAlbumOrder(context, _controller.order);
+    if (chosen == null) return;
+    _controller.showBeginning();
+    await _controller.chooseOrder(chosen);
   }
 
+  /// Commands on the selected albums that have no button, and what is always there (3.6). What does not work for all of
+  /// them is inactive (COL-14).
   Future<void> _openMenu() async {
     final texts = AppLocalizations.of(context);
+    final selected = _controller.selectedAlbums;
+    final commands = _commands;
+    final isFrequent = selected.isNotEmpty && selected.every(_controller.isFrequent);
+    AsyncCallback? only(AlbumCommand command, AsyncCallback run) => commands.contains(command) ? run : null;
     await _run(
       await showMenuSheet<AsyncCallback>(
         context,
         children: [
-          _item(Icons.sort, texts.sortAlbums, _chooseOrder),
+          _item(
+            Icons.drive_file_rename_outline,
+            texts.rename,
+            only(AlbumCommand.rename, () => _rename(selected.single)),
+          ),
+          _item(Icons.delete_outline, texts.delete, only(AlbumCommand.delete, () => _delete(selected))),
+          _item(
+            isFrequent ? Icons.vertical_align_bottom : Icons.vertical_align_top,
+            isFrequent ? texts.excludeFromFrequent : texts.moveToFrequent,
+            only(AlbumCommand.setFrequent, () async {
+              await _controller.setFrequent(selected, isFrequent: !isFrequent);
+              _end();
+            }),
+          ),
+          _item(Icons.select_all, texts.selectAll, () async => _controller.selectAll()),
           _item(Icons.settings_outlined, texts.settings, () async => widget.onSettings()),
           _item(Icons.help_outline, texts.about, () async => widget.onAbout()),
         ],
@@ -194,44 +192,55 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     );
   }
 
-  /// Commands of an album (COL-12).
-  Future<void> _openAlbumMenu(Album album) async {
-    if (_controller.isPicking || (PinnedScope.read(context)?.value ?? false)) return;
+  /// What works for all selected albums.
+  Set<AlbumCommand> get _commands => commandsFor([for (final album in _controller.selectedAlbums) album.id]);
+
+  /// Ends the selection after a command, if the user wants that (SEL-8). What takes the albums away [endsAlways].
+  void _end({bool endsAlways = false}) {
+    if (endsAlways || _controller.deselectsAfterAction) _controller.clearSelection();
+  }
+
+  static List<PhotoFolder> _foldersOf(List<Album> albums) => [
+    for (final album in albums)
+      if (album.id case FolderAlbumId(:final folder))
+        PhotoFolder(volume: folder.volume, path: folder.path, count: album.count),
+  ];
+
+  Future<void> _copyOrMove() async {
+    final commands = _commands;
+    final selected = _controller.selectedAlbums;
+    final chosen = await askCopyOrMove(
+      context,
+      canMove: commands.contains(AlbumCommand.move),
+      canCopy: commands.contains(AlbumCommand.copy),
+    );
+    if (chosen == null || !mounted) return;
+    final isBegun = await widget.commands.transferAlbums(context, selected, chosen);
+    if (isBegun && mounted) _end(endsAlways: chosen == FolderTransfer.move);
+  }
+
+  /// Asks in which way the selected albums are hidden (COL-13, COL-23).
+  Future<void> _chooseHiding() async {
     final texts = AppLocalizations.of(context);
-    final id = album.id;
-    if (id is FixedAlbumId) return _tell(texts.albumBelongsToApp);
-    final folder = id is FolderAlbumId ? id.folder : null;
-    final saved = album.saved;
-    final isFrequent = _controller.board?.frequent.any((other) => other.id == id) ?? false;
+    final commands = _commands;
+    final selected = _controller.selectedAlbums;
     await _run(
       await showMenuSheet<AsyncCallback>(
         context,
-        title: albumName(album, texts),
         children: [
-          _item(
-            isFrequent ? Icons.vertical_align_bottom : Icons.vertical_align_top,
-            isFrequent ? texts.excludeFromFrequent : texts.moveToFrequent,
-            () => _controller.setFrequent(album, isFrequent: !isFrequent),
+          MenuChoice<AsyncCallback>(
+            icon: Icons.visibility_off_outlined,
+            text: texts.hide,
+            value: () => _hide(selected),
+            isEnabled: commands.contains(AlbumCommand.hide),
           ),
-          if (saved == null) _item(Icons.visibility_off_outlined, texts.hide, () => _hide(album)),
-          // Greyed out for a messenger (COL-14), and not there where Android ignores it (COL-23).
-          if (saved == null && (folder == null || canHideFromAllApps(folder)))
-            _item(
-              Icons.phonelink_erase_outlined,
-              texts.hideFromAll,
-              folder == null ? null : () => _hideFromAll(album, folder),
-            ),
-          _item(
-            Icons.drive_file_rename_outline,
-            texts.rename,
-            saved != null
-                ? () => _askName(saved.id.name, (name) => _controller.changes.renameSaved(saved.id, name))
-                : folder == null || !canRenameFolder(folder)
-                ? null
-                : () => _rename(folder),
+          MenuChoice<AsyncCallback>(
+            icon: Icons.phonelink_erase_outlined,
+            text: texts.hideFromAll,
+            value: () => _hideFromAll(selected),
+            isEnabled: commands.contains(AlbumCommand.hideFromAll),
           ),
-          if (folder != null) _item(Icons.delete_outline, texts.delete, () => _delete(album, folder)),
-          if (saved != null) _item(Icons.delete_outline, texts.delete, () => _deleteSaved(saved)),
+          MenuChoice<AsyncCallback>(icon: Icons.close, text: texts.cancel, value: null),
         ],
       ),
     );
@@ -267,72 +276,105 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     return showNameDialog(context, title: texts.newAlbum, action: texts.create, submit: _controller.create);
   }
 
-  Future<void> _rename(PhotoFolder folder) => _askName(
-    folder.path.substring(folder.path.lastIndexOf('/') + 1),
-    (name) => _controller.changes.rename(folder, name),
-  );
-
-  Future<void> _askName(String initial, Future<void> Function(String name) submit) async {
+  Future<void> _rename(Album album) async {
     if (!await _mayChangeFiles() || !mounted) return;
     final texts = AppLocalizations.of(context);
-    await showNameDialog(context, title: texts.rename, action: texts.rename, initial: initial, submit: submit);
+    final FolderChanges(:rename, :renameSaved) = _controller.changes;
+    await showNameDialog(
+      context,
+      title: texts.rename,
+      action: texts.rename,
+      initial: switch (album.id) {
+        FolderAlbumId(:final folder) => folder.path.substring(folder.path.lastIndexOf('/') + 1),
+        _ => album.name,
+      },
+      submit: (name) async {
+        await switch (album.id) {
+          FolderAlbumId(:final folder) => rename(folder, name),
+          final SavedAlbumId id => renameSaved(id, name),
+          MessengerAlbumId() || FixedAlbumId() => throw StateError('This album has no name of its own'),
+        };
+        _controller.clearSelection();
+      },
+    );
   }
-
-  Future<void> _deleteSaved(SavedAlbum album) => deleteSavedAlbum(
-    context,
-    album,
-    changes: _controller.changes,
-    photos: widget.photos,
-    commands: widget.commands,
-    mayChangeFiles: _mayChangeFiles,
-  );
 
   static List<PhotoId> _idsOf(PhotoList photos) => [for (final id in photos.ids) PhotoId(id)];
 
-  Future<void> _hide(Album album) async {
-    final texts = AppLocalizations.of(context);
-    await _controller.hide(album);
+  Future<void> _hide(List<Album> albums) async {
+    final (texts, messenger) = (AppLocalizations.of(context), ScaffoldMessenger.of(context));
+    await _controller.setHidden(albums, isHidden: true);
+    _controller.clearSelection();
     widget.onHidden();
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(texts.hiddenTitle(albumName(album, texts))),
-        content: SingleChildScrollView(child: Text(texts.hiddenNotice)),
-        actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(texts.ok))],
-      ),
-    );
-  }
-
-  Future<void> _hideFromAll(Album album, PhotoFolder folder) async {
-    final texts = AppLocalizations.of(context);
-    final below = [for (final album in _controller.albumsBelow(folder)) albumName(album, texts)];
-    if (!await askToHideFromAll(context, below: below) || !mounted || !await _mayChangeFiles()) return;
-    await _controller.changes.hideFromAll(PhotoFolder(volume: folder.volume, path: folder.path, count: album.count));
-  }
-
-  Future<void> _delete(Album album, PhotoFolder folder) async {
-    final texts = AppLocalizations.of(context);
-    final photos = await _controller.photosOf(album);
-    if (!mounted) return;
-    if (!photos.isEmpty) {
-      final agreed = await askWhether(
-        context,
-        title: texts.deleteAlbum(albumName(album, texts)),
-        action: texts.delete,
-        text: texts.deleteAlbumText(photos.length),
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(texts.albumsHidden(albums.length, albumName(albums.first, texts))),
+          duration: const Duration(seconds: 6),
+          persist: false,
+          action: SnackBarAction(
+            label: texts.undo,
+            onPressed: () => unawaited(_controller.setHidden(albums, isHidden: false)),
+          ),
+        ),
       );
-      if (!agreed || !mounted) return;
-      await widget.commands.delete(context, _idsOf(photos), album: _controller.removalOfFolder(folder));
-      return;
+  }
+
+  Future<void> _hideFromAll(List<Album> albums) async {
+    final texts = AppLocalizations.of(context);
+    final folders = _foldersOf(albums);
+    final below = [for (final album in _controller.albumsBelow(folders)) albumName(album, texts)];
+    if (!await askToHideFromAll(context, below: below) || !mounted || !await _mayChangeFiles()) return;
+    for (final folder in folders) {
+      await _controller.changes.hideFromAll(folder);
     }
+    _controller.clearSelection();
+  }
+
+  /// Deletes albums after one question for all folders, and one for each saved album (COL-12, ALB-10).
+  Future<void> _delete(List<Album> albums) async {
+    await _deleteFolders([
+      for (final album in albums)
+        if (album.saved == null) album,
+    ]);
+    for (final saved in [for (final album in albums) ?album.saved]) {
+      if (!mounted) return;
+      await deleteSavedAlbum(
+        context,
+        saved,
+        changes: _controller.changes,
+        photos: widget.photos,
+        commands: widget.commands,
+        mayChangeFiles: _mayChangeFiles,
+      );
+    }
+  }
+
+  Future<void> _deleteFolders(List<Album> albums) async {
+    if (albums.isEmpty) return;
+    final texts = AppLocalizations.of(context);
+    final folders = _foldersOf(albums);
+    final ids = [for (final album in albums) ..._idsOf(await _controller.photosOf(album))];
+    if (!mounted) return;
+    final name = albumName(albums.first, texts);
     final agreed = await askWhether(
       context,
-      title: texts.deleteEmptyAlbum(albumName(album, texts)),
+      title: switch (albums.length) {
+        1 when ids.isEmpty => texts.deleteEmptyAlbum(name),
+        1 => texts.deleteAlbum(name),
+        final count => texts.deleteAlbums(count),
+      },
       action: texts.delete,
+      text: ids.isEmpty ? null : texts.deleteAlbumText(ids.length),
     );
-    if (!agreed) return;
-    final isRemoved = await _controller.deleteEmpty(folder);
+    if (!agreed || !mounted) return;
+    if (ids.isNotEmpty) {
+      final isBegun = await widget.commands.delete(context, ids, album: _controller.removalOfFolders(folders));
+      if (isBegun) _controller.clearSelection();
+      return;
+    }
+    final isRemoved = await _controller.deleteEmpty(folders);
     if (!isRemoved && mounted) _tell(texts.folderNotEmpty);
   }
 
@@ -345,72 +387,74 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
       album: album,
       photos: widget.photos,
       side: side,
-      onTap: () => _open(tile, album),
-      onLongPress: () => unawaited(_openAlbumMenu(album)),
+      isSelected: _controller.isSelected(album),
+      onTap: () => _onTap(tile, album),
+      onLongPress: () => _onLongPress(album),
     ),
   );
 
-  Widget _buildTiles(AlbumBoard board, double width) {
+  /// The same buttons always, so that each keeps its place. What needs selected albums is inactive without them.
+  List<ToolbarButton> _buildButtons(AppLocalizations texts) {
     final isPinned = PinnedScope.of(context);
-    final texts = AppLocalizations.of(context);
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final isEmpty = board.frequent.isEmpty && board.other.isEmpty;
-    final hasButtons = !_controller.isPicking && (_hasButtons || isEmpty);
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: isEmpty
-              ? widget.empty
-              : NotificationListener<ScrollNotification>(
-                  onNotification: _onScroll,
-                  child: CustomScrollView(
-                    key: const PageStorageKey('albums'),
-                    slivers: [
-                      if (!isPinned) SliverToBoxAdapter(child: _SearchBar(onTap: widget.onSearch)),
-                      if (board.frequent.isNotEmpty) ..._buildPart(texts.frequentlyUsed, board.frequent, width),
-                      if (board.other.isNotEmpty) ..._buildPart(texts.otherAlbums, board.other, width),
-                      SliverToBoxAdapter(child: SizedBox(height: bottom + _buttonRoom)),
-                    ],
-                  ),
-                ),
+    final commands = _commands;
+    final isActive = !isPinned && !_controller.isPicking;
+    return [
+      if (isActive) ToolbarButton(icon: Icons.add, label: texts.newAlbum, onPressed: () => unawaited(_create())),
+      if (!isPinned) ToolbarButton(icon: Icons.search, label: texts.search, onPressed: widget.onSearch),
+      albumOrderButton(_controller.order, texts, onPressed: () => unawaited(_chooseOrder())),
+      if (isActive) ...[
+        ToolbarButton(
+          icon: copyOrMoveIcon,
+          label: texts.copyOrMove,
+          onPressed: commands.contains(AlbumCommand.copy) || commands.contains(AlbumCommand.move)
+              ? () => unawaited(_copyOrMove())
+              : null,
         ),
-        PositionedDirectional(
-          start: 16,
-          end: 16,
-          bottom: bottom + 16,
-          child: IgnorePointer(
-            ignoring: !hasButtons,
-            child: ExcludeSemantics(
-              excluding: !hasButtons,
-              child: AnimatedOpacity(
-                opacity: hasButtons ? 1 : 0,
-                duration: const Duration(milliseconds: 200),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    if (isPinned)
-                      const SizedBox.shrink()
-                    else
-                      FloatingActionButton(
-                        heroTag: null,
-                        tooltip: texts.newAlbum,
-                        onPressed: () => unawaited(_create()),
-                        child: const Icon(Icons.add),
-                      ),
-                    FloatingActionButton(
-                      heroTag: null,
-                      tooltip: texts.more,
-                      onPressed: () =>
-                          unawaited(isPinned ? showPinnedMenu(context, onAbout: widget.onAbout) : _openMenu()),
-                      child: const Icon(Icons.more_vert),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        ToolbarButton(
+          icon: Icons.visibility_off_outlined,
+          label: texts.hide,
+          onPressed: commands.contains(AlbumCommand.hide) || commands.contains(AlbumCommand.hideFromAll)
+              ? () => unawaited(_chooseHiding())
+              : null,
         ),
       ],
+      if (!_controller.isPicking)
+        ToolbarButton(
+          icon: Icons.more_vert,
+          label: texts.more,
+          onPressed: () => unawaited(isPinned ? showPinnedMenu(context, onAbout: widget.onAbout) : _openMenu()),
+        ),
+    ];
+  }
+
+  Widget _buildTiles(AlbumBoard board) {
+    final texts = AppLocalizations.of(context);
+    final isEmpty = board.frequent.isEmpty && board.other.isEmpty;
+    return ToolbarLayout(
+      toolbar: (context, {required isVertical}) => PhotoToolbar(isVertical: isVertical, buttons: _buildButtons(texts)),
+      builder: (context, bottomPadding) => isEmpty
+          ? Padding(
+              padding: EdgeInsets.only(bottom: bottomPadding),
+              child: _controller.words.isEmpty
+                  ? widget.empty
+                  : MessageView(
+                      icon: Icons.search_off,
+                      text: texts.nothingFound(_controller.words),
+                      action: texts.changeSearch,
+                      onAction: widget.onSearch,
+                    ),
+            )
+          : LayoutBuilder(
+              builder: (context, box) => CustomScrollView(
+                key: const PageStorageKey('albums'),
+                controller: _controller.scroll,
+                slivers: [
+                  if (board.frequent.isNotEmpty) ..._buildPart(texts.frequentlyUsed, board.frequent, box.maxWidth),
+                  if (board.other.isNotEmpty) ..._buildPart(texts.otherAlbums, board.other, box.maxWidth),
+                  SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
+                ],
+              ),
+            ),
     );
   }
 
@@ -448,7 +492,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _controller,
     builder: (context, _) {
-      final board = _controller.board;
+      final board = _controller.shown;
       if (board == null) {
         return _controller.hasFailed
             ? MessageView(icon: Icons.error_outline, text: AppLocalizations.of(context).photosFailed)
@@ -463,7 +507,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
               // Kept with its scroll position below the opened album (COL-11).
               child: Offstage(
                 offstage: shown != null && _opening.isCompleted,
-                child: ExcludeSemantics(excluding: shown != null, child: _buildTiles(board, box.maxWidth)),
+                child: ExcludeSemantics(excluding: shown != null, child: _buildTiles(board)),
               ),
             ),
             if (shown != null) _buildOpened(shown, box.biggest),
@@ -472,41 +516,4 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
       );
     },
   );
-}
-
-/// The way to the search, above the albums and scrolling with them.
-class _SearchBar extends StatelessWidget {
-  const _SearchBar({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData(:textTheme, :colorScheme) = Theme.of(context);
-    return Semantics(
-      button: true,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        child: Material(
-          color: colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(24),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(24),
-            onTap: onTap,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  const Icon(Icons.search),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(AppLocalizations.of(context).search, style: textTheme.bodyLarge)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

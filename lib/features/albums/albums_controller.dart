@@ -1,16 +1,20 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
+import 'package:simplyphoto/shared/top_line.dart';
 
 /// State of the Albums tab: its tiles, the opened album, and the commands on albums (3.4).
-class AlbumsController extends ChangeNotifier {
+class AlbumsController extends ChangeNotifier implements HeadedContent {
   /// Creates the state.
-  AlbumsController({required this._photos, required this._settings, this.isPicking = false});
+  AlbumsController({required this._photos, required this._settings, this.isPicking = false}) {
+    scroll.addListener(() => _isScrolled.value = scroll.hasClients && scroll.offset > 0);
+  }
 
   static final _log = Logger('AlbumsController');
 
@@ -32,9 +36,97 @@ class AlbumsController extends ChangeNotifier {
   int _request = 0;
   bool _disposed = false;
 
-  /// The tiles, `null` until they are known.
+  /// All tiles, `null` until they are known.
   AlbumBoard? get board => _board;
   AlbumBoard? _board;
+
+  /// The tiles the user sees: those that a [search] found, otherwise all.
+  AlbumBoard? get shown {
+    final (board, nameOf) = (_board, _nameOf);
+    if (board == null || nameOf == null) return board;
+    return board.where((album) => isAlbumFound(nameOf(album), _words));
+  }
+
+  /// What is searched for in the names of the albums, empty if nothing (SEA-20).
+  String get words => _words;
+  String _words = '';
+  String Function(Album album)? _nameOf;
+
+  /// Shows only albums with [text] in their name. [nameOf] tells the name on the screen. An empty text shows all.
+  void search(String text, {required String Function(Album album) nameOf}) {
+    _words = text.trim();
+    _nameOf = _words.isEmpty ? null : nameOf;
+    _selected.clear();
+    showBeginning();
+    notifyListeners();
+  }
+
+  /// Shows all albums again. Returns whether there was a search.
+  bool endSearch() {
+    if (_words.isEmpty) return false;
+    search('', nameOf: (album) => album.name);
+    return true;
+  }
+
+  /// The place in the tiles.
+  final scroll = ScrollController();
+
+  @override
+  ValueListenable<bool> get isScrolled => _isScrolled;
+  final _isScrolled = ValueNotifier(false);
+
+  @override
+  void showBeginning() {
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  @override
+  int? get shownCount => shown?.all.length;
+
+  /// Keys of the selected albums.
+  final _selected = <String>{};
+
+  /// Whether albums are being selected (COL-24).
+  bool get isSelecting => _selected.isNotEmpty;
+
+  /// Number of selected albums.
+  int get selectedCount => _selected.length;
+
+  /// Whether [album] is selected.
+  bool isSelected(Album album) => _selected.contains(album.id.key);
+
+  /// The selected albums in the order shown.
+  List<Album> get selectedAlbums => [...?shown?.all.where(isSelected)];
+
+  /// Adds [album] to the selection or takes it away. The last one taken away ends it.
+  void toggleSelected(Album album) {
+    if (!_selected.remove(album.id.key)) _selected.add(album.id.key);
+    notifyListeners();
+  }
+
+  /// Selects [album] and all between it and the nearest selected one, as with photos (SEL-3).
+  void selectUpTo(Album album) {
+    final all = shown?.all ?? const <Album>[];
+    final index = all.indexWhere((other) => other.id == album.id);
+    if (index < 0) return;
+    final (first, last) = rangeToNearest(index, length: all.length, isSelected: (other) => isSelected(all[other]));
+    _selected.addAll([for (final other in all.getRange(first, last + 1)) other.id.key]);
+    notifyListeners();
+  }
+
+  /// Selects every album shown.
+  void selectAll() {
+    _selected.addAll([for (final album in shown?.all ?? const <Album>[]) album.id.key]);
+    notifyListeners();
+  }
+
+  /// Ends selecting. Returns whether albums were selected.
+  bool clearSelection() {
+    if (_selected.isEmpty) return false;
+    _selected.clear();
+    notifyListeners();
+    return true;
+  }
 
   /// Whether the last attempt to read the albums failed.
   bool get hasFailed => _hasFailed;
@@ -49,6 +141,9 @@ class AlbumsController extends ChangeNotifier {
 
   /// Order of "Other albums".
   AlbumOrder get order => _settings.albums.order;
+
+  /// Whether a selection ends after a command (SEL-8).
+  bool get deselectsAfterAction => _settings.deselectsAfterAction;
 
   /// Reads the albums and follows changes from then on.
   Future<void> load() async {
@@ -129,11 +224,13 @@ class AlbumsController extends ChangeNotifier {
       _opened = board.find(opened.id);
       if (_opened == null) onGone?.call();
     }
+    if (_selected.isNotEmpty) _selected.retainAll({for (final album in board.all) album.id.key});
     notifyListeners();
   }
 
   /// Opens [album] in place of the tiles.
   void open(Album album) {
+    _selected.clear();
     _opened = album;
     notifyListeners();
   }
@@ -149,12 +246,16 @@ class AlbumsController extends ChangeNotifier {
   /// The user chose [field] in the list of orders (COL-19).
   Future<void> chooseOrder(AlbumField field) => _settings.setAlbums(_settings.albums.ordered(order.choose(field)));
 
-  /// Moves [album] to "Frequently used" or back (COL-10).
-  Future<void> setFrequent(Album album, {required bool isFrequent}) =>
-      _settings.setAlbums(_settings.albums.withFrequent(album.id, isFrequent: isFrequent));
+  /// Whether [album] is in "Frequently used".
+  bool isFrequent(Album album) => _board?.frequent.any((other) => other.id == album.id) ?? false;
 
-  /// Creates an album called [name] (COL-22). Throws a [FolderException].
-  Future<void> create(String name) async {
+  /// Moves [albums] to "Frequently used" or back (COL-10).
+  Future<void> setFrequent(List<Album> albums, {required bool isFrequent}) => _settings.setAlbums(
+    albums.fold(_settings.albums, (choices, album) => choices.withFrequent(album.id, isFrequent: isFrequent)),
+  );
+
+  /// Creates an album called [name] and returns its folder (COL-22). Throws a [FolderException].
+  Future<PhotoFolder> create(String name) async {
     final folder = await _photos.createFolder(name.trim());
     _vanished = {..._vanished}..remove(folder.key);
     // A folder of this name may have been hidden before it was removed. The new one is to be seen.
@@ -166,6 +267,7 @@ class AlbumsController extends ChangeNotifier {
           .withHiddenFromAll(folder, isHidden: false)
           .withCreated(folder, DateTime.now().millisecondsSinceEpoch),
     );
+    return folder;
   }
 
   /// The photos [album] shows now.
@@ -174,40 +276,50 @@ class AlbumsController extends ChangeNotifier {
     null => AlbumPhotos(album.id),
   }, SortOrder.initial);
 
-  /// How the album of [folder] is deleted after its photos, and brought back. The folder is removed if nothing else
+  /// How the albums of [folders] are deleted after their photos, and brought back. A folder is removed if nothing else
   /// is in it.
-  AlbumRemoval removalOfFolder(PhotoFolder folder) {
-    final created = _settings.albums.created.where((album) => album.folder.key == folder.key).firstOrNull;
+  AlbumRemoval removalOfFolders(List<PhotoFolder> folders) {
+    final keys = {for (final folder in folders) folder.key};
+    final created = _settings.albums.created.where((album) => keys.contains(album.folder.key)).toList();
     return AlbumRemoval(
-      remove: () => deleteEmpty(folder),
-      undo: () async {
-        if (created != null) await _settings.setAlbums(_settings.albums.withCreated(created.folder, created.time));
-      },
+      remove: () => deleteEmpty(folders),
+      undo: () => _settings.setAlbums(
+        created.fold(_settings.albums, (choices, album) => choices.withCreated(album.folder, album.time)),
+      ),
     );
   }
 
-  /// Hides [album] in this app only (COL-13).
-  Future<void> hide(Album album) => _settings.setLibrary(_settings.library.withHidden(album.id, isHidden: true));
+  /// Hides [albums] in this app only, or shows them again (COL-13).
+  Future<void> setHidden(List<Album> albums, {required bool isHidden}) => _settings.setLibrary(
+    albums.fold(_settings.library, (options, album) => options.withHidden(album.id, isHidden: isHidden)),
+  );
 
-  /// The other albums that vanish with [folder] if it is hidden from all apps (COL-23).
-  List<Album> albumsBelow(PhotoFolder folder) => [
-    for (final album in [...?_board?.frequent, ...?_board?.other])
-      if (album.id case FolderAlbumId(folder: final other) when other.key != folder.key && isFolderIn(other, folder))
+  /// The other albums that vanish with [folders] if these are hidden from all apps (COL-23).
+  List<Album> albumsBelow(List<PhotoFolder> folders) => [
+    for (final album in _board?.all ?? const <Album>[])
+      if (album.id case FolderAlbumId(folder: final other)
+          when folders.every((folder) => folder.key != other.key) && folders.any((folder) => isFolderIn(other, folder)))
         album,
   ];
 
-  /// Removes the album of the empty [folder]. Returns whether the folder is gone too; it stays if other files are
+  /// Removes the albums of the empty [folders]. Returns whether the folders are gone too; one stays if other files are
   /// in it. Throws a [FolderException].
-  Future<bool> deleteEmpty(PhotoFolder folder) async {
-    final isRemoved = await _photos.removeEmptyFolder(folder);
-    await _settings.setAlbums(_settings.albums.withoutCreated(folder));
-    return isRemoved;
+  Future<bool> deleteEmpty(List<PhotoFolder> folders) async {
+    var isGone = true;
+    // A folder in another one goes first.
+    for (final folder in [...folders]..sort((a, b) => b.path.length.compareTo(a.path.length))) {
+      if (!await _photos.removeEmptyFolder(folder)) isGone = false;
+      await _settings.setAlbums(_settings.albums.withoutCreated(folder));
+    }
+    return isGone;
   }
 
   @override
   void dispose() {
     _disposed = true;
     _settings.removeListener(_arrange);
+    scroll.dispose();
+    _isScrolled.dispose();
     unawaited(_subscription?.cancel());
     super.dispose();
   }
