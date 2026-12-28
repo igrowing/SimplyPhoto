@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:photo_core/photo_core.dart';
@@ -106,13 +108,13 @@ class AlbumTile extends StatelessWidget {
   final bool isSelected;
 
   static const _shade = Color(0xA6000000);
+  static const _labelPadding = EdgeInsets.fromLTRB(12, 0, 12, 8);
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final name = albumName(album, texts);
     final number = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(album.count);
-    final style = Theme.of(context).textTheme;
     return Semantics(
       button: true,
       selected: isSelected,
@@ -146,24 +148,8 @@ class AlbumTile extends StatelessWidget {
               ColoredBox(
                 color: _shade,
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: style.titleLarge?.copyWith(color: Colors.white),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        number,
-                        style: style.titleMedium?.copyWith(color: Colors.white),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+                  padding: _labelPadding,
+                  child: _Label(name: name, number: number, room: _labelPadding.deflateSize(Size.square(side))),
                 ),
               ),
             ],
@@ -175,6 +161,63 @@ class AlbumTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The whole name of an album and below it its number (COL-4).
+class _Label extends StatelessWidget {
+  const _Label({required this.name, required this.number, required this.room});
+
+  final String name;
+  final String number;
+
+  /// The most it can take up.
+  final Size room;
+
+  /// Sizes of the name's letters, compared to the usual one. A name that is too long for the tile gets smaller ones.
+  static const _sizes = [1.0, 0.85, 0.7, 0.6];
+
+  Size _measure(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.localeOf(context),
+    )..layout(maxWidth: room.width);
+    final size = painter.size;
+    painter.dispose();
+    return size;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    // As the texts below get it, also with the phone's setting for bold text.
+    final weight = MediaQuery.boldTextOf(context) ? FontWeight.bold : null;
+    TextStyle styleOf(TextStyle? style) =>
+        DefaultTextStyle.of(context).style.merge(style).copyWith(color: Colors.white, fontWeight: weight);
+    final (large, numberStyle) = (styleOf(theme.titleLarge), styleOf(theme.titleMedium));
+    // Lines end after a sign such as "_" or "/" if there is one, otherwise where the tile ends.
+    final text = breakable(name);
+    final height = room.height - _measure(context, '0', numberStyle).height;
+    final styles = [for (final size in _sizes) large.apply(fontSizeFactor: size)];
+    final style = styles.firstWhere(
+      (style) => _measure(context, text, style).height <= height,
+      orElse: () => styles.last,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          text,
+          style: style,
+          // Only the longest names in the largest text do not fit at all.
+          maxLines: math.max(1, height ~/ _measure(context, '0', style).height),
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text(number, style: numberStyle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ],
     );
   }
 }

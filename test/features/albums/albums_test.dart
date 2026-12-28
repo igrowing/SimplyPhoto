@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
@@ -116,6 +117,58 @@ void main() {
     await tester.pumpAndSettle();
     return found;
   }
+
+  group('COL-4 a long name is shown in full,', () {
+    /// The lines of [name] on its tile. The letters of the tests are as wide as high.
+    Future<(List<String> lines, double size)> linesOf(WidgetTester tester, String name) async {
+      photos.contents = [folderContent('Pictures/$name', images: 1)];
+      await open(tester);
+      final text = find.descendant(
+        of: find.byWidgetPredicate((widget) => widget is AlbumTile && widget.album.name == name),
+        matching: find.byWidgetPredicate((widget) => widget is RichText && widget.text.toPlainText().length >= 20),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      final tile = tester.getRect(find.ancestor(of: text, matching: find.byType(AlbumTile)));
+      final place = tester.getRect(text);
+      expect(tile.contains(place.topLeft) && tile.contains(place.bottomRight), isTrue);
+      final shown = paragraph.text.toPlainText();
+      final lines = <double, String>{};
+      for (var i = 0; i < shown.length; i++) {
+        final box = paragraph.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1)).firstOrNull;
+        if (box == null || shown[i] == '\u200B') continue;
+        lines.update(box.top, (line) => line + shown[i], ifAbsent: () => shown[i]);
+      }
+      return (lines.values.toList(), paragraph.text.style?.fontSize ?? 0);
+    }
+
+    testWidgets('broken at the signs between its words', (tester) async {
+      final (lines, size) = await linesOf(tester, 'Lake_Trip-Italy.Summer');
+      expect(lines, ['Lake_', 'Trip-', 'Italy.', 'Summer']);
+      expect(size, 22);
+    });
+
+    testWidgets('or at the width of the tile if there are none', (tester) async {
+      final (lines, size) = await linesOf(tester, 'Grandparentsanniversary');
+      expect(lines, ['Grandpa', 'rentsan', 'niversa', 'ry']);
+      expect(size, 22);
+    });
+
+    testWidgets('in smaller letters if the tile is too low', (tester) async {
+      final name = 'Holiday_' * 9;
+      final (lines, size) = await linesOf(tester, name);
+      expect(lines.join(), name);
+      expect(size, inInclusiveRange(12, 21));
+    });
+  });
+
+  testWidgets('COL-4, NFR-20 even the longest name with large text stays inside its tile', (tester) async {
+    photos.contents = [folderContent('Pictures/${'Holiday_' * 31}', images: 1)];
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await open(tester);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('COL-1, COL-2, COL-4 shows both parts with square tiles that touch the edges', (tester) async {
     await open(tester);

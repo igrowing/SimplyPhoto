@@ -174,7 +174,7 @@ void main() {
     photos.contents = [folderContent('Pictures/Birds', images: 1), folderContent('Pictures/Pets/Birds', images: 1)];
     photos.changed.add(null);
     await tester.pumpAndSettle();
-    await tester.longPress(find.widgetWithText(AlbumTile, 'Pictures/Birds'));
+    await tester.longPress(find.byWidgetPredicate((tile) => tile is AlbumTile && tile.album.name == 'Pictures/Birds'));
     await tester.pumpAndSettle();
     await confirmHide();
     expect(actions.screenSaver, isNull);
