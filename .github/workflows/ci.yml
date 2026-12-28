@@ -37,49 +37,13 @@ jobs:
       - run: dart test --coverage-path=coverage/lcov.info
         working-directory: packages/photo_core
       - run: flutter test --coverage
-      # Shown on the page of the run. Only files that a test loads are counted. Nothing fails for a low number.
+      # The summary is on the page of the run, the report in the artifact. Nothing fails for a low number.
       - name: Coverage report
-        run: |
-          # One line for each file: covered lines, lines, path. Generated files are left out.
-          rows() {
-            awk -v root="$PWD/" -v prefix="$2" '
-              /^SF:/ { file = substr($0, 4); sub(root, "", file); if (index(file, "packages/") != 1) file = prefix file }
-              /^LF:/ { lines = substr($0, 4) }
-              /^LH:/ { hit = substr($0, 4) }
-              /^end_of_record/ { if (file !~ /lib\/l10n\/app_localizations/ && lines > 0) print hit, lines, file }
-            ' "$1"
-          }
-          total() {
-            awk -v name="$1" '{ hit += $1; lines += $2 }
-              END { printf "| %s | %.1f %% | %d of %d |\n", name, lines ? 100 * hit / lines : 0, hit, lines }'
-          }
-          core="$(rows packages/photo_core/coverage/lcov.info packages/photo_core/)"
-          app="$(rows coverage/lcov.info '')"
-          {
-            echo '### Code coverage'
-            echo '| Part | Lines covered | Count |'
-            echo '| --- | ---: | ---: |'
-            total photo_core <<< "$core"
-            total app <<< "$app"
-            total '**Total**' <<< "$core"$'\n'"$app"
-            echo
-            echo '<details><summary>By file, least covered first</summary>'
-            echo
-            echo '| File | Lines covered | Count |'
-            echo '| --- | ---: | ---: |'
-            printf '%s\n%s\n' "$core" "$app" |
-              awk '{ printf "%.1f %d %d %s\n", 100 * $1 / $2, $1, $2, $3 }' |
-              sort -k1,1n -k4 |
-              awk '{ printf "| %s | %s %% | %d of %d |\n", $4, $1, $2, $3 }'
-            echo
-            echo '</details>'
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: dart tool/coverage_report.dart >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
-          path: |
-            coverage/lcov.info
-            packages/photo_core/coverage/lcov.info
+          path: coverage/html
 
   security:
     name: Security and dependencies (informational)
@@ -162,13 +126,15 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - name: Raise the version, for this build only
+      # The name comes from pubspec.yaml as pushed, the number after + from the run. Nothing is written to the repository.
+      - name: Read the version
         id: version
         run: |
-          version="$(dart tool/bump_version.dart)"
-          echo "name=${version%+*}" >> "$GITHUB_OUTPUT"
+          name="$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"
+          test -n "$name" || { echo '::error::pubspec.yaml has no version like 0.1.3+7'; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
       # For phones only. Splitting leaves the native libraries of other processors out.
-      - run: flutter build apk --target-platform android-arm64 --split-per-abi --debug
+      - run: flutter build apk --target-platform android-arm64 --split-per-abi --debug --build-number=${{ github.run_number }}
       - name: Publish the package
         # GitHub gives a pull request from a fork no right to write.
         if: github.event_name == 'push'
@@ -190,7 +156,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Two pushes shortly after each other become two releases in their order.
+    # Two pushes shortly after each other do not make releases at the same time.
     concurrency:
       group: release
       cancel-in-progress: false
@@ -229,13 +195,14 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - name: Raise the version
+      # The name comes from pubspec.yaml as pushed, the number after + from the run. Nothing is written to the repository.
+      - name: Read the version
         id: version
         run: |
-          version="$(dart tool/bump_version.dart --release)"
-          echo "full=$version" >> "$GITHUB_OUTPUT"
-          echo "file=${version/+/-}" >> "$GITHUB_OUTPUT"
-      - run: flutter build apk --split-per-abi --release
+          name="$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"
+          test -n "$name" || { echo '::error::pubspec.yaml has no version like 0.1.3+7'; exit 1; }
+          echo "file=$name-$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - run: flutter build apk --split-per-abi --release --build-number=${{ github.run_number }}
       - name: Remove the release key
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/release.jks"
@@ -255,31 +222,10 @@ jobs:
             cp "$apk" "release/simplyphoto-$VERSION-$abi.apk"
           done
           cd release && sha256sum ./*.apk > SHA256SUMS.txt
-      # A push with this token starts no new run.
-      - name: Write the version back to main
-        id: push
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.full }}
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit --quiet --message "Release $VERSION" -- pubspec.yaml
-          gh auth setup-git
-          if git push origin HEAD:refs/heads/main; then
-            echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          elif [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
-            echo '::notice::main has newer changes. Their run makes the release.'
-          else
-            echo '::error::The version could not be written to main. See docs/pipeline.md'
-            exit 1
-          fi
       - name: Create the release
-        if: steps.push.outputs.commit != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ steps.push.outputs.commit }}
           TAG: v${{ steps.version.outputs.file }}
         run: >-
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$COMMIT"
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
           --title "SimplyPhoto $TAG" --generate-notes

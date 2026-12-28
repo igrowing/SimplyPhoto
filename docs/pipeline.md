@@ -7,31 +7,28 @@ The workflow is [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 | Every push or merge, on every branch | Unit tests, format, analysis, [code coverage](#code-coverage) | |
 | At the same time | Known vulnerabilities, passwords in the history, outdated packages. Only informs, blocks nothing | |
 | Tests passed | Test build for `arm64-v8a` only (`apk --debug`) to GitHub Packages, as `com.simplytools:simplyphoto-debug` | Tests |
-| Tests passed on `main` | Release build (`apk --split-per-abi --release`) to GitHub Releases, tag such as `v0.1.12-2` | Tests |
+| Tests passed on `main` | Release build (`apk --split-per-abi --release`) to GitHub Releases, tag such as `v0.1.12-27` | Tests |
 
 Pull requests from forks are tested and built, but nothing is published for them.
 
 ## Code coverage
 
-The job *Unit tests* shows the covered lines of `photo_core` and of the app on the page of the run, with a list by file.
-The `lcov.info` files are its artifact `coverage`. Only files that a test loads are counted, and generated texts are left
-out. A low number fails nothing. Nothing is sent to another service.
+The job *Unit tests* shows the covered lines of `photo_core`, of the app and of both on the page of the run. Its artifact
+`coverage` is an HTML report: unpack it and open `index.html`. It has the folders and files, and for each file its
+classes, methods and source with the lines that ran. `tool/coverage_report.dart` makes it from the `lcov.info` files of
+both test runs, and counts a line once. Generated texts are left out. A low number fails nothing. Nothing is sent to
+another service.
 
 ## Version
 
-`tool/bump_version.dart` raises the version in `pubspec.yaml`, for the pipeline and for `ship_apk.bat`:
+The pipeline writes nothing to the repository. Both builds take the version name, such as `0.1.11`, from `pubspec.yaml`
+as pushed, and the number after `+` from the number of the run (`--build-number`). So raise the version name yourself
+before you push.
 
-| Build | `0.1.11+1` becomes | Kept |
-| --- | --- | --- |
-| `ship_apk.bat` | `0.1.12+1` | In the local `pubspec.yaml`, if the build succeeds |
-| Test build | `0.1.12+1` | No |
-| Release build | `0.1.12+2` | In a commit "Release 0.1.12+2" on `main`, which starts no new run |
+`ship_apk.bat` raises the last number of the name with `tool/bump_version.dart` and keeps the number after `+`.
 
-Android looks only at the number after `+` and refuses a lower one than is installed. An equal one is fine. So **pull after
-each release**: then local builds and releases can be installed over each other.
-
-If `main` gets a newer push while a release is built, that release is left out, and the newer run makes one. If a rule
-protects `main` against direct pushes, it must let GitHub Actions through, or the release job fails.
+Android refuses a lower number than is installed. A release built by the pipeline therefore has a higher one than a local
+build, and `ship_apk.bat` cannot install over it unless you raise the number after `+` above that of the release.
 
 ## Packages
 

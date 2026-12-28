@@ -12,6 +12,7 @@ Each package with the reason for it (NFR-25). All versions are pinned.
 | `sqlite_async` | 0.14.8 | MIT | Runs SQLite away from the UI isolate, reads while writing, and schema upgrades. Chosen over `sqflite`, which has no bundled SQLite and no parallel reads, and over `drift`, which needs code generation |
 | `video_player` | 2.14.1 | BSD-3 | Plays videos with the player of the system (Media3 on Android, AVPlayer on iOS); from the Flutter team. Not for Windows and Linux. Chosen over `media_kit`, which has them but brings `libmpv` under the LGPL |
 | `xml` | 7.1.0 | MIT | Reads XMP; pure Dart, loads nothing from the internet. The last version for this Dart |
+| `analyzer` (dev) | 13.3.0 | BSD-3 | Finds classes and methods for the coverage report (`tool/coverage_report.dart`); from the Dart team, was already there with `test` |
 | `flutter_lints` (dev) | 6.0.0 | BSD-3 | Flutter's recommended lints |
 | `test` (dev) | 1.31.1 | BSD-3 | Tests of `photo_core` without a device; version matches `flutter_test` |
 
