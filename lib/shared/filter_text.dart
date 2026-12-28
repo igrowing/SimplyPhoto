@@ -20,6 +20,7 @@ String describeFilter(PhotoFilter filter, AppLocalizations texts) {
     ...filter.withTags,
     for (final tag in filter.withoutTags) texts.conditionNot(tag),
     if (filter.isUntagged) texts.conditionNoTags,
+    if (filter.isWithoutLabels) texts.conditionNothingDetected,
     ?days(filter.taken),
     if (modified != null) texts.conditionModified(modified),
     if (filter.isWithoutPosition) texts.conditionNoPosition else if (!filter.area.isEmpty) texts.conditionArea,

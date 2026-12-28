@@ -10,9 +10,10 @@ void main() {
   final vocabulary = LabelVocabulary.decode(File('assets/labels.bin').readAsBytesSync());
   final english = lookupAppLocalizations(const Locale('en'));
 
-  test('AUT-3 the vocabulary has 264 entries, and AUT-6 the length of the vectors of the model', () {
-    expect((vocabulary.names.length, vocabulary.names.toSet().length, vocabulary.length), (264, 264, 512));
+  test('AUT-3 the vocabulary has 328 entries, and AUT-6 the length of the vectors of the model', () {
+    expect((vocabulary.names.length, vocabulary.names.toSet().length, vocabulary.length), (328, 328, 512));
     expect(vocabulary.withGeneral(['dog']), ['dog', 'animal', 'pet']);
+    expect(vocabulary.withGeneral(['woman', 'boy']), ['woman', 'boy', 'people', 'child']);
   });
 
   test('AUT-5 every word has a text', () {

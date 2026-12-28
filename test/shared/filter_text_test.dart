@@ -10,4 +10,11 @@ void main() {
     expect(describeFilter(const PhotoFilter(place: '/'), texts), 'Storage');
     expect(describeFilter(const PhotoFilter(), texts), '');
   });
+
+  test('FIL-11 photos in which nothing was recognized are named', () {
+    expect(
+      describeFilter(const PhotoFilter(words: 'cat', isWithoutLabels: true), AppLocalizationsEn()),
+      'cat, nothing detected',
+    );
+  });
 }

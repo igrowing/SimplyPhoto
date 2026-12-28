@@ -2,7 +2,12 @@
 #
 # name | what TinyCLIP is asked for | the same thing in Open Images, to measure how sure is sure enough | general words
 #
-# A number at the end is a limit set by hand, where the people who labelled Open Images left out too much.
+# A number at the end is a limit set by hand, where the people who labelled Open Images left out too much, or where they
+# mean something else: they call grown women "Girl" too, who must not be tagged as children. Pyramids are too rare among
+# the photos to measure how often a castle or a hill is taken for one.
+#
+# Broad words, such as building, room and landscape, are for photos that no exact word fits: they are general words too,
+# so the app leaves them out beside a more exact one.
 #
 # The names are keys: the texts for people are in lib/l10n, under "labelName". An empty column: the same as the name.
 
@@ -64,11 +69,18 @@ starfish | | Starfish | animal
 crab | | Crab | animal
 
 # People in general
-people | person, group of people | Person, Man, Woman, Girl, Boy, Human face | 
+people | person, group of people | Person, Man, Woman, Girl, Boy, Human face | | 1.3
 baby | | Baby | people child
 child | child, little boy, little girl | Child | people
+man | | Man | people
+woman | | Woman | people
+boy | boy, little boy | Boy | child people | 3.3
+girl | little girl | Girl | child people | 4.0
 crowd | crowd of people | Crowd | people
 portrait | portrait of a person, close-up of a face | Portrait, Human face | people
+selfie | selfie, couple taking a selfie | Selfie | people | 4.0
+hand | hand, fingers | Hand, Finger | | 4.0
+soldier | soldier, soldiers with weapons | Soldier, Troop, Infantry, Army, Marines, Military person | people
 
 # Buildings and places
 house | | House | building
@@ -80,6 +92,7 @@ church | church, cathedral | Church, Cathedral | building
 mosque | | Mosque | building
 temple | temple, pagoda | Temple, Pagoda | building
 castle | castle, fortress | Castle, Fortification | building
+pyramid | pyramid, egyptian pyramid | Pyramid (structure) | building | 5.0
 tower | | Tower | building
 bridge | | Suspension bridge, Arch bridge, Viaduct, Footbridge | 
 lighthouse | | Lighthouse | building
@@ -97,6 +110,20 @@ harbor | harbor, marina | Harbor, Marina | water
 playground | | Playground | 
 swimmingPool | swimming pool | Swimming pool | water
 cemetery | cemetery, gravestone | Cemetery | 
+building | building, historic building | Building, Architecture, Facade | 
+palace | | Palace, Official residence, Château | building
+square | town square, plaza | Town square, Plaza | city
+monument | monument, memorial | Monument, Memorial | 
+plaque | plaque, inscription | Commemorative plaque | 
+arch | arch, stone archway | Arch, Triumphal arch | | 5.0
+column | columns, classical columns | Column | | 4.4
+churchInterior | church interior, altar | Altar, Chapel, Place of worship | church building
+escalator | | Escalator | 
+mall | shopping mall | Shopping mall | 
+museum | museum exhibition | Museum, Art exhibition | | 4.5
+factory | factory, manufacturing plant | Factory, Manufacturing | building
+warehouse | | Warehouse | building
+ferrisWheel | ferris wheel | Ferris wheel | 
 
 # Landscapes and plants
 mountain | mountain, mountain range | Mountain | landscape
@@ -104,27 +131,37 @@ beach | | Beach | landscape water
 sea | sea, ocean | Sea | landscape water
 lake | | Lake | landscape water
 river | | River | landscape water
+canal | | Canal | landscape water
+pond | | Pond | water
 waterfall | | Waterfall | landscape water
 forest | | Forest | landscape | 3.8
 desert | desert, sand dune | Desert | landscape
 field | field, farmland | Field | landscape
 garden | | Garden | 
 island | | Island | landscape water
+coast | coast, bay | Coast, Bay | landscape water
 cliff | | Cliff | landscape
 cave | | Cave | landscape
 canyon | | Canyon | landscape
+valley | | Valley | landscape
 volcano | | Volcano | landscape
 glacier | | Glacier | landscape
 vineyard | | Vineyard | landscape
+landscape | landscape, natural landscape | Landscape, Natural landscape, Wilderness, Natural environment | 
 road | road, highway | Road, Highway | 
+trail | trail, hiking path | Trail, Path | 
+aerialView | aerial view | Aerial photography, Bird's-eye view | landscape | 4.8
 flower | flower, flowers | Flower | plant
 rose | | Rose | plant flower
 sunflower | | Sunflower | plant flower
 tulip | | Tulip | plant flower
 tree | | Tree | plant | 3.0
 palmTree | palm tree | Palm tree | plant tree
+bamboo | bamboo forest | Bamboo | plant
 cactus | | Cactus | plant
 mushroom | mushroom, mushrooms on the ground | Mushroom | 
+leaf | leaf, leaves | Leaf | plant | 2.8
+plant | plant, shrub | Plant, Shrub, Vegetation, Flora | 
 
 # Weather and sky
 sunset | sunset, sunrise | Sunset, Sunrise | sky
@@ -164,6 +201,7 @@ classicCar | vintage car | Antique car, Vintage car | vehicle car
 hotAirBalloon | hot air balloon | Hot air balloon, Hot air ballooning | vehicle
 camper | camper van, caravan | RV, Travel trailer | vehicle
 excavator | excavator, bulldozer | Bulldozer, Construction equipment | vehicle
+segway | | Segway | vehicle | 4.5
 
 # Sports
 football | soccer match, football player | Soccer, Football player | sport
@@ -188,6 +226,8 @@ martialArts | martial arts, karate | Martial arts | sport
 boxing | boxing match | Boxing, Professional boxing | sport
 gymnastics | gymnast | Gymnastics, Gymnast | sport
 horseRiding | person riding a horse | Horse riding, Equestrianism, Equestrian | sport horse animal
+archery | archery, archer with a bow | Archery, Bow and arrow | sport
+billiards | billiards, pool table | Billiards, Billiard table, Pool, Billiard room | sport | 4.3
 fishing | person fishing | Fishing, Recreational fishing | 
 
 # Rooms
@@ -199,12 +239,16 @@ classroom | classroom, lecture | Classroom | room
 restaurant | restaurant, cafe | Restaurant | room
 library | library, bookshelves | Library | room
 gym | gym, fitness room | Gym | room
+office | | Office, Office building | room
+workshop | workshop, workbench | Workshop, Toolroom | room
+room | interior of a room | Room, Interior design | 
 
 # Furniture
 table | | Table | furniture
 sofa | sofa, couch | Couch | furniture
 bed | | Bed | furniture
 shelf | | Shelf | furniture
+desk | | Desk, Computer desk | furniture
 lamp | | Lamp | 
 
 # Clothes
@@ -245,23 +289,35 @@ carrot | | Carrot | food vegetable
 pumpkin | | Pumpkin | food vegetable
 iceCream | ice cream | Ice cream | food
 chocolate | | Chocolate | food
+meal | plate of food, meal | Meal, Dish, Lunch, Dinner | food | 1.8
 coffee | cup of coffee | Coffee (drink), Coffee cup, Espresso | drink
 tea | cup of tea, teapot | Tea, Teapot | drink
 wine | glass of wine, bottle of wine | Wine | drink
 beer | glass of beer | Beer | drink
 cocktail | | Cocktail | drink
+whisky | whisky bottle | Whisky, Distilled beverage | drink
+glass | wine glass, drinking glass, beer glass | Wine glass, Pint glass, Beer glass, Old fashioned glass, Highball glass, Martini glass | | 5.0
+bottle | | Bottle, Glass bottle, Plastic bottle, Wine bottle, Beer bottle, Water bottle | 
+barrel | wooden barrels | Barrel | | 5.0
+box | cardboard box, boxes | Box | 
 
 # Things
 phone | mobile phone, smartphone | Mobile phone | 
 laptop | | Laptop | computer
+server | server rack, data center | Server | computer electronics
+circuitBoard | electronic circuit board, printed circuit board, PCB with chips | Printed circuit board, Circuit prototyping, Microcontroller, Motherboard, Circuit component, Electronic component | electronics
+electronics | circuit board, electronic circuit | Circuit component, Circuit prototyping, Microcontroller, Electronic component, Electronics, Printed circuit board, Motherboard | 
+cable | cables and wires, electrical wiring | Cable, Electrical wiring, Cable management, Networking cables, Wire | electronics | 4.6
 camera | camera, photo camera | Camera | 
 clock | | Clock | 
+machine | machine, industrial machinery | Machine, Machine tool, Industry | 
 toy | toy, toys | Toy | 
 doll | | Doll | toy
 teddyBear | teddy bear | Teddy bear | toy
 balloon | balloons | Balloon | 
 umbrella | | Umbrella | 
 candle | candle, burning candles | Candle | 
+lantern | lanterns, paper lantern | Lantern | | 4.5
 guitar | | Guitar | musicalInstrument
 piano | | Piano | musicalInstrument
 violin | violin, cello | Violin | musicalInstrument
@@ -270,12 +326,19 @@ drum | drums, drum kit | Drum | musicalInstrument
 painting | | Painting | art
 drawing | drawing, sketch | Drawing, Sketch | art
 graffiti | graffiti, street art | Graffiti, Street art | art
+abstract | fractal, abstract art, abstract digital art | Abstract art, Fractal art, Psychedelic art | art
+angel | angel with wings, angel wings, fantasy angel warrior | Angel | 
+mosaic | | Mosaic | art | 4.4
+carving | stone carving, relief sculpture | Carving, Relief, Stone carving | art | 4.5
 sign | street sign, sign board | Traffic sign, Street sign, Signage | 
 trafficLight | traffic light | Traffic light | 
 flag | | Flag | 
 map | | Map | 
 money | money, coins | Money, Coin | 
 document | printed document, page of text | Document, Text | 
+book | | Book | | 4.5
+whiteboard | | Whiteboard | 
+poster | | Poster, Advertising | 
 bouquet | bouquet of flowers | Bouquet, Flower Arranging, Floristry | plant flower
 fire | fire, campfire | Fire, Campfire | 
 
@@ -294,8 +357,14 @@ hiking | hiker, hiking | Hiking |
 camping | camping, tent | Camping, Tent | 
 picnic | | Picnic | 
 barbecue | barbecue grill | Barbecue, Barbecue grill | food
+cooking | person cooking, chef | Cooking, Chef, Cook | 
 
-# Materials
+# Materials and parts of buildings
 brick | brick wall | Brick, Brickwork | 
+mold | mold, mold on a wall | Mold | 
 sand | | Sand | 
 rock | rocks, stones | Rock | 
+wood | wood, wooden planks | Wood, Plank, Lumber, Hardwood | | 3.3
+floor | tile floor | Tile, Flooring | 
+window | | Window | | 4.2
+door | door, wooden door | Door | | 5.0

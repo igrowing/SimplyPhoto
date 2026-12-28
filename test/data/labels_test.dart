@@ -104,6 +104,36 @@ void main() {
     expect(await progress(), (1, 3));
   });
 
+  test('14.1 the filter finds photos in which nothing was recognized, not those that wait, nor videos', () async {
+    fill();
+    await updater.update();
+    Future<List<int>> found() async {
+      final list = await photos.photos(const FilteredPhotos(PhotoFilter(isWithoutLabels: true)), SortOrder.initial);
+      return [for (var i = 0; i < list.length; i++) list[i].id.value]..sort();
+    }
+
+    expect(await found(), isEmpty);
+    await label({
+      1: [],
+      2: ['dog'],
+    });
+    expect(await found(), [1]);
+    // The only one left cannot be read.
+    for (var i = 0; i < labelAttempts; i++) {
+      expect(await found(), [1]);
+      await photos.countLabelFailure((await photos.photosToLabel(1)).single);
+    }
+    expect(await found(), [1, 4]);
+    // A new list of words: the old result counts until a photo was looked at again.
+    await photos.forgetLabels();
+    expect(await found(), [1]);
+    await label({
+      1: ['dog'],
+      2: [],
+    });
+    expect(await found(), [2]);
+  });
+
   test('AUT-16 a photo whose file changed is recognized again, and keeps its labels until then', () async {
     fill();
     await updater.update();

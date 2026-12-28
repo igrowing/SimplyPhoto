@@ -362,6 +362,11 @@ class _FilterScreenState extends State<FilterScreen> {
           hint: controller.isUntagged ? texts.filterUntaggedHint : null,
           onChanged: (value) => controller.isUntagged = value,
         ),
+        _buildCheck(
+          texts.filterNothingDetected,
+          value: controller.isWithoutLabels,
+          onChanged: (value) => controller.isWithoutLabels = value,
+        ),
         _buildDays(controller, FilterField.takenFrom, FilterField.takenTo),
         space,
         _buildDays(controller, FilterField.modifiedFrom, FilterField.modifiedTo),

@@ -25,7 +25,7 @@ enum ConditionKind {
   /// A part of the earth, or no position.
   area,
 
-  /// Stars, or only photos or videos.
+  /// Nothing recognized, stars, or only photos or videos.
   other,
 }
 
@@ -83,6 +83,7 @@ List<FilterCondition> conditionsOf(PhotoFilter filter) {
     else
       for (var i = 0; i < filter.withTags.length; i++) tag('withTags', filter.withTags, i),
     for (var i = 0; i < filter.withoutTags.length; i++) tag('withoutTags', filter.withoutTags, i),
+    if (has('withoutLabels')) condition(ConditionKind.other, const ['withoutLabels']),
     if (!filter.taken.isEmpty) condition(ConditionKind.date, const ['takenFrom', 'takenTo']),
     if (!filter.modified.isEmpty) condition(ConditionKind.date, const ['modifiedFrom', 'modifiedTo']),
     if (filter.isWithoutPosition || !filter.area.isEmpty)

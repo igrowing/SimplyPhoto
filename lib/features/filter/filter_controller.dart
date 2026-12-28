@@ -93,6 +93,14 @@ class FilterController extends ChangeNotifier {
     _onChanged();
   }
 
+  /// Only photos in which nothing was recognized.
+  bool get isWithoutLabels => _isWithoutLabels;
+  bool _isWithoutLabels = false;
+  set isWithoutLabels(bool value) {
+    _isWithoutLabels = value;
+    _onChanged();
+  }
+
   /// Only photos without a position.
   bool get isWithoutPosition => _isWithoutPosition;
   bool _isWithoutPosition = false;
@@ -155,6 +163,7 @@ class FilterController extends ChangeNotifier {
       final album => (album, filter.place.trim()),
     };
     _isUntagged = filter.isUntagged;
+    _isWithoutLabels = filter.isWithoutLabels;
     _isWithoutPosition = filter.isWithoutPosition;
     _minRating = filter.minRating;
     kind = filter.kind;
@@ -284,6 +293,7 @@ class FilterController extends ChangeNotifier {
       withTags: tags(FilterField.withTags),
       withoutTags: tags(FilterField.withoutTags),
       isUntagged: _isUntagged,
+      isWithoutLabels: _isWithoutLabels,
       taken: days(FilterField.takenFrom, FilterField.takenTo),
       modified: days(FilterField.modifiedFrom, FilterField.modifiedTo),
       area: area,

@@ -102,6 +102,17 @@ void main() {
     expect((await histories.of('filter.words')).values, ['cat']);
   });
 
+  testWidgets('14.1 photos in which nothing was recognized can be chosen, and Clear ends that', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Nothing detected'));
+    expect(await ok(tester), const PhotoFilter(isWithoutLabels: true));
+    await open(tester, initial: const PhotoFilter(isWithoutLabels: true));
+    expect(await ok(tester), const PhotoFilter(isWithoutLabels: true));
+    await open(tester, initial: const PhotoFilter(isWithoutLabels: true));
+    await tester.tap(find.text('Clear'));
+    expect(await ok(tester), const PhotoFilter());
+  });
+
   testWidgets('FIL-3 a wrong day or coordinate is named and nothing is applied', (tester) async {
     await open(tester);
     await tester.enterText(field('Taken from'), '2024-02-30');

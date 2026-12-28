@@ -346,7 +346,7 @@ flowchart LR
     typed[Search text] --> filter[PhotoFilter]
     screen[Filter screen] --> filter
     file[Saved album<br/>.spalbum file] <--> filter
-    filter --> condition[filterCondition<br/>tags, dates, area, rating, kind]
+    filter --> condition[filterCondition<br/>tags, nothing detected,<br/>dates, area, rating, kind]
     filter --> words[idsWithText<br/>words and places]
     condition --> sql[SQL on the library]
     words --> sql
@@ -359,6 +359,11 @@ flowchart LR
   recognized words are found in the user's language and in English.
 * **A saved album is a file** with the ending `.spalbum` in a folder of the user. It holds a filter and an order, not a
   list of photos. New photos that fit appear by themselves, and the album survives a new installation.
+  The file has a version. A new condition raises it, but only in files that use that condition, so that older versions
+  of the app can still open all others.
+* **"Nothing detected"** finds photos that were looked at without a result
+  ([section 9](#9-recognizing-what-is-in-a-photo)), also those that could not be read in 3 attempts. Videos and photos
+  that still wait for their first turn are left out.
 * **Other albums:** folders, fixed albums (favourites, tagged, all photos, all videos, everything, recycle bin) and one
   for each known messenger. All are values of the sealed type `AlbumId`.
 * **Hidden albums:** an album can be hidden in this app only, which is a setting. A folder can also be hidden from all
@@ -473,6 +478,15 @@ flowchart LR
     model --> litert
     bin --> vocabulary
 ```
+
+**The words:** [labels.txt](assets-source/labels.txt) holds 328 words, one per line: its key, what the model is asked
+for, the same thing in the Open Images collection, and its general words. A dog is also an animal and a pet.
+[make_labels.py](assets-source/make_labels.py) tests each word on labelled photos of that collection and sets the limit
+from which on it counts. Where those photos mislead, the limit is set by hand in the list. Broad words, such as
+"building" or "landscape", are for photos that no exact word fits. They are left out beside a more exact one.
+
+**A new word list** has a new version. When the app finds one, it recognizes all photos again by itself. The words found
+before stay until a photo has had its turn.
 
 [AutoTagger](lib/shared/auto_tagger.dart) looks at one photo after another, newest first, and saves each result at once.
 An interruption loses nothing.
@@ -674,7 +688,8 @@ key, are in [docs/pipeline.md](docs/pipeline.md).
 | You want to ... | Start here |
 | --- | --- |
 | Add a rule or a calculation | `photo_core`, with a plain Dart test |
-| Add a condition to the filter | `PhotoFilter` with its JSON, then [filter_condition.dart](lib/data/filter_condition.dart), then the filter screen |
+| Add a condition to the filter | `PhotoFilter` with its JSON, `conditionsOf` for the map, [filter_condition.dart](lib/data/filter_condition.dart), the filter screen with its controller, and `describeFilter` for the heading. Raise the version of the album file |
+| Add a word to recognize | A line in [labels.txt](assets-source/labels.txt), then `python assets-source/make_labels.py --words`, a text under `labelName` in [app_en.arb](lib/l10n/app_en.arb), and the number of words in `label_names_test.dart` |
 | Store something new about a photo | A new migration in [library_database.dart](lib/data/library_database.dart), then the repository |
 | Add a command for photos | `PhotoCommands`, `AppPhotoCommands`, **and** `PinnedCommands` |
 | Use a function of the system | An interface with an Android class in `lib/platform`, a thin Kotlin channel, and a fake for tests |

@@ -9,6 +9,7 @@ void main() {
     withTags: const ['Rome'],
     withoutTags: const ['Work', 'favorite'],
     isUntagged: true,
+    isWithoutLabels: true,
     taken: DayRange(from: DateTime.utc(2024, 5), to: DateTime.utc(2024, 5, 31)),
     modified: DayRange(to: DateTime.utc(2025)),
     area: const PhotoArea(south: -10.5, north: 20, west: 170, east: -170),
@@ -27,11 +28,17 @@ void main() {
     }
   });
 
+  test('26.3 only an album file with the condition of version 2 has that version', () {
+    String encode(PhotoFilter filter) => encodeSavedAlbum(filter, SortOrder.initial);
+    expect(encode(const PhotoFilter(isWithoutLabels: true)), contains('"version": 2'));
+    expect(encode(const PhotoFilter(isUntagged: true)), contains('"version": 1'));
+  });
+
   test('26.3 an album file with unknown content is refused', () {
     for (final text in [
       '',
       '[]',
-      '{"version":2,"filter":{},"order":"date desc"}',
+      '{"version":3,"filter":{},"order":"date desc"}',
       '{"version":1,"filter":{},"order":"colour desc"}',
       '{"version":1,"filter":{},"order":"date desc","more":1}',
       '{"version":1,"filter":{"mood":"happy"},"order":"date desc"}',

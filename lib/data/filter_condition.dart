@@ -84,6 +84,10 @@ Condition filterCondition(PhotoFilter filter) {
   for (final tag in filter.withoutTags) {
     add('NOT $hasTag', [tag]);
   }
+  if (filter.isWithoutLabels) {
+    // Also photos that were given up (AUT-15). Before a new recognition the old result counts.
+    add("(labels = '' OR labels IS NULL AND label_state >= $labelAttempts)");
+  }
   final PhotoFilter(:taken, :modified, :area) = filter;
   // Up to the midnight after the last day (FIL-2).
   if (taken.from case final day?) add('taken >= ?', [day.millisecondsSinceEpoch]);

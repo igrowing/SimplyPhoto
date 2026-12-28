@@ -87,6 +87,7 @@ class PhotoFilter {
     this.withTags = const [],
     this.withoutTags = const [],
     this.isUntagged = false,
+    this.isWithoutLabels = false,
     this.taken = const DayRange(),
     this.modified = const DayRange(),
     this.area = const PhotoArea(),
@@ -128,6 +129,7 @@ class PhotoFilter {
       withTags: strings('withTags'),
       withoutTags: strings('withoutTags'),
       isUntagged: take<bool>('untagged') ?? false,
+      isWithoutLabels: take<bool>('withoutLabels') ?? false,
       taken: DayRange(from: day('takenFrom'), to: day('takenTo')),
       modified: DayRange(from: day('modifiedFrom'), to: day('modifiedTo')),
       area: PhotoArea(
@@ -164,6 +166,9 @@ class PhotoFilter {
 
   /// Only photos without tags. Together with [withTags]: photos with those tags or without any.
   final bool isUntagged;
+
+  /// Only photos in which nothing was recognized (18). Those that still wait for it do not count.
+  final bool isWithoutLabels;
 
   /// Days on which it was taken, by the clock at that place.
   final DayRange taken;
@@ -202,6 +207,7 @@ class PhotoFilter {
       'withTags': withTags.isEmpty ? null : withTags,
       'withoutTags': withoutTags.isEmpty ? null : withoutTags,
       'untagged': isUntagged ? true : null,
+      'withoutLabels': isWithoutLabels ? true : null,
       'takenFrom': day(taken.from),
       'takenTo': day(taken.to),
       'modifiedFrom': day(modified.from),
@@ -268,13 +274,16 @@ class SavedAlbum {
 }
 
 /// The content of an album file (`requirements.md`, 26.3).
+///
+/// Version 2 added [PhotoFilter.isWithoutLabels]. Files without it stay readable for older versions of the app.
 String encodeSavedAlbum(PhotoFilter filter, SortOrder order) =>
-    '${const JsonEncoder.withIndent('  ').convert({'version': 1, 'filter': filter.toJson(), 'order': order.encode()})}\n';
+    '${const JsonEncoder.withIndent('  ').convert({'version': filter.isWithoutLabels ? 2 : 1, 'filter': filter.toJson(), 'order': order.encode()})}\n';
 
 /// Reads an album file. Throws a [FormatException] if anything in it is unknown.
 (PhotoFilter, SortOrder) decodeSavedAlbum(String text) {
   if (jsonDecode(text)
-      case {'version': 1, 'filter': final Object? filter, 'order': final String order} && final Map<String, Object?> all
+      case {'version': 1 || 2, 'filter': final Object? filter, 'order': final String order} &&
+          final Map<String, Object?> all
       when all.length == 3) {
     return (PhotoFilter.fromJson(filter), SortOrder.decode(order));
   }
