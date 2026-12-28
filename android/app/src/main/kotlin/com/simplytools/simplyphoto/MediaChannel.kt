@@ -374,7 +374,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         return found
     }
 
-    /** Puts a photo into the system's recycle bin and returns the path of its file there (docs/recycle-bin.md). */
+    /** Puts a photo into the system's recycle bin and returns the path of its file there. */
     @TargetApi(Build.VERSION_CODES.R)
     private fun trash(uri: Uri): String {
         val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }

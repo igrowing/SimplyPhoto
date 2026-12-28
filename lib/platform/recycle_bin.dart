@@ -8,7 +8,7 @@ import 'package:simplyphoto/platform/folder_files.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/photo_files.dart';
 
-/// Where deleted photos are kept (OPS-9). See `docs/recycle-bin.md` for the trials.
+/// Where deleted photos are kept (OPS-9).
 ///
 /// A photo leaves the bin by moving or deleting its file.
 abstract interface class RecycleBin {
