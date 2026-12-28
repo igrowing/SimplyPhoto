@@ -63,7 +63,8 @@ class FakeIndex implements MediaIndex {
   String? currentVersion;
   int reads = 0;
   Object? failure;
-  Map<String, String> roots = {'primary': '/root'};
+  // A folder that is on no machine. `/root` is one on Linux, where nobody else may look into it.
+  Map<String, String> roots = {'primary': '/no-such-volume'};
   final changed = StreamController<void>.broadcast();
 
   @override

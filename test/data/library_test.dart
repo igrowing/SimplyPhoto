@@ -79,8 +79,8 @@ void main() {
       mediaRow(4, 'DCIM/Camera/Burst/d.jpg'),
       mediaRow(5, 'DCIM/Camera/.thumbnails/e.jpg'),
     ];
-    files['/root/DCIM/Camera/a.jpg'] = MetadataFound(PhotoMetadata(taken: DateTime.utc(2024, 5)));
-    files['/root/DCIM/100ANDRO/b.jpg'] = MetadataFound(PhotoMetadata(taken: DateTime.utc(2025, 5)));
+    files['/no-such-volume/DCIM/Camera/a.jpg'] = MetadataFound(PhotoMetadata(taken: DateTime.utc(2024, 5)));
+    files['/no-such-volume/DCIM/100ANDRO/b.jpg'] = MetadataFound(PhotoMetadata(taken: DateTime.utc(2025, 5)));
     await updater.update();
     expect(await shown(), ['b.jpg', 'a.jpg', 'd.jpg']);
   });
@@ -98,8 +98,8 @@ void main() {
       mediaRow(3, 'DCIM/Camera/v.mp4', taken: 1700000000000, isVideo: true, mimeType: 'video/mp4'),
       mediaRow(4, 'DCIM/Camera/g.gif', taken: 1700000000000, mimeType: 'image/gif'),
     ];
-    files['/root/DCIM/Camera/own.jpg'] = MetadataFound(PhotoMetadata(taken: DateTime.utc(2020, 2, 3, 4)));
-    files['/root/DCIM/Camera/g.gif'] = const MetadataFound(null);
+    files['/no-such-volume/DCIM/Camera/own.jpg'] = MetadataFound(PhotoMetadata(taken: DateTime.utc(2020, 2, 3, 4)));
+    files['/no-such-volume/DCIM/Camera/g.gif'] = const MetadataFound(null);
     await updater.update();
     final taken = {for (final row in await db.getAll('SELECT path, taken FROM photo')) row['path']: row['taken']};
     expect(taken['DCIM/Camera/none.jpg'], isNull);
@@ -115,14 +115,14 @@ void main() {
     expect(readPaths, hasLength(2));
     index.rows = [mediaRow(1, 'DCIM/Camera/a.jpg'), mediaRow(2, 'DCIM/Camera/b.jpg', modified: 2000)];
     await updater.update();
-    expect(readPaths.skip(2), ['/root/DCIM/Camera/b.jpg']);
+    expect(readPaths.skip(2), ['/no-such-volume/DCIM/Camera/b.jpg']);
   });
 
   test('a file that cannot be opened now is tried again at the next update', () async {
     index.rows = [mediaRow(1, 'DCIM/Camera/a.jpg')];
-    files['/root/DCIM/Camera/a.jpg'] = const MetadataUnreadable('busy');
+    files['/no-such-volume/DCIM/Camera/a.jpg'] = const MetadataUnreadable('busy');
     await updater.update();
-    files['/root/DCIM/Camera/a.jpg'] = const MetadataFound(PhotoMetadata(rating: 4));
+    files['/no-such-volume/DCIM/Camera/a.jpg'] = const MetadataFound(PhotoMetadata(rating: 4));
     await updater.update();
     expect((await db.get('SELECT rating FROM photo'))['rating'], 4);
   });
@@ -149,7 +149,7 @@ void main() {
         mediaRow(3, 'DCIM/Camera/c.jpg'),
       ];
       await updater.update();
-      expect(readPaths, ['/root/DCIM/Camera/c.jpg', '/root/DCIM/Camera/a.jpg']);
+      expect(readPaths, ['/no-such-volume/DCIM/Camera/c.jpg', '/no-such-volume/DCIM/Camera/a.jpg']);
     },
   );
 
@@ -222,10 +222,10 @@ void main() {
       mediaRow(2, 'DCIM/Camera/b.jpg', modified: 1, size: 10, width: 40, height: 20),
       mediaRow(3, 'DCIM/Camera/c.jpg', modified: 2, size: null, width: null, height: null),
     ];
-    files['/root/DCIM/Camera/a.jpg'] = MetadataFound(
+    files['/no-such-volume/DCIM/Camera/a.jpg'] = MetadataFound(
       PhotoMetadata(taken: DateTime.utc(2024), latitude: 10, longitude: 1, rating: 2),
     );
-    files['/root/DCIM/Camera/b.jpg'] = MetadataFound(
+    files['/no-such-volume/DCIM/Camera/b.jpg'] = MetadataFound(
       PhotoMetadata(taken: DateTime.utc(2023), latitude: -5, longitude: 1, rating: 5),
     );
     await updater.update();
@@ -293,7 +293,7 @@ void main() {
       mediaRow(2, 'damaged.jpg'),
       mediaRow(3, 'v.mp4', isVideo: true, mimeType: 'video/mp4'),
     ];
-    files['/root/DCIM/Camera/a.jpg'] = const MetadataFound(PhotoMetadata(latitude: 1, longitude: 2));
+    files['/no-such-volume/DCIM/Camera/a.jpg'] = const MetadataFound(PhotoMetadata(latitude: 1, longitude: 2));
     await updater.update();
     Future<PhotoDetails> details(int mediaId) async {
       final row = await db.get('SELECT id FROM photo WHERE media_id = ?', [mediaId]);
@@ -318,7 +318,7 @@ void main() {
     final before = await db.get('SELECT id FROM photo');
     readPaths.clear();
     await photos.rebuild();
-    expect((index.reads, readPaths.single), (2, '/root/DCIM/Camera/a.jpg'));
+    expect((index.reads, readPaths.single), (2, '/no-such-volume/DCIM/Camera/a.jpg'));
     expect((await db.get('SELECT id FROM photo'))['id'], before['id']);
     index.failure = StateError('no index');
     await expectLater(photos.rebuild(), throwsStateError);
@@ -451,7 +451,11 @@ void main() {
     test('13.2 a rename that fails changes nothing', () async {
       await fill(['Pictures/Pets/a.jpg', 'Pictures/Friends/b.jpg']);
       final pets = at('Pictures/Pets');
-      await expectLater(photos.renameFolder(pets, 'friends'), refuses(FolderProblem.exists));
+      await expectLater(photos.renameFolder(pets, 'Friends'), refuses(FolderProblem.exists));
+      // Where case does not matter, as in the shared storage of a phone, it is the same folder in any case.
+      if (Directory(p.join(storage.path, 'pictures')).existsSync()) {
+        await expectLater(photos.renameFolder(pets, 'friends'), refuses(FolderProblem.exists));
+      }
       await expectLater(photos.renameFolder(pets, 'a:b'), refuses(FolderProblem.name));
       await expectLater(photos.renameFolder(at('Pictures/Gone'), 'New'), refuses(FolderProblem.failed));
       // The library refuses the new names.
