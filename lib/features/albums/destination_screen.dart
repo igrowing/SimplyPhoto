@@ -55,14 +55,14 @@ class _DestinationScreenState extends State<DestinationScreen> {
   bool _isBusy = false;
   bool _isSearching = false;
 
-  /// Folders without photos of their own, for albums only (FOL-16).
+  /// Folders without photos of their own (FOL-16).
   List<Album> _parents = const [];
 
   @override
   void initState() {
     super.initState();
     unawaited(_albums.load());
-    if (widget.albums.isNotEmpty) unawaited(_loadParents());
+    unawaited(_loadParents());
   }
 
   @override
@@ -75,7 +75,7 @@ class _DestinationScreenState extends State<DestinationScreen> {
   Future<void> _loadParents() async {
     try {
       final folders = await widget.photos.folders();
-      final parents = foldersAbove(folders.where((folder) => messengerOf(folder.path) == null));
+      final parents = emptyDestinations(folders, options: widget.settings.library, choices: widget.settings.albums);
       if (!mounted) return;
       setState(
         () => _parents = [
@@ -138,9 +138,10 @@ class _DestinationScreenState extends State<DestinationScreen> {
   }
 
   bool _canReceive(Album album, AppLocalizations texts) => switch (album.id) {
-    // Only an album that is one folder can receive photos.
+    // Only an album that is one folder can receive photos, but not the root of a storage (FOL-16).
     FolderAlbumId(:final folder) =>
-      !widget.albums.any((moved) => isFolderIn(folder, moved)) &&
+      folder.path.isNotEmpty &&
+          !widget.albums.any((moved) => isFolderIn(folder, moved)) &&
           (!_isSearching || isAlbumFound(albumName(album, texts), _search.text)),
     _ => false,
   };
@@ -156,6 +157,11 @@ class _DestinationScreenState extends State<DestinationScreen> {
       FolderAlbumId(:final folder) => folder.key == widget.last?.key,
       _ => false,
     };
+    // An album the user created can be such a folder too.
+    final parents = receiving([
+      for (final parent in _parents)
+        if (board.find(parent.id) == null) parent,
+    ]);
     List<Widget> part(String title, List<Album> albums) => albums.isEmpty
         ? const []
         : albumPart(
@@ -170,15 +176,11 @@ class _DestinationScreenState extends State<DestinationScreen> {
                 photos: widget.photos,
                 side: side,
                 isSelected: folder.key == _chosen?.key,
+                emptyIcon: parents.contains(album) ? Icons.folder_outlined : Icons.photo_album_outlined,
                 onTap: () => setState(() => _chosen = folder),
               );
             },
           );
-    // An album the user created can be such a folder too.
-    final parents = receiving([
-      for (final parent in _parents)
-        if (board.find(parent.id) == null) parent,
-    ]);
     if (frequent.isEmpty && other.isEmpty && parents.isEmpty) {
       return MessageView(
         icon: Icons.search_off,

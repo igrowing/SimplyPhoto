@@ -983,7 +983,13 @@ class LibraryRepository implements PhotoRepository {
   @override
   Future<FailureReason?> checkFolder(PhotoFolder folder) async {
     final root = (await _index.volumes())[folder.volume];
-    return root == null ? FailureReason.missing : checkWritableFolder(p.posix.join(root, folder.path));
+    if (root == null) return FailureReason.missing;
+    // A folder that is not there is made with the first photo, so the one above it counts.
+    var path = p.posix.join(root, folder.path);
+    while (p.posix.isWithin(root, path) && !await isTaken(path)) {
+      path = p.posix.dirname(path);
+    }
+    return checkWritableFolder(path);
   }
 
   @override

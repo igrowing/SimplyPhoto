@@ -1,4 +1,7 @@
+import 'package:photo_core/src/albums.dart';
+import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/library_options.dart';
+import 'package:photo_core/src/messengers.dart';
 
 /// A folder in the tree of a folder picker (`FOL-2`).
 class FolderNode {
@@ -52,17 +55,36 @@ List<FolderNode> buildFolderTree(Iterable<PhotoFolder> folders) {
   });
 }
 
-/// The folders above [folders] that have no photos of their own, such as `Pictures`, by path. An album can be moved
-/// into one of them (`FOL-16`).
-List<PhotoFolder> foldersAbove(Iterable<PhotoFolder> folders) {
-  final found = <PhotoFolder>[];
+/// Folders for photos and videos that every phone has.
+const _mediaFolders = ['DCIM', 'Movies', 'Pictures'];
+
+/// The folders without photos of their own that photos and albums can be copied or moved into, by name (`FOL-16`):
+/// those above the [folders] with photos, and the phone's own ones for photos and videos.
+///
+/// Never the root of a storage, and none that [options] or [choices] hide, as its photos would not be seen (`FOL-8`).
+List<PhotoFolder> emptyDestinations(
+  Iterable<PhotoFolder> folders, {
+  required LibraryOptions options,
+  required AlbumChoices choices,
+}) {
+  final found = <String, PhotoFolder>{};
   void collect(FolderNode node) {
-    if (node.own == 0 && node._children.isNotEmpty) found.add(node.folder);
+    if (node.own == 0) found[node.folder.key] = node.folder;
     node.children.forEach(collect);
   }
 
-  buildFolderTree(folders).forEach(collect);
-  return found;
+  final withPhotos = {for (final folder in folders) folder.key};
+  for (final path in _mediaFolders) {
+    final folder = PhotoFolder(volume: 'primary', path: path, count: 0);
+    if (!withPhotos.contains(folder.key)) found[folder.key] = folder;
+  }
+  buildFolderTree(folders.where((folder) => messengerOf(folder.path) == null)).forEach(collect);
+  bool isOffered(PhotoFolder folder) =>
+      folder.path.isNotEmpty &&
+      !options.isHidden(folder) &&
+      !choices.hiddenFromAll.any((hidden) => isFolderIn(folder, hidden)) &&
+      !options.isInCameraTab(folder);
+  return found.values.where(isOffered).toList()..sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
 }
 
 /// The nodes from a volume down to the folder at [path], as far as they exist.

@@ -86,6 +86,7 @@ class AlbumTile extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.isSelected = false,
+    this.emptyIcon = Icons.photo_album_outlined,
     super.key,
   });
 
@@ -107,6 +108,9 @@ class AlbumTile extends StatelessWidget {
   /// Whether it is selected. Then it has the same mark as a selected photo.
   final bool isSelected;
 
+  /// Shown while the album has no photos.
+  final IconData emptyIcon;
+
   static const _shade = Color(0xA6000000);
   static const _labelPadding = EdgeInsets.fromLTRB(12, 0, 12, 8);
 
@@ -125,7 +129,7 @@ class AlbumTile extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          _Collage(cover: album.cover, photos: photos, side: side),
+          _Collage(cover: album.cover, photos: photos, side: side, emptyIcon: emptyIcon),
           Column(
             mainAxisAlignment: MainAxisAlignment.end,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,11 +228,19 @@ class _Label extends StatelessWidget {
 
 /// Up to [coverSize] photos that fill the tile.
 class _Collage extends StatelessWidget {
-  const _Collage({required this.cover, required this.photos, required this.side});
+  const _Collage({required this.cover, required this.photos, required this.side, required this.emptyIcon});
 
   final List<PhotoEntry> cover;
   final PhotoRepository photos;
   final double side;
+  final IconData emptyIcon;
+
+  /// The sky at sunset, for a tile without photos. The same in the light and the dark theme, like a photo.
+  static const _sunset = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFF2B3A67), Color(0xFF7B4B94), Color(0xFFE2677A), Color(0xFFFFB35C)],
+  );
 
   static const _gap = SizedBox.square(dimension: 1);
 
@@ -246,18 +258,17 @@ class _Collage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     if (cover.isEmpty) {
-      return ColoredBox(
-        color: colors.surfaceContainerHighest,
+      return DecoratedBox(
+        decoration: const BoxDecoration(gradient: _sunset),
         child: Align(
           alignment: const Alignment(0, -0.4),
-          child: Icon(Icons.photo_album_outlined, size: side / 4, color: colors.onSurfaceVariant),
+          child: Icon(emptyIcon, size: side / 4, color: Colors.white),
         ),
       );
     }
     return ColoredBox(
-      color: colors.surface,
+      color: Theme.of(context).colorScheme.surface,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: switch (cover.length) {

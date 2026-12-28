@@ -50,9 +50,34 @@ void main() {
     expect(folderInside(_at('Pictures/Pets', volume: 'abcd'), _at('Pictures/Pets')).path, 'Pictures/Pets/Pets');
   });
 
-  test('FOL-16 folders without photos of their own are those above others', () {
-    PhotoFolder filled(String path) => PhotoFolder(volume: 'primary', path: path, count: 1);
-    final above = foldersAbove([filled('Pictures/Pets'), filled('Pictures/Pets/Birds'), filled('Download')]);
-    expect([for (final folder in above) folder.path], ['', 'Pictures']);
+  group('FOL-16 destinations without photos of their own', () {
+    PhotoFolder filled(String path, {String volume = 'primary'}) => PhotoFolder(volume: volume, path: path, count: 1);
+    List<String> offered(
+      List<PhotoFolder> folders, {
+      LibraryOptions options = const LibraryOptions(),
+      AlbumChoices choices = const AlbumChoices(),
+    }) => [for (final folder in emptyDestinations(folders, options: options, choices: choices)) folder.path];
+
+    test('are those above albums and the ones every phone has, never the root', () {
+      expect(offered([]), ['DCIM', 'Movies', 'Pictures']);
+      expect(offered([filled('Videos/Trips/2024'), filled('Pictures/Pets'), filled('Pictures/Pets/Birds')]), [
+        'DCIM',
+        'Movies',
+        'Pictures',
+        'Videos',
+        'Videos/Trips',
+      ]);
+      expect(offered([filled('Trips/Rome', volume: '1234-5678')]), ['DCIM', 'Movies', 'Pictures', 'Trips']);
+    });
+
+    test('leave out folders with photos, of messengers and hidden ones', () {
+      expect(offered([filled('Pictures'), filled('movies')]), ['DCIM']);
+      expect(offered([filled('WhatsApp/Media/WhatsApp Images')]), ['DCIM', 'Movies', 'Pictures']);
+      final pictures = _at('Pictures');
+      final hidden = const LibraryOptions().withHidden(FolderAlbumId(pictures), isHidden: true);
+      expect(offered([filled('Pictures/Pets')], options: hidden), ['DCIM', 'Movies']);
+      final gone = const AlbumChoices().withHiddenFromAll(_at('Movies'), isHidden: true);
+      expect(offered([], choices: gone), ['DCIM', 'Pictures']);
+    });
   });
 }

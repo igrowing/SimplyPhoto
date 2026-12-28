@@ -669,6 +669,55 @@ void main() {
       expect(photos.commands, ['move to Pictures/Pets 2 3']);
     });
 
+    testWidgets('FOL-16, COL-22 photos can go into folders without photos and into new albums, not into the root', (
+      tester,
+    ) async {
+      final photos = FakePhotos(9)
+        ..contents = [folderContent('', images: 1), folderContent('Pictures/Pets', images: 3)]
+        ..allFolders = const [
+          PhotoFolder(volume: 'primary', path: '', count: 1),
+          PhotoFolder(volume: 'primary', path: 'Pictures/Pets', count: 3),
+        ];
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(400, 1600);
+      addTearDown(tester.view.reset);
+      await start(tester, photos: photos);
+      await tester.tap(tabNamed('Albums'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New album'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Rome');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+      // The Albums tab has the new album, but no folders.
+      expect(find.widgetWithText(AlbumTile, 'Rome'), findsOneWidget);
+      expect(find.widgetWithText(AlbumTile, 'Movies'), findsNothing);
+      await tester.tap(tabNamed('Camera'));
+      await tester.pumpAndSettle();
+      await select(tester, [2]);
+      await transfer(tester, 'Move');
+      expect(
+        [for (final tile in tester.widgetList<AlbumTile>(find.byType(AlbumTile))) tile.album.id.key],
+        [
+          'folder:primary:pictures/rome',
+          'folder:primary:pictures/pets',
+          'folder:primary:dcim',
+          'folder:primary:movies',
+          'folder:primary:pictures',
+        ],
+      );
+      Finder iconOf(String album, IconData icon) =>
+          find.descendant(of: find.widgetWithText(AlbumTile, album), matching: find.byIcon(icon));
+      expect(iconOf('Rome', Icons.photo_album_outlined), findsOneWidget);
+      expect(iconOf('Movies', Icons.folder_outlined), findsOneWidget);
+      await tester.tap(find.widgetWithText(AlbumTile, 'Movies'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(photos.commands.last, 'move to Movies 2');
+    });
+
     group('OPS-25', () {
       late FakePhotos photos;
 
@@ -713,7 +762,7 @@ void main() {
         await openDestinations(tester, 'Flowers', 'Move');
         expect(find.text('Move to'), findsOneWidget);
         // FOL-16: also folders without photos of their own, but not the album itself.
-        expect(offered(tester), unorderedEquals(['Pets', 'Birds', '', 'Pictures']));
+        expect(offered(tester), ['Birds', 'Pets', 'DCIM', 'Movies', 'Pictures']);
         await choose(tester, 'Pets');
         expect(photos.commands, ['move folder Pictures/Flowers into Pictures/Pets']);
         expect(find.text('1 album moved to “Pets”'), findsOneWidget);
@@ -722,7 +771,7 @@ void main() {
 
       testWidgets('an album cannot go into itself or below', (tester) async {
         await openDestinations(tester, 'Pets', 'Copy');
-        expect(offered(tester), unorderedEquals(['Flowers', '', 'Pictures']));
+        expect(offered(tester), ['Flowers', 'DCIM', 'Movies', 'Pictures']);
         await choose(tester, 'Flowers');
         // Photo by photo, with the subfolders.
         expect(photos.commands, ['copy to Pictures/Flowers/Pets 1 2 3', 'copy to Pictures/Flowers/Pets/Birds 1 2 3']);
@@ -783,7 +832,7 @@ void main() {
         expect(offered(tester), ['Birds']);
         await tester.tap(find.byTooltip('Clear'));
         await tester.pumpAndSettle();
-        expect(offered(tester), hasLength(4));
+        expect(offered(tester), hasLength(5));
         await tester.tap(find.widgetWithText(ToolbarButton, 'New album').last);
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'Garden');

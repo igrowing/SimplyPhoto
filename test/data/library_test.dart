@@ -486,6 +486,18 @@ void main() {
       expect(File(p.join(storage.path, 'Pictures/Flowers/Roses/b.jpg')).existsSync(), isTrue);
     });
 
+    test('FOL-11, FOL-16 a folder that is not there yet can be a destination, on a storage that is there', () async {
+      await fill(['Pictures/Pets/a.jpg']);
+      expect(await photos.checkFolder(at('Movies')), isNull);
+      expect(await photos.checkFolder(at('Movies/Trips')), isNull);
+      expect(Directory(p.join(storage.path, 'Movies')).existsSync(), isFalse, reason: 'only asked');
+      expect(await photos.checkFolder(at('Pictures/Pets')), isNull);
+      expect(
+        await photos.checkFolder(const PhotoFolder(volume: 'gone', path: 'DCIM', count: 0)),
+        FailureReason.missing,
+      );
+    });
+
     test('OPS-25, OPS-3 a folder of the same name is neither overwritten nor mixed with the moved one', () async {
       await fill(['Pictures/Flowers/a.jpg', 'Pictures/Pets/Flowers/a.jpg']);
       followDisk();

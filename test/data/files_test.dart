@@ -553,6 +553,7 @@ void main() {
   test('FOL-11 a folder that cannot be written to is told', () async {
     await add(['Pictures/Trip/b.jpg']);
     expect(await photos.checkFolder(_trip), isNull);
-    expect(await photos.checkFolder(const PhotoFolder(volume: 'primary', path: 'gone', count: 0)), isNotNull);
+    const file = PhotoFolder(volume: 'primary', path: 'Pictures/Trip/b.jpg', count: 0);
+    expect(await photos.checkFolder(file), isNotNull);
   });
 }

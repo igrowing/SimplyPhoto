@@ -730,7 +730,7 @@
   "albumsMoved": "{count, plural, one{1 album moved to “{folder}”} other{{count} albums moved to “{folder}”}}",
   "@albumsMoved": {"description": "Message after albums were moved into a folder.", "placeholders": {"count": {"type": "int"}, "folder": {"type": "String", "example": "Trip"}}},
   "otherFolders": "Other folders",
-  "@otherFolders": {"description": "Title above folders without photos of their own, into which albums can be copied or moved."},
+  "@otherFolders": {"description": "Title above folders without photos of their own, into which photos and albums can be copied or moved."},
   "albumNameHint": "Name of an album",
   "@albumNameHint": {"description": "Grey text in the empty field that finds albums."},
   "copyOrMove": "Copy/Move",
