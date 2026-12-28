@@ -69,6 +69,19 @@ void main() {
     expect(find.text('4 photos\n1 video\n5 photos and videos'), findsOneWidget);
   });
 
+  testWidgets('ABO-2 the tips show the icons of the buttons, and tell how to make a backup', (tester) async {
+    await show(tester);
+    final tips = [for (final tip in tester.widgetList<TextWithIcons>(find.byType(TextWithIcons))) tip.text].join();
+    for (final MapEntry(key: emoji, value: icon) in TextWithIcons.icons.entries) {
+      expect(tips, contains(emoji));
+      expect(find.byIcon(icon), findsWidgets, reason: emoji);
+    }
+    // No emoji is left that Android 9 may not know.
+    final shown = find.textContaining(RegExp('[^\\x00-\\u2fff\\ufffc👆👇]', unicode: true));
+    expect(find.descendant(of: find.byType(TextWithIcons), matching: shown), findsNothing);
+    expect(find.text('Backup'), findsOneWidget);
+  });
+
   testWidgets('ABO-2 the error is shown if the library cannot be read', (tester) async {
     await show(tester, photos: _Broken());
     expect(find.textContaining('The library cannot be read: '), findsOneWidget);

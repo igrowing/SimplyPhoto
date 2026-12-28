@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:simplyphoto/shared/copy_or_move.dart';
 import 'package:simplyphoto/shared/open_elsewhere.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
 
@@ -26,6 +27,60 @@ class AboutHeading extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A text in which emoji for buttons and gestures are shown as the icons that the app uses for them.
+class TextWithIcons extends StatelessWidget {
+  /// Shows [text].
+  const TextWithIcons(this.text, {super.key});
+
+  /// What to show.
+  final String text;
+
+  /// Emoji without an entry are shown as they are. Those of the hands are known to every Android version.
+  static const icons = {
+    '🔍': Icons.search,
+    '⋮': Icons.more_vert,
+    '➕': Icons.add,
+    '⭐': Icons.star_rounded,
+    '📤': Icons.share_outlined,
+    '🗑️': Icons.delete_outline,
+    '♻️': Icons.restore_from_trash_outlined,
+    '🙈': Icons.visibility_off_outlined,
+    '📂': copyOrMoveIcon,
+    '🔽': Icons.filter_alt_outlined,
+    '🔖': Icons.bookmark_add_outlined,
+    '☑️': Icons.select_all,
+    '📍': Icons.location_on_outlined,
+    '⬅️': Icons.arrow_back,
+    '⬆️': Icons.north,
+    '⬇️': Icons.south,
+    '↔️': Icons.swap_horiz,
+    '↕️': Icons.swap_vert,
+    '🤏': Icons.pinch_outlined,
+    '🔄': Icons.sync,
+  };
+
+  static final _emoji = RegExp(icons.keys.map(RegExp.escape).join('|'));
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[];
+    text.splitMapJoin(
+      _emoji,
+      onMatch: (match) {
+        final icon = Icon(icons[match[0]], size: 18);
+        spans.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: icon));
+        return '';
+      },
+      onNonMatch: (part) {
+        // An icon stays in one line with the word behind it.
+        spans.add(TextSpan(text: spans.isNotEmpty && part.startsWith(' ') ? '\u00a0${part.substring(1)}' : part));
+        return '';
+      },
+    );
+    return Text.rich(TextSpan(children: spans));
+  }
 }
 
 /// A text that leads somewhere.

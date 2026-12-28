@@ -51,20 +51,28 @@ photos never leave your phone unless you share them.
 
 | You want to | Do this |
 | --- | --- |
-| **Resize the gallery** | Pinch. Drag the handle at the right edge to race through the years |
-| **Sort** | Tap the third button. Choose the same order again to reverse it |
-| **Look at a photo** | Tap it. Swipe sideways for the next one, down for details, up or the arrow to leave. Double-tap to zoom, twist two fingers to turn |
-| **Mark a favourite** | Tap the star. Long-press it to choose tags |
-| **Select several** | Long-press a photo, then tap others. Long-press one further away to take all in between |
-| **Search** | Tap *Search* and type a few words, such as "beach italy" |
-| **Save a filter as an album** | *More > Filter*, set your conditions, then *More > Save as album* |
-| **Arrange albums** | Tap *New album* to create one. Long-press an album to select it, then *Copy/Move* or *Hide*. *More* renames or deletes it, or moves it to *Frequently used* |
-| **Find an album** | On the *Albums* tab tap *Search* and tick *Only in album names* |
-| **See a trip on the map** | Open the *Map* tab. Or select photos and choose *More > Show in map* |
-| **Get a deleted photo back** | Open *Recycle bin*, the last album, select it and tap *Restore* |
-| **Lend your phone** | Pin the app in Android's list of recent apps |
+| **Resize the gallery** | 🤏 Pinch |
+| **Scroll fast** | While you scroll, a handle appears at the right edge. Drag it ↕️ to race through the years. In an open album ⬆️ in the top corner returns to the beginning |
+| **Change the tab** | Swipe sideways ↔️, or tap its name. On the *Map* tab a swipe moves the map, so tap a name there |
+| **Sort** | Tap the third button, ⬇️ or ⬆️. Choose the same order again to reverse it |
+| **Look at a photo** | Tap it. Swipe sideways ↔️ for the next one, down ⬇️ for details. Swipe up ⬆️ to close the details, and once more to leave, or tap ⬅️. Double-tap 👆👆 to zoom, twist two fingers 🔄 to turn |
+| **Mark a favourite** | Tap the star ⭐. Long-press 👇 it to choose tags |
+| **Select several** | Long-press 👇 a photo, then tap others. Long-press one further away to take all in between. ⋮ *More* > ☑️ *Select all* takes everything |
+| **Search photos** | On the *Camera* tab or in an open album tap 🔍 *Search* and type a few words, such as "beach italy". It searches all your photos, not only the open album: tags, places, folders, titles and what is in the picture |
+| **Search albums** | On the *Albums* tab tap 🔍 *Search* and tick *Only in album names*. Without the tick it searches photos there too |
+| **Save a filter as an album** | ⋮ *More* > 🔽 *Filter*, set your conditions, then ⋮ *More* > 🔖 *Save as album* |
+| **Find what the app did not recognize** | ⋮ *More* > 🔽 *Filter* and tick *Nothing detected* |
+| **Create an album** | On the *Albums* tab tap ➕ *New album*. It is a real folder in `Pictures` of the internal storage, which file managers often show as `0/Pictures`. To fill it, select photos and tap 📂 *Copy/Move* |
+| **Arrange albums** | Long-press 👇 an album to select it, then tap others. Now tap 📂 *Copy/Move* or 🙈 *Hide*. ⋮ *More* renames or deletes them, or moves them to *Frequently used* |
+| **See a trip on the map** | Open the *Map* tab. Or select photos and choose ⋮ *More* > 📍 *Show in map* |
+| **Delete** | Tap 🗑️ *Delete*. The app asks first, and *Undo* is there for 6 seconds |
+| **Get a deleted photo back** | Open *Recycle bin*, the last album, select the photo and tap ♻️ *Restore*. It waits there for 30 days |
+| **Make a backup** | Select what you want to keep: one photo, several, or a whole album with ⋮ *More* > ☑️ *Select all*. Tap 📤 *Share* and choose the app of your cloud drive or of the NAS in your home network, or an app that packs everything into a ZIP file |
+| **Lend your phone** | Pin the app in Android's list of recent apps. Others can then look, but change, share or delete nothing |
 
-The same tips are in the app, under *More > About/How-to*.
+In *Share*, Android offers the apps that are installed on your phone. SimplyPhoto itself makes no ZIP files.
+
+The same tips are in the app, under ⋮ *More* > *About/How-to*.
 
 <p align="center">
   <img src="screenshots/phone/06-details.png" alt="Details and histogram over a photo" width="24%">

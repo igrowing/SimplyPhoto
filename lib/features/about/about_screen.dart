@@ -80,6 +80,7 @@ class _AboutScreenState extends State<AboutScreen> {
     (texts.howToAlbums, texts.howToAlbumsText),
     (texts.howToMap, texts.howToMapText),
     (texts.howToBin, texts.howToBinText),
+    (texts.howToBackup, texts.howToBackupText),
     (texts.howToPin, texts.howToPinText),
   ]);
 
@@ -101,7 +102,7 @@ class _AboutScreenState extends State<AboutScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(text),
+            TextWithIcons(text),
           ],
         ),
       ),
