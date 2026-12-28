@@ -57,6 +57,7 @@ dev.md
 
 # Flutter
 .dart_tool/
+coverage/
 .flutter-plugins-dependencies
 /lib/l10n/app_localizations*.dart
 
