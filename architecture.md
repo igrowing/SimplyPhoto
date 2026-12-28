@@ -71,7 +71,7 @@ flowchart TB
 
 | Platform | State |
 | --- | --- |
-| Android 9 (API 28) and newer | Built and released |
+| Android 10 (API 29) and newer | Built and released |
 | iOS | Planned. The layers are prepared for it, but there is no `ios` folder yet |
 
 ## 2. Packages and layers
@@ -445,7 +445,7 @@ question is asked before `PhotoCommands.delete`, which then does not ask again a
 | Android | Bin | Cleaned by |
 | --- | --- | --- |
 | 11 and newer | The system's own (`SystemRecycleBin`) | The system |
-| 9 and 10 | A hidden folder `.SimplyPhoto/bin` on each volume (`OwnRecycleBin`) | The app, at most once a day |
+| 10 | A hidden folder `.SimplyPhoto/bin` on each volume (`OwnRecycleBin`) | The app, at most once a day |
 
 ```mermaid
 stateDiagram-v2
@@ -534,16 +534,20 @@ Only `lib/platform/map_surface.dart` knows MapLibre. The rest of the app works w
 
 ```mermaid
 flowchart LR
-    open[openAnyVideo] --> test{Is it MPEG-1?<br/>The first bytes tell}
-    test -->|yes| mpeg[pl_mpeg in C<br/>MpegPlayer in Kotlin]
-    test -->|no| system[video_player<br/>decoders of the phone]
+    open[openAnyVideo] --> test{What is it?<br/>The first bytes tell}
+    test -->|MPEG-1| mpeg[pl_mpeg in C<br/>MpegPlayer in Kotlin]
+    test -->|AVI| avi[AviPlayer in Kotlin<br/>Media3 with our AviExtractor]
+    test -->|anything else| system[video_player<br/>decoders of the phone]
     mpeg --> playback[VideoPlayback]
+    avi --> playback
     system --> playback
     playback --> viewer[Viewer]
 ```
 
 Android itself cannot play old MPEG-1 files. The app therefore contains a small decoder. Pictures go to the screen
-through a Flutter texture, and the sound sets the pace. The viewer only knows the interface `VideoPlayback` and does not
+through a Flutter texture, and the sound sets the pace. AVI files are decoded by the phone, but many hold MP3 sound cut
+at the wrong places, at which its decoder stops. `AviExtractor` cuts it anew, and `AviVideo` makes the preview. An iPhone
+cannot play AVI, so there such files are left out (`isLeftOut` in `photo_core`). The viewer only knows the interface `VideoPlayback` and does not
 notice which player is at work.
 
 ## 12. Other apps and pinned mode
@@ -615,6 +619,7 @@ The UI isolate only draws and decides. Heavy work happens elsewhere:
 | Media scanner, system recycle bin | One Kotlin thread |
 | Image model | One Kotlin thread with background priority |
 | MPEG-1 video | One Kotlin thread for each open video |
+| AVI video | The threads of Media3 |
 
 Dart and Kotlin talk through these platform channels:
 
@@ -629,7 +634,7 @@ Dart and Kotlin talk through these platform channels:
 | `recognition` | `RecognitionChannel` | Image model |
 | `device` | `DeviceChannel` | Battery and temperature |
 | `places`, `location` | `PlacesChannel` | Address service, position, graphics test for the map |
-| `mpeg` | `MpegChannel` | MPEG-1 videos |
+| `video` | `VideoChannel` | MPEG-1 and AVI videos |
 | `pinning`, `pinning.states` | `PinningChannel` | Pinned mode |
 | `problems` | `ProblemsChannel` | Crashes and earlier ends of the app |
 

@@ -104,8 +104,8 @@ Dependencies point one way: `features` → interfaces of `photo_core` ← `data`
 ### Anti-Hallucination & Modern API Rules
 
 Use APIs that exist in this project's real toolchain. The Flutter and Dart versions are in
-`pubspec.yaml`, the exact package versions in `pubspec.lock`. Android: `minSdk 28`
-(Android 9). iOS: the deployment target in `ios/`. Do not trust your memory of an API: look
+`pubspec.yaml`, the exact package versions in `pubspec.lock`. Android: `minSdk 29`
+(Android 10). iOS: the deployment target in `ios/`. Do not trust your memory of an API: look
 it up in the resolved package source or its documentation for *that* version.
 
 * **No outdated Flutter examples** from training data. For instance use `PopScope`, not
@@ -334,7 +334,7 @@ Make sure your changes didn't break anything elsewhere:
    assets or dependencies, also `flutter build apk --release`, and on macOS
    `flutter build ios --release --no-codesign`.
 4. For changes to the UI, permissions, storage or background work, run the app on a device
-   or emulator and exercise the changed screen: Android 9 (API 28) and the newest Android,
+   or emulator and exercise the changed screen: Android 10 (API 29) and the newest Android,
    and an iOS simulator where available. Judge smoothness only in a profile build
    (`flutter run --profile`) on a real device.
 5. Say in your summary what you ran, what passed, and what you could not check.

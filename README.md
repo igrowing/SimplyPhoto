@@ -9,16 +9,20 @@
 That sunset by the lake. The dog on the beach. The cherry trees in Kyoto. They are all somewhere on your phone, and
 SimplyPhoto brings them back in seconds.
 
-It is a fast, friendly photo gallery and organizer for Android 9 and newer. It recognizes what is in your photos, puts
+It is a fast, friendly photo gallery and organizer for **phones and tablets with Android 10 and up**. It recognizes what is in your photos, puts
 your trips on a map and keeps thousands of pictures in order, all **without an account, ads or tracking**. And your
 photos never leave your phone unless you share them.
 
 ## Grab your [free APK copy](https://github.com/igrowing/SimplyPhoto/releases)
 
+**You need** a phone or tablet with **Android 10 or newer**. On nearly all of them the file whose name ends with
+`arm64-v8a.apk` is the right one. At the first start the app asks for access to your photos and files. It needs that to
+show, move, rename and edit them.
+
 <p align="center">
   <img src="screenshots/phone/01-camera-light.png" alt="The gallery" width="24%">
   <img src="screenshots/phone/09-albums.png" alt="The albums" width="24%">
-  <img src="screenshots/phone/20-show-on-map.png" alt="Photos of a trip to Japan on the map" width="24%">
+  <img src="screenshots/phone/20-show-on-map.png" alt="Photos of trips through Spain and Portugal on the map" width="24%">
   <img src="screenshots/phone/19-search.png" alt="Searching while typing" width="24%">
 </p>
 
@@ -38,16 +42,20 @@ photos never leave your phone unless you share them.
   years with fast scroll.
 - 🗺️ **Your trips on a map.** Every pin tells how many memories wait there. Look up towns worldwide, even offline.
 - 🎬 **Photos, videos and slideshows** on the whole screen, in light or dark, on phones and tablets.
+- 📼 **Old videos too.** AVI and MPEG-1 films from old cameras play with sound, without another app.
 - 📊 **All the details** for the curious: camera, exposure, place and a live histogram.
+- 🌄 **Wallpaper and screen saver** from your own photos.
 
 **Keep it tidy**
 
 - ⭐ **Favourites and tags** with one tap, for one photo or thousands.
 - 📁 **Copy, move, rename and edit** titles, dates and places. In JPEG, PNG and WebP photos they are saved in the photo
   itself, so other apps can read them.
+- 🕰️ **Repair wrong dates.** Was the clock of the camera wrong? Shift the dates of a whole trip at once.
 - ♻️ **A recycle bin** that keeps deleted photos for 30 days. Relax, nothing is lost by a slip of the thumb.
 - 🙈 **Hidden albums**, for this app only or for all galleries.
 - 📌 **Pinned mode.** Hand over your phone to show some photos, without a worry about what gets changed, shared or deleted.
+- 🤝 **Works with your other apps.** Open photos from a file manager, pick them for a message, or send one to your editor.
 
 ## How to use it
 
@@ -56,9 +64,17 @@ photos never leave your phone unless you share them.
 | **Resize the gallery** | 🤏 Pinch |
 | **Scroll fast** | While you scroll, a handle appears at the right edge. Drag it ↕️ to race through the years. In an open album ⬆️ in the top corner returns to the beginning |
 | **Change the tab** | Swipe sideways ↔️, or tap its name. On the *Map* tab a swipe moves the map, so tap a name there |
-| **Sort** | Tap the third button, ⬇️ or ⬆️. Choose the same order again to reverse it |
+| **Sort** | Tap the button after 📍 *Map*, ⬇️ or ⬆️. Choose the same order again to reverse it |
 | **Look at a photo** | Tap it. Swipe sideways ↔️ for the next one, down ⬇️ for details. Swipe up ⬆️ to close the details, and once more to leave, or tap ⬅️. Double-tap 👆👆 to zoom, **twist two fingers 🔄 to turn** |
+| **Play a video** | Tap ▶️. Tap the picture to pause: now you can move the position bar, jump 10 seconds back or forward, or close the video |
+| **Start a slideshow** | Tap ▶️ *Slideshow*. Any touch stops it. How long each photo stays is in the *Settings* |
+| **See when, where and how a photo was taken** | Swipe down ⬇️ on it. Long-press 👇 a value to copy it |
 | **Mark a favourite** | Tap the star ⭐. Long-press 👇 it to choose tags |
+| **Change title, date, place, tags or rating** | Open a photo, or select several, and choose ⋮ *More* > *Edit properties*. Only what you change is written. With several photos you can give all the same date, or shift all dates by the same time |
+| **Rename a photo** | Open it and choose ⋮ *More* > *Rename* |
+| **Crop or retouch a photo** | Open it and tap ✏️ *Edit*. Your photo editor opens |
+| **Use a photo as wallpaper or screen saver** | Open it and choose ⋮ *More* > *Set as …* |
+| **Copy or move photos** | Select them, tap 📂 *Copy/Move* and choose the album |
 | **Select several** | Long-press 👇 a photo, then tap others. Long-press one further away to take all in between. ⋮ *More* > ☑️ *Select all* takes everything |
 | **Search photos** | Tap 🔍 *Search* and type a few words, such as "beach italy". It searches all your photos, also when an album is open: tags, places, folders, titles and what is in the picture |
 | **Find an album** | On the *Albums* tab tap 🔍 *Search* and tick *Only in album names* below the search field. You see the albums whose name has all your words. Tap one to open it |
@@ -66,7 +82,10 @@ photos never leave your phone unless you share them.
 | **Find what the app did not recognize** | ⋮ *More* > 🔽 *Filter* and tick *Nothing detected* |
 | **Create an album** | On the *Albums* tab tap ➕ *New album*. It is a real folder in `Pictures` of the internal storage, which file managers often show as `0/Pictures`. To fill it, select photos and tap 📂 *Copy/Move* |
 | **Arrange albums** | Long-press 👇 an album to select it, then tap others. Now tap 📂 *Copy/Move* or 🙈 *Hide*. ⋮ *More* renames or deletes them, or moves them to *Frequently used* |
-| **See a trip on the map** | Open the *Map* tab. Or select photos and choose ⋮ *More* > 📍 *Show in map* |
+| **See a trip on the map** | Open the *Map* tab. Or open an album and tap 📍 *Map*. Or select photos, or albums, and choose ⋮ *More* > 📍 *Show in map*. ⬅️ leads back |
+| **Use the map** | Tap a pin to see its photos, long-press 👇 it for more. Type a town in the top line 🔍 to go there. The round button moves the map to where you are |
+| **Bring back a hidden album** | ⋮ *More* > *Settings* > *Hidden albums* |
+| **Change how the app looks and works** | ⋮ *More* > *Settings*: light or dark theme, slideshow, videos, camera folders, recognition of photos, addresses |
 | **Delete** | Tap 🗑️ *Delete*. The app asks first, and *Undo* is there for 6 seconds |
 | **Get a deleted photo back** | Open *Recycle bin*, the last album, select the photo and tap *Restore*. It waits there for 30 days |
 | **Make a backup** | Select what you want to keep: one photo, several, or a whole album with ⋮ *More* > ☑️ *Select all*. Tap 📤 *Share* and choose the app of your cloud drive or of the NAS in your home network, or an app that packs everything into a ZIP file |
@@ -74,7 +93,7 @@ photos never leave your phone unless you share them.
 
 In *Share*, Android offers the apps that are installed on your phone. SimplyPhoto itself makes no ZIP files.
 
-The same tips are in the app, under ⋮ *More* > *About/How-to*.
+The most important tips are also in the app, under ⋮ *More* > *About/How-to*.
 
 <p align="center">
   <img src="screenshots/phone/06-details.png" alt="Details and histogram over a photo" width="24%">
@@ -107,7 +126,21 @@ use the editor you love. SimplyPhoto opens it for you.
 - 🗂️ **Tidy minds** who like real folders and real files
 - 🔒 **Everybody** who thinks that private photos should stay private
 
-## Miscelaneous
+## Good to know
+
+- **Photo formats:** JPEG, PNG, WebP, GIF (also animated), HEIC, BMP, TIFF and what else your phone can read.
+- **Video formats:** MP4, MOV, MKV, WebM, 3GP, AVI, MPEG-1 and what else your phone can play.
+  Android 10 itself may not list AVI and MPEG-1 films as videos. Then they are missing in the albums, but play when you
+  open them from a file manager.
+- **Titles, tags and dates of other formats,** such as HEIC and videos, stay in SimplyPhoto. Other apps do not see them,
+  and they are lost when you remove the app. The app tells you when that is the case.
+- **Recognition** starts by itself and works on the newest photos first. With many photos it takes a while, and it waits
+  when the battery is low. *Settings* show how far it is, and can limit it to charging time. It recognizes things, not who
+  is in a photo.
+- **Hiding is not locking.** Hidden albums do not appear in the gallery, but file managers still show their files.
+- **Language:** the app is in English for now.
+
+## Miscellaneous
 
 - **Private by design** - Your photos are recognized, searched and sorted on your phone. The app goes online for two things only: loading maps while a map is open, and looking up the street address of a photo whose details you open, **which you can switch off**. There is nothing else: no analytics, no tracking, no crash reports sent behind your back.
 
