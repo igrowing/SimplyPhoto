@@ -673,7 +673,7 @@ flowchart LR
     push[Push] --> test[test<br/>format, analysis,<br/>unit tests, coverage]
     push --> security[security<br/>vulnerabilities, secrets,<br/>only informs]
     test --> package[package<br/>debug APK to<br/>GitHub Packages]
-    test -->|only on main| release[release<br/>signed APKs to<br/>GitHub Releases]
+    test -->|only on main| release[release<br/>signed APK to<br/>GitHub Releases]
 ```
 
 To check a change on your computer:

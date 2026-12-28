@@ -7,7 +7,7 @@ The workflow is [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 | Every push or merge, on every branch | Unit tests, format, analysis, [code coverage](#code-coverage) | |
 | At the same time | Known vulnerabilities, passwords in the history, outdated packages. Only informs, blocks nothing | |
 | Tests passed | Test build for `arm64-v8a` only (`apk --debug`) to GitHub Packages, as `com.simplytools:simplyphoto-debug` | Tests |
-| Tests passed on `main` | Release build (`apk --split-per-abi --release`) to GitHub Releases, tag such as `v0.1.12-27` | Tests |
+| Tests passed on `main` | Release build for `arm64-v8a` only (`apk --release`) to GitHub Releases, tag such as `v0.1.12-27` | Tests |
 
 Pull requests from forks are tested and built, but nothing is published for them.
 

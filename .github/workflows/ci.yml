@@ -202,25 +202,27 @@ jobs:
           name="$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)"
           test -n "$name" || { echo '::error::pubspec.yaml has no version like 0.1.3+7'; exit 1; }
           echo "file=$name-$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
-      - run: flutter build apk --split-per-abi --release --build-number=${{ github.run_number }}
+      # Only for 64-bit ARM, as nearly all phones are. Keep --split-per-abi, also for one file: it adds 2000 to the version
+      # code, and Android refuses an update with a lower one than that of the earlier releases.
+      - run: >-
+          flutter build apk --target-platform android-arm64 --split-per-abi --release
+          --build-number=${{ github.run_number }}
       - name: Remove the release key
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/release.jks"
-      - name: Check the signature and name the files
+      - name: Check the signature and name the file
         env:
           VERSION: ${{ steps.version.outputs.file }}
         run: |
           signer="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
           mkdir release
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            certificate="$("$signer" verify --print-certs "$apk")"
-            if grep -q 'CN=Android Debug' <<< "$certificate"; then
-              echo "::error::$apk is signed with the debug key"
-              exit 1
-            fi
-            cp "$apk" "release/simplyphoto-$VERSION-$abi.apk"
-          done
+          apk="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          certificate="$("$signer" verify --print-certs "$apk")"
+          if grep -q 'CN=Android Debug' <<< "$certificate"; then
+            echo "::error::$apk is signed with the debug key"
+            exit 1
+          fi
+          cp "$apk" "release/simplyphoto-$VERSION-arm64-v8a.apk"
           cd release && sha256sum ./*.apk > SHA256SUMS.txt
       - name: Create the release
         env:
