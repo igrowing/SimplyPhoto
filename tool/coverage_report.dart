@@ -3,7 +3,8 @@
 //
 //   dart tool/coverage_report.dart
 //
-// Writes coverage/html/index.html and prints a summary in Markdown.
+// Writes coverage/html/index.html, with the folders on the left and the chosen file on the right, and prints a
+// summary in Markdown.
 import 'dart:convert';
 import 'dart:io';
 
@@ -133,16 +134,42 @@ th:first-child, td:first-child { text-align: start; }
 summary { cursor: pointer; padding: 3px 0; }
 details > div { margin-inline-start: 1.5em; }
 .row { display: flex; gap: 1em; padding: 2px 0; }
-.row > span:first-child { min-width: 24em; }
+.row > span:first-child { min-width: 18em; }
+body.frames { display: flex; margin: 0; height: 100vh; }
+nav { box-sizing: border-box; width: 34em; min-width: 12em; overflow: auto; resize: horizontal; padding: 1em;
+  white-space: nowrap; }
+iframe { flex: 1; border: 0; border-inline-start: 1px solid #8884; }
+a.shown { font-weight: bold; }
 .low { color: #d33; } .mid { color: #b80; } .high { color: #2a2; }
 pre { font: 12px monospace; margin: 0; }
 pre span { display: block; white-space: pre; }
 pre .run { background: #2a22; } pre .missed { background: #d333; }
 </style>''';
 
-String _page(String title, String body) =>
+String _html(String title, String body, {String attributes = ''}) =>
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>${_escape.convert(title)}</title>$_style'
-    '</head><body>\n<h1>${_escape.convert(title)}</h1>\n$body</body></html>\n';
+    '</head><body$attributes>\n$body</body></html>\n';
+
+String _page(String title, String body) => _html(title, '<h1>${_escape.convert(title)}</h1>\n$body');
+
+// Marks the file that is shown. Without it, only the mark is missing.
+const _mark = '''
+<script>
+document.querySelector('nav').addEventListener('click', (event) => {
+  const link = event.target.closest('a');
+  if (!link) return;
+  document.querySelector('a.shown')?.classList.remove('shown');
+  link.classList.add('shown');
+});
+</script>''';
+
+/// The start page: [tree] stays on the left, and its links open on the right, where the totals are shown first.
+String indexPage(String title, String tree) => _html(
+  title,
+  '<nav>\n<p><a href="summary.html" target="file">Totals</a></p>\n$tree</nav>\n'
+  '<iframe name="file" title="Chosen file" src="summary.html"></iframe>\n$_mark',
+  attributes: ' class="frames"',
+);
 
 String _rate(Count count) {
   final share = count.lines == 0 ? 1.0 : count.hit / count.lines;
@@ -156,8 +183,7 @@ String _rate(Count count) {
 
 /// The page of one file: its classes and methods, and its source with the lines that ran and those that did not.
 String filePage(String path, String source, Map<int, int> hits) {
-  final body = StringBuffer('<p><a href="${'../' * path.split('/').length}index.html">All files</a></p>\n')
-    ..writeln('<p>Lines covered: ${_rate(countOf(hits))}</p>');
+  final body = StringBuffer()..writeln('<p>Lines covered: ${_rate(countOf(hits))}</p>');
   final types = <String, List<Member>>{};
   for (final member in membersOf(source)) {
     types.putIfAbsent(member.type, () => []).add(member);
@@ -220,7 +246,8 @@ String _tree(Map<String, Count?> files, String prefix) {
     body.writeln(
       count == null
           ? '<div class="row"><span>$name</span><span>not loaded by any test, or nothing to run</span></div>'
-          : '<div class="row"><span><a href="files/$path.html">$name</a></span><span>${_rate(count)}</span></div>',
+          : '<div class="row"><span><a href="files/$path.html" target="file">$name</a></span>'
+                '<span>${_rate(count)}</span></div>',
     );
   }
   return body.toString();
@@ -267,14 +294,12 @@ void main() {
 
   final parts = _parts(files);
   final table = [for (final (name, count) in parts) '<tr><td>$name</td><td>${_rate(count)}</td></tr>'].join('\n');
+  const title = 'SimplyPhoto code coverage';
   File(p.join(_out, 'index.html'))
     ..createSync(recursive: true)
-    ..writeAsStringSync(
-      _page(
-        'SimplyPhoto code coverage',
-        '<table><tr><th>Part</th><th>Lines covered</th></tr>\n$table\n</table>\n${_tree(files, '')}',
-      ),
-    );
+    ..writeAsStringSync(indexPage(title, _tree(files, '')));
+  File(p.join(_out, 'summary.html'))
+      .writeAsStringSync(_page(title, '<table><tr><th>Part</th><th>Lines covered</th></tr>\n$table\n</table>'));
 
   stdout
     ..writeln('### Code coverage')
