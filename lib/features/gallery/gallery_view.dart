@@ -31,6 +31,7 @@ class GalleryView extends StatefulWidget {
     required this.onOpen,
     required this.onSlideshow,
     required this.onSearch,
+    required this.onMap,
     required this.onFilter,
     required this.onSettings,
     required this.onAbout,
@@ -61,6 +62,9 @@ class GalleryView extends StatefulWidget {
 
   /// Opens the search.
   final VoidCallback onSearch;
+
+  /// Shows all photos of the gallery on a map.
+  final VoidCallback onMap;
 
   /// Opens the filter.
   final VoidCallback onFilter;
@@ -308,6 +312,13 @@ class _GalleryViewState extends State<GalleryView> {
     return [
       if (!widget.isPicking) ToolbarButton(icon: Icons.play_arrow, label: texts.slideshow, onPressed: _startSlideshow),
       if (!isPinned) ToolbarButton(icon: Icons.search, label: texts.search, onPressed: widget.onSearch),
+      if (!isPinned && !widget.isPicking)
+        ToolbarButton(
+          icon: Icons.location_on_outlined,
+          label: texts.tabMap,
+          description: texts.showInMap,
+          onPressed: widget.onMap,
+        ),
       ToolbarButton(
         icon: order.descending ? Icons.south : Icons.north,
         label: name,

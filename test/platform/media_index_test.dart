@@ -108,6 +108,9 @@ void main() {
     final data = await AndroidMediaIndex().videoData('u');
     expect(data.duration, const Duration(seconds: 2));
     expect((data.frameRate, data.bitrate, data.video, data.audio, data.sampleRate), (30.0, null, 'H.264', null, 48000));
+    mockChannel(_channel, (_) => {'container': 'video/avi', 'frameRate': 29.97});
+    final avi = await AndroidMediaIndex().videoData('u');
+    expect((avi.container, avi.frameRate), ('AVI', 29.97));
   });
 
   test('reports changes of the index', () async {

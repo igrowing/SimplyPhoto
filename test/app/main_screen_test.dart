@@ -71,7 +71,7 @@ void main() {
 
   testWidgets('TAB-5 Back on another tab goes to Camera, on Camera it may leave the app', (tester) async {
     await start(tester);
-    await tester.tap(find.text('Map'));
+    await tester.tap(tabNamed('Map'));
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -86,7 +86,7 @@ void main() {
     double offset() => tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller?.offset ?? -1;
     final before = offset();
     expect(before, greaterThan(100));
-    await tester.tap(find.text('Map'));
+    await tester.tap(tabNamed('Map'));
     await tester.pumpAndSettle();
     await tester.tap(tabNamed('Camera'));
     await tester.pumpAndSettle();
@@ -97,7 +97,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    await tester.tap(find.text('Map'));
+    await tester.tap(tabNamed('Map'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
@@ -1145,7 +1145,7 @@ void main() {
       final (photos, map) = (withPositions(), FakeMap());
       await start(tester, photos: photos, map: map);
       expect(map.starts, 0);
-      await tester.tap(find.text('Map'));
+      await tester.tap(tabNamed('Map'));
       await tester.pumpAndSettle();
       expect(map.starts, 1);
       expect(map.view?.isPaused, isFalse);
@@ -1166,7 +1166,7 @@ void main() {
     testWidgets('GAL-37 an arrow before "Photos on the map" returns to the map', (tester) async {
       final map = FakeMap();
       await start(tester, photos: withPositions(), map: map);
-      await tester.tap(find.text('Map'));
+      await tester.tap(tabNamed('Map'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('3'));
       await tester.pumpAndSettle();
@@ -1194,7 +1194,7 @@ void main() {
 
     testWidgets('NAV-2 Back ends the selection and the search of a gallery on top first', (tester) async {
       await start(tester, photos: withPositions());
-      await tester.tap(find.text('Map'));
+      await tester.tap(tabNamed('Map'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('3'));
       await tester.pumpAndSettle();

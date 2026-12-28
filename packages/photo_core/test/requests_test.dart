@@ -53,6 +53,8 @@ void main() {
     test('VIE-22 shows a photo or a video', () {
       expect((view(file('a.jpg')) as ViewPhoto).kind, PhotoKind.image);
       expect(view(file('a.djvu', type: 'image/vnd.djvu')), isNot(isA<ViewPhoto>()), reason: 'LIB-23');
+      const avi = ForeignFile(uri: 'content://other/1', name: 'a.avi', mimeType: 'video/avi', playsAvi: false);
+      expect((avi.kind, file('a.avi', type: 'video/avi').kind), (null, PhotoKind.video), reason: 'LIB-24');
       expect((view(file('a', type: 'video/mp4')) as ViewPhoto).kind, PhotoKind.video);
     });
 

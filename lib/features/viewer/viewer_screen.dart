@@ -880,34 +880,38 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         offset: Offset(place * _direction * (_size.width + _pageGap) + _page.value, isCurrent ? _lift.value : 0),
         child: Transform.scale(scale: isCurrent ? 1 - 0.4 * _liftShare : 1, child: page),
       ),
-      child: PhotoPage(
-        photos: widget.photos,
-        entry: entry,
-        view: isCurrent ? _view : _atRest,
-        isCurrent: isCurrent,
-        onAspect: (aspect) => _aspects[entry.id.value] = aspect,
-        wrap: (picture) {
-          final whole = entry.kind == PhotoKind.image
-              ? picture
-              : Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    picture,
-                    VideoPicture(controller: _video, id: entry.id),
-                  ],
-                );
-          // The same widgets on every page, so that a page keeps its state when it becomes the current one.
-          return HeroMode(
-            enabled: isCurrent,
-            child: PhotoHero(
-              scope: widget.heroScope,
-              photos: widget.photos,
-              id: entry.id,
-              modified: entry.modified,
-              child: whole,
-            ),
-          );
-        },
+      child: ListenableBuilder(
+        listenable: _video,
+        builder: (context, _) => PhotoPage(
+          photos: widget.photos,
+          entry: entry,
+          view: isCurrent ? _view : _atRest,
+          isCurrent: isCurrent,
+          playedAspect: _video.video == entry.id ? _video.playback?.aspect : null,
+          onAspect: (aspect) => _aspects[entry.id.value] = aspect,
+          wrap: (picture) {
+            final whole = entry.kind == PhotoKind.image
+                ? picture
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      picture,
+                      VideoPicture(controller: _video, id: entry.id),
+                    ],
+                  );
+            // The same widgets on every page, so that a page keeps its state when it becomes the current one.
+            return HeroMode(
+              enabled: isCurrent,
+              child: PhotoHero(
+                scope: widget.heroScope,
+                photos: widget.photos,
+                id: entry.id,
+                modified: entry.modified,
+                child: whole,
+              ),
+            );
+          },
+        ),
       ),
     );
   }

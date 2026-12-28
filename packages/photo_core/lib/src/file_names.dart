@@ -48,5 +48,15 @@ bool isDocument(String path, String? mimeType) =>
     const {'.djvu', '.djv'}.contains(p.posix.extension(path).toLowerCase()) ||
     (mimeType?.toLowerCase().contains('djvu') ?? false);
 
+/// Whether the file at [path] is an AVI video. Not every phone can play it (`LIB-24`).
+bool isAvi(String path, String? mimeType) =>
+    p.posix.extension(path).toLowerCase() == '.avi' ||
+    const {'video/avi', 'video/x-msvideo', 'video/msvideo'}.contains(mimeType?.toLowerCase());
+
+/// Whether the file at [path] is left out although the system lists it: documents (`LIB-23`), and AVI videos on a phone
+/// that does not play them (`LIB-24`).
+bool isLeftOut(String path, String? mimeType, {required bool playsAvi}) =>
+    isDocument(path, mimeType) || (!playsAvi && isAvi(path, mimeType));
+
 /// Bytes of the longest name. Leaves room for what the recycle bin and unfinished copies add to it.
 const longestPhotoName = 225;

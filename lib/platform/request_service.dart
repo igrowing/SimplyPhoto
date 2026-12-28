@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/platform/video_playback.dart';
 
 /// Brings what other apps ask for, and takes the answers to them (25.1).
 ///
@@ -102,6 +103,7 @@ class AndroidRequestService implements RequestService {
         path: path,
         isFolder: isFolder,
         isReadable: isReadable,
+        playsAvi: playsAvi,
       ),
     _ => null,
   };

@@ -237,7 +237,10 @@ class AndroidMediaIndex implements MediaIndex {
       duration: milliseconds == null ? null : Duration(milliseconds: milliseconds),
       bitrate: positive('bitrate'),
       frameRate:
-          positive('frameRate')?.toDouble() ??
+          switch (found['frameRate']) {
+            final num value when value > 0 => value.toDouble(),
+            _ => null,
+          } ??
           (frames == null || milliseconds == null ? null : frames * 1000 / milliseconds),
       container: format('container'),
       video: format('video'),

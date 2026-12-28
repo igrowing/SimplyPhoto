@@ -78,4 +78,6 @@ flutter {
 dependencies {
     // Runs the image model of the auto-tagging. See docs/dependencies.md.
     implementation("com.google.ai.edge.litert:litert:2.5.0")
+    // Plays AVI videos. The version video_player brings anyway: raise both together.
+    implementation("androidx.media3:media3-exoplayer:1.9.2")
 }

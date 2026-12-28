@@ -1,9 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
-import 'package:simplyphoto/platform/mpeg_playback.dart';
+import 'package:simplyphoto/platform/app_playback.dart';
 import 'package:video_player/video_player.dart';
+
+/// Whether AVI videos can be played on [platform]. The iPhone has no reader for them (LIB-24).
+bool playsAviOn(TargetPlatform platform) => platform != TargetPlatform.iOS;
+
+/// Whether this phone plays AVI videos.
+bool get playsAvi => playsAviOn(defaultTargetPlatform);
 
 /// Opens a video. Throws an [Exception] if it cannot be played (VID-6).
 typedef VideoOpener = Future<VideoPlayback> Function(PhotoAddress video);
@@ -44,9 +51,9 @@ abstract interface class VideoPlayback implements Listenable {
   Future<void> close();
 }
 
-/// Opens [video] with the decoder of the app if it is an MPEG-1 video, otherwise with the player of the system.
+/// Opens [video] with a player of the app if it is an MPEG-1 or AVI video, otherwise with the player of the system.
 Future<VideoPlayback> openAnyVideo(PhotoAddress video) async =>
-    await openMpegVideo(video) ?? await openSystemVideo(video);
+    await openAppVideo(video) ?? await openSystemVideo(video);
 
 /// Opens [video] with the player of the system.
 Future<VideoPlayback> openSystemVideo(PhotoAddress video) async {

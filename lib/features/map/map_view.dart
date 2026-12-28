@@ -23,6 +23,7 @@ class MapView extends StatefulWidget {
     required this.views,
     required this.source,
     this.isShown = true,
+    this.onBack,
     super.key,
   });
 
@@ -50,6 +51,9 @@ class MapView extends StatefulWidget {
   /// Whether the map is on the screen and at rest (COL-17).
   final bool isShown;
 
+  /// Leaves the map. `null` if it is a tab, which has nothing to go back to.
+  final VoidCallback? onBack;
+
   @override
   State<MapView> createState() => _MapViewState();
 }
@@ -72,6 +76,7 @@ class _MapViewState extends State<MapView> {
   Widget build(BuildContext context) => PhotoMap(
     controller: _controller,
     surface: widget.surface,
+    onBack: widget.onBack,
     actions: widget.actions,
     isShown: widget.isShown,
     // A gallery with exactly these photos (MAP-10).

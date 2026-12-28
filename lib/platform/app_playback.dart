@@ -5,20 +5,21 @@ import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 
-const _channel = MethodChannel('simplyphoto/mpeg');
+const _channel = MethodChannel('simplyphoto/video');
 
 /// The opened videos by their number.
-final _opened = <int, _MpegPlayback>{};
+final _opened = <int, _AppPlayback>{};
 
-/// Opens [video] with the decoder of the app. Returns `null` if it is no MPEG-1 video.
+/// Opens [video] with the players of the app, for what the player of the system cannot play: MPEG-1 and AVI. Returns
+/// `null` if it is neither.
 ///
-/// Throws a [PlatformException] if the file cannot be read.
-Future<VideoPlayback?> openMpegVideo(PhotoAddress video) async {
+/// Throws a [PlatformException] if the file cannot be read or played.
+Future<VideoPlayback?> openAppVideo(PhotoAddress video) async {
   final answer = await _channel.invokeMapMethod<String, Object?>('open', video.uri);
   if (answer == null) return null;
   if (answer case {'id': final int id, 'length': final int length, 'aspect': final double aspect}) {
     _channel.setMethodCallHandler(_onCall);
-    return _opened[id] = _MpegPlayback(
+    return _opened[id] = _AppPlayback(
       id,
       length: Duration(milliseconds: length),
       aspect: aspect,
@@ -46,8 +47,8 @@ Future<void> _onCall(MethodCall call) async {
   }
 }
 
-class _MpegPlayback extends ChangeNotifier implements VideoPlayback {
-  _MpegPlayback(this._id, {required this.length, required this.aspect});
+class _AppPlayback extends ChangeNotifier implements VideoPlayback {
+  _AppPlayback(this._id, {required this.length, required this.aspect});
 
   final int _id;
 

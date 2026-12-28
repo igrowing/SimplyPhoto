@@ -93,6 +93,7 @@ class PhotoPage extends StatefulWidget {
     required this.isCurrent,
     required this.onAspect,
     required this.wrap,
+    this.playedAspect,
     super.key,
   });
 
@@ -110,6 +111,9 @@ class PhotoPage extends StatefulWidget {
 
   /// Called with width / height as soon as it is known.
   final ValueChanged<double> onAspect;
+
+  /// Width / height of the video that is played on this page. Used if there is no still picture to tell it (VID-8).
+  final double? playedAspect;
 
   /// Puts something around the picture, such as the flight from the gallery.
   final Widget Function(Widget picture) wrap;
@@ -158,6 +162,11 @@ class _PhotoPageState extends State<PhotoPage> {
       _follow();
     }
     if (!widget.isCurrent) _dropPart();
+    final played = widget.playedAspect;
+    if (_aspect == null && played != null) {
+      _aspect = played;
+      widget.onAspect(played);
+    }
   }
 
   @override

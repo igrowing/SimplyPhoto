@@ -19,6 +19,7 @@ import 'package:simplyphoto/platform/photo_recognizer.dart';
 import 'package:simplyphoto/platform/problem_source.dart';
 import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
+import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/label_names.dart';
@@ -127,6 +128,7 @@ class LibraryServices {
       bin: bin,
       places: places,
       updateElsewhere: updateElsewhere,
+      playsAvi: playsAvi,
     )..start();
     final photos = LibraryRepository(db: database, index: index, updater: updater, recycleBin: bin, places: places);
     String? labelLanguage;

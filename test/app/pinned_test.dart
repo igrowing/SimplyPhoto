@@ -73,7 +73,7 @@ void main() {
 
   testWidgets('PIN-1, PIN-4 the gallery adapts at once, and back again', (tester) async {
     await start(tester);
-    expect(buttons(tester), ['Slideshow', 'Search', 'Date', 'More']);
+    expect(buttons(tester), ['Slideshow', 'Search', 'Map', 'Date', 'More']);
     await pin(tester);
     expect(buttons(tester), ['Slideshow', 'Date', 'More']);
     await tap(tester, find.text('More'));
@@ -81,12 +81,12 @@ void main() {
     // The menu has no meaning any more.
     await pin(tester, isPinned: false);
     expect(menu(tester), isEmpty);
-    expect(buttons(tester), ['Slideshow', 'Search', 'Date', 'More']);
+    expect(buttons(tester), ['Slideshow', 'Search', 'Map', 'Date', 'More']);
   });
 
   testWidgets('TAB-8 there is no map while pinned, and the tab is Camera then', (tester) async {
     await start(tester);
-    await tap(tester, find.text('Map'));
+    await tap(tester, tabNamed('Map'));
     expect(find.byType(MapView), findsOneWidget);
     await pin(tester);
     expect(find.byType(MapView), findsNothing);
@@ -99,7 +99,7 @@ void main() {
     await pin(tester, isPinned: false);
     expect(find.byType(Tab), findsNWidgets(MainTab.values.length));
     expect(find.byType(AlbumTile), findsWidgets);
-    await tap(tester, find.text('Map'));
+    await tap(tester, tabNamed('Map'));
     expect(find.byType(MapView), findsOneWidget);
   });
 

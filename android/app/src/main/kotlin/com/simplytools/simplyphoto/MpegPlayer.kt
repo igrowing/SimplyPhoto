@@ -33,11 +33,8 @@ class MpegPlayer(
     private val video: MpegVideo,
     private val producer: SurfaceProducer,
     private val audio: AudioManager,
-    private val report: (State) -> Unit,
-) {
-    /** What the app has to know. [position] is in seconds. */
-    data class State(val position: Double, val isPlaying: Boolean, val isEnded: Boolean, val hasFailed: Boolean)
-
+    private val report: (PlayerState) -> Unit,
+) : VideoPlayer {
     private val thread = HandlerThread("mpeg").apply { start() }
     private val handler = Handler(thread.looper)
 
@@ -84,18 +81,18 @@ class MpegPlayer(
         }
     }
 
-    fun play() = post { if (!isPlaying) playNow() }
+    override fun play() = post { if (!isPlaying) playNow() }
 
-    fun pause() = post { if (isPlaying) pauseNow() }
+    override fun pause() = post { if (isPlaying) pauseNow() }
 
     /** Moves to [position]. Only the last one asked for counts, as a finger on the bar asks many times. */
-    fun seek(position: Double) {
+    override fun seek(position: Double) {
         handler.removeCallbacksAndMessages(SEEK)
         handler.postAtTime({ guard { moveTo(position) } }, SEEK, SystemClock.uptimeMillis())
     }
 
     /** Ends the thread, then calls [onClosed] on it. */
-    fun close(onClosed: () -> Unit) {
+    override fun close(onClosed: () -> Unit) {
         handler.post {
             isPlaying = false
             handler.removeCallbacksAndMessages(null)
@@ -108,7 +105,7 @@ class MpegPlayer(
     }
 
     /** Waits until [close] is done. */
-    fun await() = thread.join(1000)
+    override fun await() = thread.join(1000)
 
     private fun post(work: () -> Unit) {
         handler.post { guard(work) }
@@ -264,7 +261,7 @@ class MpegPlayer(
     private fun tell(hasFailed: Boolean = false) {
         lastReport = clock()
         val position = if (isEnded) video.length else position().coerceIn(0.0, video.length)
-        report(State(position, isPlaying, isEnded, hasFailed))
+        report(PlayerState(position, isPlaying, isEnded, hasFailed))
     }
 
     private companion object {

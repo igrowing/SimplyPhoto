@@ -12,16 +12,16 @@ import io.flutter.view.TextureRegistry
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
-/** Plays MPEG-1 videos for the viewer. Each has the number of its texture. */
-class MpegChannel(
+/** Plays MPEG-1 and AVI videos for the viewer. Each has the number of its texture. */
+class VideoChannel(
     private val context: Context,
     messenger: BinaryMessenger,
     private val textures: TextureRegistry,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val opener = Executors.newSingleThreadExecutor()
-    private val channel = MethodChannel(messenger, "simplyphoto/mpeg")
-    private val players = HashMap<Long, Pair<MpegPlayer, TextureRegistry.SurfaceProducer>>()
+    private val channel = MethodChannel(messenger, "simplyphoto/video")
+    private val players = HashMap<Long, Pair<VideoPlayer, TextureRegistry.SurfaceProducer>>()
     private var isDisposed = false
 
     init {
@@ -42,19 +42,39 @@ class MpegChannel(
         result.success(null)
     }
 
-    /** Answers null if the file is no MPEG-1 video. */
+    /** Answers null if the file is neither an MPEG-1 nor an AVI video. */
     private fun open(uri: Uri, result: MethodChannel.Result) = opener.execute {
         // The outer edge of the task: whatever goes wrong is reported to Dart.
-        val opened = runCatching { MpegVideo.open(context, uri) }
+        val opened = runCatching { MpegVideo.open(context, uri) to (AviVideo.open(context, uri) != null) }
         main.post {
-            opened.mapCatching { video ->
+            opened.mapCatching { (video, isAvi) ->
                 when {
-                    video == null -> null
-                    isDisposed -> null.also { video.close() }
-                    else -> start(video)
+                    isDisposed -> result.success(null).also { video?.close() }
+                    video != null -> result.success(start(video))
+                    isAvi -> startAvi(uri, result)
+                    else -> result.success(null)
                 }
-            }.fold(result::success) { result.error(it.javaClass.simpleName, "The video cannot be opened", null) }
+            }.onFailure { fail(it, result) }
         }
+    }
+
+    private fun fail(reason: Throwable, result: MethodChannel.Result) =
+        result.error(reason.javaClass.simpleName, "The video cannot be opened", null)
+
+    /** Answers when the first picture is there. */
+    private fun startAvi(uri: Uri, result: MethodChannel.Result) {
+        val producer = textures.createSurfaceProducer()
+        val id = producer.id()
+        val onOpen = { opened: Result<AviPlayer> ->
+            opened.fold(
+                { result.success(mapOf("id" to id, "length" to millis(it.length), "aspect" to it.aspect)) },
+                {
+                    close(id)
+                    fail(it, result)
+                },
+            )
+        }
+        players[id] = AviPlayer(context, uri, producer, onOpen) { state -> tell(id, state) } to producer
     }
 
     private fun start(video: MpegVideo): Map<String, Any> {
@@ -70,7 +90,7 @@ class MpegChannel(
 
     private fun millis(seconds: Double) = (seconds * 1000).roundToInt()
 
-    private fun tell(id: Long, state: MpegPlayer.State) {
+    private fun tell(id: Long, state: PlayerState) {
         if (id !in players) return
         channel.invokeMethod(
             "state",

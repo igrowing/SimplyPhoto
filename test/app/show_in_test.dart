@@ -4,8 +4,10 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/app/app_photo_commands.dart';
 import 'package:simplyphoto/app/app_photo_views.dart';
 import 'package:simplyphoto/app/filter_screens.dart';
+import 'package:simplyphoto/features/map/map_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
+import 'package:simplyphoto/shared/photo_toolbar.dart';
 
 import '../fakes.dart';
 import 'fake_services.dart';
@@ -104,6 +106,32 @@ void main() {
     active = const PhotoFilter(words: 'all');
     await choose(tester);
     expect(lines(tester), hasLength(3));
+  });
+
+  testWidgets('MAP-31 a map on top of another screen has an arrow back before the search field', (tester) async {
+    await start(tester);
+    await choose(tester);
+    await tester.tap(find.text('Map'));
+    await tester.pumpAndSettle();
+    final arrow = find.byTooltip('Back');
+    expect(tester.getCenter(arrow).dx, lessThan(tester.getTopLeft(find.byType(TextField)).dx));
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(find.byType(MapView), findsNothing);
+  });
+
+  testWidgets('3.6, MAP-6 the map button of a gallery shows its photos on the map', (tester) async {
+    await start(tester);
+    await choose(tester);
+    await tester.tap(find.text('Gallery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ToolbarButton, 'Map'));
+    await tester.pumpAndSettle();
+    final source = tester.widget<MapView>(find.byType(MapView)).source;
+    expect(source, isA<FilteredPhotos>().having((source) => source.filter.withTags, 'tags', ['Pets']));
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pets (3)'), findsOneWidget);
   });
 
   testWidgets('EDT-8 the position of another photo is taken with one tap', (tester) async {

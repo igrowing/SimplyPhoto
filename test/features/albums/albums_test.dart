@@ -516,6 +516,25 @@ void main() {
     expect(photos.commands, ['remove Pictures/Pets/Birds', 'remove Pictures/Pets']);
   });
 
+  testWidgets('COL-12, MAP-6 the photos of the selected albums are shown on one map, each once', (tester) async {
+    await open(tester);
+    await select(tester, 'Pets');
+    await choose(tester, 'Birds', 'Show in map');
+    expect(commands.calls, ['map 1 2 3 4']);
+    expect(controller.selectedCount, 2, reason: 'SEL-8');
+  });
+
+  testWidgets('COL-12 without an album, or with the recycle bin, nothing can be shown on the map', (tester) async {
+    photos.bin[9] = 1;
+    await open(tester);
+    expect(await active(tester, 'More', ['Show in map']), isEmpty);
+    await select(tester, 'Everything');
+    expect(await active(tester, 'More', ['Show in map']), ['Show in map']);
+    controller.selectAll();
+    await tester.pumpAndSettle();
+    expect(await active(tester, 'More', ['Show in map']), isEmpty);
+  });
+
   testWidgets('ALB-10 a saved album asks whether its content is deleted too', (tester) async {
     const id = SavedAlbumId(volume: 'primary', path: 'Pictures/Cats.spalbum');
     const album = SavedAlbum(

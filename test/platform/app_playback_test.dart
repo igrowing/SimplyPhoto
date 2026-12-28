@@ -2,12 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
-import 'package:simplyphoto/platform/mpeg_playback.dart';
+import 'package:simplyphoto/platform/app_playback.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 
 import 'channel.dart';
 
-const _channel = 'simplyphoto/mpeg';
+const _channel = 'simplyphoto/video';
 const _video = PhotoAddress(uri: 'content://old.mpeg', mimeType: 'video/mpeg');
 
 void main() {
@@ -38,9 +38,19 @@ void main() {
     expect('$calls', '[(open, content://old.mpeg), (play, {id: 7}), (pause, {id: 7})]');
   });
 
+  test('LIB-24 AVI videos are played everywhere but on the iPhone', () {
+    expect(
+      [
+        for (final platform in TargetPlatform.values)
+          if (!playsAviOn(platform)) platform,
+      ],
+      [TargetPlatform.iOS],
+    );
+  });
+
   test('any other video is left to the player of the system', () async {
     mockChannel(_channel, (_) => null);
-    expect(await openMpegVideo(_video), isNull);
+    expect(await openAppVideo(_video), isNull);
   });
 
   test('VID-6 a file that cannot be read is an error, not another kind of video', () async {

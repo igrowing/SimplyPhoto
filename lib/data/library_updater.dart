@@ -32,6 +32,7 @@ class LibraryUpdater {
     required this._bin,
     this._places,
     this._updateElsewhere,
+    this._playsAvi = true,
     this._readFiles = readMetadataFiles,
     this._findMissing = missingFiles,
     this._now = DateTime.now,
@@ -54,6 +55,9 @@ class LibraryUpdater {
 
   /// Lets another part of the app update the same library, if there is one. Returns whether it did.
   final Future<bool> Function()? _updateElsewhere;
+
+  /// Whether the phone plays AVI videos. If not, they are left out (LIB-24).
+  final bool _playsAvi;
   final MetadataFileReader _readFiles;
   final MissingFileFinder _findMissing;
   final DateTime Function() _now;
@@ -246,7 +250,8 @@ class LibraryUpdater {
       final rows = [
         for (final (row, file) in listed)
           // A document that is in the bin already can still be restored.
-          if (!isServingFile(file?.origin ?? row.path) && (file != null || !isDocument(row.path, row.mimeType)))
+          if (!isServingFile(file?.origin ?? row.path) &&
+              (file != null || !isLeftOut(row.path, row.mimeType, playsAvi: _playsAvi)))
             _values(row, run, file),
       ];
       await _db.executeBatch('UPDATE photo SET seen = ? WHERE volume = ? AND origin = ? AND media_id = ?', late);

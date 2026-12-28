@@ -494,6 +494,16 @@ void main() {
     expect(find.byTooltip('Play'), findsOneWidget);
   });
 
+  testWidgets('VID-8 a video without a still picture is seen while it plays', (tester) async {
+    photos.unreadable = {3};
+    await open(tester, index: 2);
+    await tester.tap(find.byTooltip('Play'));
+    await settle(tester);
+    final picture = find.byKey(const ValueKey('moving picture'));
+    // Square, as the video says, and as wide as the screen.
+    expect(tester.getSize(picture), Size.square(tester.getSize(find.byType(ViewerScreen)).width));
+  });
+
   testWidgets('VIE-14 edits and shares the photo shown, and says if there is no editor', (tester) async {
     await open(tester, index: 1);
     await tester.tap(find.text('Share'));

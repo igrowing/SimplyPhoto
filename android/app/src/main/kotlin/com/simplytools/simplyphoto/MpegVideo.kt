@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 const val MPEG_SAMPLES = 1152 * 2
 
 /** Where in a video the picture for the gallery is looked for, as parts of its length. The start is often black. */
-private val PREVIEW_PLACES = doubleArrayOf(0.1, 0.3, 0.6)
+val PREVIEW_PLACES = doubleArrayOf(0.1, 0.3, 0.6)
 
 /**
  * An MPEG-1 video, which Android itself cannot read. The decoder comes with the app (`src/main/cpp`). Not to be used by

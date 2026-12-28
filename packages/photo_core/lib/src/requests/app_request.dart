@@ -16,6 +16,7 @@ class ForeignFile {
     this.path,
     this.isFolder = false,
     this.isReadable = true,
+    this.playsAvi = true,
   });
 
   /// Address in the form of the platform.
@@ -42,9 +43,12 @@ class ForeignFile {
   /// Whether it can be opened now.
   final bool isReadable;
 
+  /// Whether this phone plays AVI videos (`LIB-24`).
+  final bool playsAvi;
+
   /// Whether it is a photo or a video, `null` if neither.
   PhotoKind? get kind => switch (mimeType?.split('/').first.toLowerCase()) {
-    _ when isDocument(name, mimeType) => null,
+    _ when isLeftOut(name, mimeType, playsAvi: playsAvi) => null,
     'image' => PhotoKind.image,
     'video' => PhotoKind.video,
     // Some apps do not know what they hand over.

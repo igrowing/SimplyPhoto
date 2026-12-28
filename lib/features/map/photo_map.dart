@@ -26,6 +26,7 @@ class PhotoMap extends StatefulWidget {
     this.onTap,
     this.markers = const [],
     this.isShown = true,
+    this.onBack,
     super.key,
   });
 
@@ -52,6 +53,9 @@ class PhotoMap extends StatefulWidget {
 
   /// Whether the map is on the screen and at rest. Before that nothing is loaded (COL-17).
   final bool isShown;
+
+  /// Leaves the map, with an arrow before the search field (MAP-31). `null` for no arrow.
+  final VoidCallback? onBack;
 
   @override
   State<PhotoMap> createState() => _PhotoMapState();
@@ -248,6 +252,19 @@ class _PhotoMapState extends State<PhotoMap> {
     ),
   );
 
+  /// The topmost line: the search field, and before it the way back where other screens have it too (GAL-37).
+  Widget _buildTopLine(AppLocalizations texts) {
+    final search = _buildSearch(texts);
+    final onBack = widget.onBack;
+    if (onBack == null) return search;
+    return Row(
+      children: [
+        IconButton(tooltip: texts.back, onPressed: onBack, icon: const Icon(Icons.arrow_back)),
+        Expanded(child: search),
+      ],
+    );
+  }
+
   Widget _buildHits(AppLocalizations texts) => Card(
     margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
     clipBehavior: Clip.antiAlias,
@@ -381,7 +398,7 @@ class _PhotoMapState extends State<PhotoMap> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildSearch(texts),
+            _buildTopLine(texts),
             if (labels.isNotEmpty)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,

@@ -81,6 +81,7 @@ class AppPhotoViews implements PhotoViews {
     onOpen: onPicked ?? (index) => openGalleryPhoto(context, gallery, index, isSlideshow: false),
     onSlideshow: (index) => openGalleryPhoto(context, gallery, index, isSlideshow: true),
     onSearch: onSearch,
+    onMap: () => unawaited(open(context, PhotoScreen.map, gallery.source, title: '')),
     onFilter: onFilter,
     onSettings: onSettings,
     onAbout: onAbout,
@@ -225,8 +226,8 @@ class AppPhotoViews implements PhotoViews {
     ),
   );
 
-  /// The photo map (17.2).
-  Widget buildMap(PhotoSource source, {bool isShown = true}) => MapView(
+  /// The photo map (17.2). [onBack] leaves it, `null` if it is a tab.
+  Widget buildMap(PhotoSource source, {bool isShown = true, VoidCallback? onBack}) => MapView(
     photos: services.photos,
     places: services.places,
     location: services.location,
@@ -235,6 +236,7 @@ class AppPhotoViews implements PhotoViews {
     views: this,
     source: source,
     isShown: isShown,
+    onBack: onBack,
   );
 
   @override
@@ -256,8 +258,13 @@ class AppPhotoViews implements PhotoViews {
         await _push<void>(
           context,
           // It has no app bar either (GAL-35), and the keyboard does not move the map.
-          (context) =>
-              Scaffold(resizeToAvoidBottomInset: false, body: SafeArea(bottom: false, child: buildMap(source))),
+          (context) => Scaffold(
+            resizeToAvoidBottomInset: false,
+            body: SafeArea(
+              bottom: false,
+              child: buildMap(source, onBack: () => unawaited(Navigator.of(context).maybePop())),
+            ),
+          ),
         );
       case PhotoScreen.viewer:
         final PhotoList list;

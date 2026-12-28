@@ -7,6 +7,7 @@ Matcher get _refuses => throwsA(isA<FolderException>().having((e) => e.problem, 
 
 void main() {
   const fixed = FixedAlbumId(FixedAlbum.everything);
+  const bin = FixedAlbumId(FixedAlbum.recycleBin);
   const messenger = MessengerAlbumId(Messenger.viber);
   const saved = SavedAlbumId(volume: 'primary', path: 'Pictures/Cats.spalbum');
   final (pets, standard) = (FolderAlbumId(_at('Pictures/Pets')), FolderAlbumId(_at('Pictures')));
@@ -18,16 +19,24 @@ void main() {
       commandsFor([pets, FolderAlbumId(_at('Pictures/Friends'))]),
       {...AlbumCommand.values}..remove(AlbumCommand.rename),
     );
-    expect(commandsFor(const [fixed]), isEmpty);
-    expect(commandsFor([pets, fixed]), isEmpty);
-    expect(commandsFor(const [messenger]), {AlbumCommand.hide, AlbumCommand.setFrequent});
-    expect(commandsFor(const [saved]), {AlbumCommand.rename, AlbumCommand.delete, AlbumCommand.setFrequent});
-    expect(commandsFor([pets, saved]), {AlbumCommand.delete, AlbumCommand.setFrequent});
+    expect(commandsFor(const [fixed]), {AlbumCommand.showInMap});
+    expect(commandsFor([pets, fixed]), {AlbumCommand.showInMap});
+    expect(commandsFor(const [bin]), isEmpty);
+    expect(commandsFor([pets, bin]), isEmpty);
+    expect(commandsFor(const [messenger]), {AlbumCommand.hide, AlbumCommand.setFrequent, AlbumCommand.showInMap});
+    expect(commandsFor(const [saved]), {
+      AlbumCommand.rename,
+      AlbumCommand.delete,
+      AlbumCommand.setFrequent,
+      AlbumCommand.showInMap,
+    });
+    expect(commandsFor([pets, saved]), {AlbumCommand.delete, AlbumCommand.setFrequent, AlbumCommand.showInMap});
     expect(commandsFor([standard]), {
       AlbumCommand.copy,
       AlbumCommand.hide,
       AlbumCommand.delete,
       AlbumCommand.setFrequent,
+      AlbumCommand.showInMap,
     });
     expect(commandsFor([FolderAlbumId(_at(''))]), isNot(contains(AlbumCommand.copy)));
   });

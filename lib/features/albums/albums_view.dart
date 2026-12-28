@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show AsyncCallback;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/albums/album_order_menu.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
@@ -72,6 +73,8 @@ class AlbumsView extends StatefulWidget {
 }
 
 class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateMixin {
+  static final _log = Logger('AlbumsView');
+
   late final _opening = AnimationController(vsync: this, duration: const Duration(milliseconds: 250));
   final _area = GlobalKey();
 
@@ -185,6 +188,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
             }),
           ),
           _item(Icons.select_all, texts.selectAll, () async => _controller.selectAll()),
+          _item(Icons.location_on_outlined, texts.showInMap, only(AlbumCommand.showInMap, () => _showInMap(selected))),
           _item(Icons.settings_outlined, texts.settings, () async => widget.onSettings()),
           _item(Icons.help_outline, texts.about, () async => widget.onAbout()),
         ],
@@ -212,6 +216,22 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     if (chosen == null || !mounted) return;
     final isBegun = await widget.commands.transferAlbums(context, selected, chosen);
     if (isBegun && mounted) _controller.clearSelection();
+  }
+
+  /// Shows the photos of all [albums] on one map. They stay selected (SEL-8).
+  Future<void> _showInMap(List<Album> albums) async {
+    // A photo can be in several of them.
+    final ids = <PhotoId>{};
+    try {
+      for (final album in albums) {
+        ids.addAll(_idsOf(await _controller.photosOf(album)));
+      }
+    } on Exception catch (e, s) {
+      _log.severe('The photos of the albums could not be read', e, s);
+      if (mounted) _tell(AppLocalizations.of(context).photosFailed);
+      return;
+    }
+    if (mounted) await widget.commands.showInMap(context, ids.toList());
   }
 
   /// Asks in which way the selected albums are hidden (COL-13, COL-23).

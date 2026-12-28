@@ -179,11 +179,15 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
 
     private fun preview(uri: Uri, video: Boolean, size: Int): ByteArray {
         val bitmap = systemPreview(uri, size) ?: when {
-            video -> MpegVideo.open(context, uri)?.use { it.preview(size) } ?: oldVideoPreview(uri)
+            video -> ownVideoPreview(uri, size) ?: oldVideoPreview(uri)
             else -> decodeUpright(context, uri) { width, height -> min(1.0, size.toDouble() / min(width, height)) }
         }
         return encode(bitmap, 88)
     }
+
+    /** Null if it is no video that only the app can read. */
+    private fun ownVideoPreview(uri: Uri, size: Int): Bitmap? =
+        MpegVideo.open(context, uri)?.use { it.preview(size) } ?: AviVideo.open(context, uri)?.preview(size)
 
     /** The system's thumbnail, null if it has none. Its cache can hold damaged files, which it never repairs. */
     private fun systemPreview(uri: Uri, size: Int): Bitmap? {
@@ -209,7 +213,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
     private fun screenImage(uri: Uri, maxWidth: Int, maxHeight: Int): ByteArray {
         if (context.contentResolver.getType(uri)?.startsWith("image/") != true) {
             // Android takes the first bytes of an MPEG-1 video for a WBMP picture, one pixel wide.
-            MpegVideo.open(context, uri)?.use { return encode(it.preview(min(maxWidth, maxHeight)), 95) }
+            ownVideoPreview(uri, min(maxWidth, maxHeight))?.let { return encode(it, 95) }
         }
         return encode(decodeUpright(context, uri) { width, height ->
             min(1.0, min(maxWidth.toDouble() / width, maxHeight.toDouble() / height))
@@ -285,6 +289,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
 
     private fun videoData(uri: Uri): Map<String, Any?> {
         MpegVideo.open(context, uri)?.use { return mpegData(uri, it) }
+        AviVideo.open(context, uri)?.let { return aviData(uri, it) }
         val found = HashMap<String, Any?>()
         val retriever = MediaMetadataRetriever()
         try {
@@ -322,17 +327,34 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
     }
 
     private fun mpegData(uri: Uri, video: MpegVideo): Map<String, Any?> {
-        val size = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0
         val hasSound = video.sampleRate > 0
         return mapOf(
             "duration" to (video.length * 1000).toLong(),
-            "bitrate" to (size * 8 / video.length).toLong(),
+            "bitrate" to bitrate(uri, video.length),
             "frameRate" to video.frameRate,
             "container" to "video/mpeg",
             "video" to "video/mpeg1",
             "audio" to if (hasSound) "audio/mpeg-l2" else null,
             "sampleRate" to if (hasSound) video.sampleRate else null,
         )
+    }
+
+    private fun aviData(uri: Uri, video: AviVideo): Map<String, Any?> {
+        val tracks = video.tracks()
+        return mapOf(
+            "duration" to video.length?.let { (it * 1000).toLong() },
+            "bitrate" to video.length?.let { bitrate(uri, it) },
+            "frameRate" to video.frameRate,
+            "container" to "video/avi",
+            "video" to tracks.video,
+            "audio" to tracks.audio,
+            "sampleRate" to tracks.sampleRate,
+        )
+    }
+
+    private fun bitrate(uri: Uri, seconds: Double): Long {
+        val size = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0
+        return (size * 8 / seconds).toLong()
     }
 
     /**

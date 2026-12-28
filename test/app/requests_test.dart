@@ -46,8 +46,9 @@ void main() {
     await tester.pump(const Duration(seconds: 15));
   }
 
-  ToolbarButton button(WidgetTester tester, String label) =>
-      tester.widgetList<ToolbarButton>(find.byType(ToolbarButton)).firstWhere((button) => button.label == label);
+  ToolbarButton button(WidgetTester tester, String label) => tester
+      .widgetList<ToolbarButton>(find.descendant(of: find.byType(ViewerScreen), matching: find.byType(ToolbarButton)))
+      .firstWhere((button) => button.label == label);
 
   testWidgets('VIE-22 an opened photo is shown with the others of its folder, and Back returns to the other app', (
     tester,

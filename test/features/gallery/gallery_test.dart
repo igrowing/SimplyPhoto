@@ -42,6 +42,7 @@ void main() {
     onOpen: (index) => opened.add('open $index'),
     onSlideshow: (index) => opened.add('slideshow $index'),
     onSearch: () => opened.add('search'),
+    onMap: () => opened.add('map'),
     onFilter: () => opened.add('filter'),
     onSettings: () => opened.add('settings'),
     onAbout: () {},
@@ -307,6 +308,14 @@ void main() {
     expect(heights, hasLength(2), reason: 'one label needs two lines');
     final icons = find.byIcon(Icons.star);
     expect({for (var i = 0; i < 6; i++) tester.getTopLeft(icons.at(i)).dy}, hasLength(1));
+  });
+
+  testWidgets('3.6 the map button is between search and sort, and shows the whole gallery', (tester) async {
+    await open(tester);
+    final buttons = tester.widgetList<ToolbarButton>(find.byType(ToolbarButton));
+    expect([for (final button in buttons) button.label], ['Slideshow', 'Search', 'Map', 'Date', 'More']);
+    await tester.tap(find.text('Map'));
+    expect(opened, ['map']);
   });
 
   testWidgets('NFR-20 large text does not overflow', (tester) async {

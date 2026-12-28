@@ -24,6 +24,9 @@ enum AlbumCommand {
 
   /// Move it to "Frequently used" or back (`COL-10`).
   setFrequent,
+
+  /// Show its photos on the map (`MAP-6`).
+  showInMap,
 }
 
 /// The commands that work for each of [albums] (`COL-14`). The others are inactive. None without an album.
@@ -34,9 +37,11 @@ Set<AlbumCommand> commandsFor(Iterable<AlbumId> albums) {
 }
 
 Set<AlbumCommand> _commandsOf(AlbumId id) => switch (id) {
-  FixedAlbumId() => {},
-  MessengerAlbumId() => {AlbumCommand.hide, AlbumCommand.setFrequent},
-  SavedAlbumId() => {AlbumCommand.rename, AlbumCommand.delete, AlbumCommand.setFrequent},
+  // Deleted photos are on no map (`OPS-9`).
+  FixedAlbumId(album: FixedAlbum.recycleBin) => {},
+  FixedAlbumId() => {AlbumCommand.showInMap},
+  MessengerAlbumId() => {AlbumCommand.hide, AlbumCommand.setFrequent, AlbumCommand.showInMap},
+  SavedAlbumId() => {AlbumCommand.rename, AlbumCommand.delete, AlbumCommand.setFrequent, AlbumCommand.showInMap},
   FolderAlbumId(:final folder) => {
     if (folder.path.isNotEmpty) AlbumCommand.copy,
     if (canRenameFolder(folder)) ...[AlbumCommand.move, AlbumCommand.rename],
@@ -44,6 +49,7 @@ Set<AlbumCommand> _commandsOf(AlbumId id) => switch (id) {
     if (canHideFromAllApps(folder)) AlbumCommand.hideFromAll,
     AlbumCommand.delete,
     AlbumCommand.setFrequent,
+    AlbumCommand.showInMap,
   },
 };
 

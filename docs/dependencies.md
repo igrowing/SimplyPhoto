@@ -21,6 +21,7 @@ Each package with the reason for it (NFR-25). All versions are pinned.
 | Library | Version | License | Reason |
 | --- | --- | --- | --- |
 | `pl_mpeg` (source in `android/app/src/main/cpp`) | c871f2b, 2025-12-30 | MIT | Reads, shows and plays MPEG-1 videos with MP2 sound, which neither Android nor Media3 can. One C file, small, also usable on iOS. Changed: damaged files made it read and write outside its memory; each change is marked with `SimplyPhoto:`. Keep them when upgrading, and try damaged files with `mpeg_file.h`, which needs no Android. Chosen over `libmpeg2` of Android (Apache 2.0), which has neither sound nor the reading of the file, and over FFmpeg (LGPL). MPEG-2 is still not played |
+| `androidx.media3:media3-exoplayer` | 1.9.2 | Apache 2.0 | Plays AVI videos and reads them for preview and details. It is the library `video_player` brings anyway, so the app does not grow; `video_player` offers no way to correct the sound of AVI files, which is often cut in the middle of MP3 frames (`AviExtractor.kt`). Always the version of `video_player_android`: raise both together |
 | `com.google.ai.edge.litert:litert` | 2.5.0 | Apache 2.0 | Runs the image model on the phone (AUT-6), about 0.07 s per photo on an emulator. The successor of TensorFlow Lite, from Google, also for iOS and desktop. Works offline and needs no Play services. Chosen over ONNX Runtime, which adds 13.7 MB per phone instead of 2.6 MB (compressed) |
 
 ## Done without a package

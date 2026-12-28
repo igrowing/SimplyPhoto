@@ -120,6 +120,32 @@ void main() {
     expect([for (final row in await db.getAll('SELECT path FROM photo')) row['path']], ['Download/a.jpg']);
   });
 
+  test('LIB-24 AVI videos are left out on a phone that does not play them', () async {
+    index.rows = [
+      mediaRow(1, 'Movies/a.avi', isVideo: true, mimeType: 'video/avi'),
+      mediaRow(2, 'Movies/B.AVI', isVideo: true, mimeType: 'application/octet-stream'),
+      mediaRow(3, 'Movies/c.mp4', isVideo: true, mimeType: 'video/mp4'),
+    ];
+    Future<List<Object?>> read({required bool playsAvi}) async {
+      await db.execute('DELETE FROM photo');
+      await db.execute("DELETE FROM setting WHERE key = 'index.state'");
+      final updater = LibraryUpdater(
+        db: db,
+        index: index,
+        access: access,
+        readFiles: readFiles,
+        findMissing: nothingMissing,
+        bin: const OwnRecycleBin(),
+        playsAvi: playsAvi,
+      );
+      await updater.update();
+      return [for (final row in await db.getAll('SELECT path FROM photo ORDER BY media_id')) row['path']];
+    }
+
+    expect(await read(playsAvi: true), ['Movies/a.avi', 'Movies/B.AVI', 'Movies/c.mp4']);
+    expect(await read(playsAvi: false), ['Movies/c.mp4']);
+  });
+
   test('LIB-11, LIB-12 the photo decides about its date, not the media index', () async {
     index.rows = [
       mediaRow(1, 'DCIM/Camera/none.jpg', taken: 1700000000000),

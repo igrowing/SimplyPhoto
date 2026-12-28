@@ -122,6 +122,11 @@ void main() {
       expect(map.view?.isPaused, isTrue);
     });
 
+    testWidgets('COL-21 the map as a tab has no arrow back', (tester) async {
+      await open(tester);
+      expect(find.byTooltip('Back'), findsNothing);
+    });
+
     testWidgets('MAP-7 a message says that no photo has a position', (tester) async {
       photos.metadata.clear();
       await open(tester);
