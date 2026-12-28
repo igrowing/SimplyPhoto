@@ -52,7 +52,7 @@ class SystemRecycleBin implements RecycleBin {
   Future<List<({String path, int size, int modified})>> unlisted(String root) async => const [];
 }
 
-/// A hidden folder on each storage volume, for Android 9 and 10.
+/// A hidden folder on each storage volume, for Android 10.
 class OwnRecycleBin implements RecycleBin {
   /// Creates the bin.
   const OwnRecycleBin({this._now = DateTime.now});

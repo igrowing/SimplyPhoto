@@ -96,10 +96,9 @@ class AccessChannel(private val context: Context, messenger: BinaryMessenger, pr
             arrayOf(permission.READ_MEDIA_IMAGES, permission.READ_MEDIA_VIDEO, permission.ACCESS_MEDIA_LOCATION)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
             arrayOf(permission.READ_EXTERNAL_STORAGE, permission.ACCESS_MEDIA_LOCATION)
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> arrayOf(
+        else -> arrayOf(
             permission.READ_EXTERNAL_STORAGE, permission.WRITE_EXTERNAL_STORAGE, permission.ACCESS_MEDIA_LOCATION,
         )
-        else -> arrayOf(permission.READ_EXTERNAL_STORAGE, permission.WRITE_EXTERNAL_STORAGE)
     }
 
     private fun granted(name: String) = context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED

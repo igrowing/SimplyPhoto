@@ -68,7 +68,7 @@ class PhotoToolbar extends StatelessWidget {
     child: SafeArea(top: isVertical, left: !isVertical, child: isVertical ? _buildColumn() : _buildRow()),
   );
 
-  /// The icons stay in one line when some labels need two.
+  /// The first lines of the labels are aligned, so the icons stay in one line when some labels need two.
   Widget _buildRow() => ConstrainedBox(
     constraints: const BoxConstraints(minHeight: photoToolbarHeight),
     child: Center(
@@ -151,7 +151,9 @@ class ToolbarButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              picture ?? Icon(icon),
+              // Icons are text with a baseline of their own, which differs in a picture made of several. This box has
+              // none, so that only the label counts.
+              RotatedBox(quarterTurns: 0, child: picture ?? Icon(icon)),
               const SizedBox(height: 2),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),

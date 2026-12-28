@@ -73,8 +73,8 @@ void main() {
       expect(const AccessState(sdk: 33, allFiles: true).level, AccessLevel.none);
       expect(const AccessState(sdk: 33, images: true, videos: true).level, AccessLevel.full);
       expect(const AccessState(sdk: 31, allFiles: true).level, AccessLevel.full);
-      expect(const AccessState(sdk: 28, storage: true).level, AccessLevel.full);
-      expect(const AccessState(sdk: 28).level, AccessLevel.none);
+      expect(const AccessState(sdk: 29, storage: true).level, AccessLevel.full);
+      expect(const AccessState(sdk: 29).level, AccessLevel.none);
     });
 
     test('PRM-5 selected photos are a valid answer', () {
@@ -83,7 +83,7 @@ void main() {
     });
 
     test('2.1 what is asked for at the first start', () {
-      expect(const AccessState(sdk: 28).missing, [AccessRequest.media]);
+      expect(const AccessState(sdk: 29).missing, [AccessRequest.media]);
       expect(const AccessState(sdk: 30).missing, [AccessRequest.allFiles]);
       expect(const AccessState(sdk: 36).missing, [AccessRequest.media, AccessRequest.allFiles]);
       expect(const AccessState(sdk: 36, images: true, videos: true, allFiles: true).missing, isEmpty);

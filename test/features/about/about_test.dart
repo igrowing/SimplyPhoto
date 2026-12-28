@@ -76,7 +76,7 @@ void main() {
       expect(tips, contains(emoji));
       expect(find.byIcon(icon), findsWidgets, reason: emoji);
     }
-    // No emoji is left that Android 9 may not know.
+    // No emoji is left that Android 10 may not know.
     final shown = find.textContaining(RegExp('[^\\x00-\\u2fff\\ufffc👆👇]', unicode: true));
     expect(find.descendant(of: find.byType(TextWithIcons), matching: shown), findsNothing);
     expect(find.text('Backup'), findsOneWidget);

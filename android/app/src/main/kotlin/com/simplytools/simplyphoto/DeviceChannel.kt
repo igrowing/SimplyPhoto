@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.BatteryManager
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
@@ -42,8 +41,7 @@ class DeviceChannel(private val context: Context, messenger: BinaryMessenger) {
         return mapOf(
             "battery" to battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
             "charging" to battery.isCharging,
-            "warm" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE),
+            "warm" to (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE),
             "restricted" to context.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
         )
     }

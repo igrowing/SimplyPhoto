@@ -26,11 +26,7 @@ class TaskService : Service() {
 
     private fun show(values: Bundle) {
         val notification = build(this, values)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(ID, notification)
-        }
+        startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         isRunning = true
         keepAwake(this)
         if (isStopping) stopSelf()

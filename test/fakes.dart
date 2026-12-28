@@ -1008,7 +1008,7 @@ class FakeActions implements PhotoActions {
 
   @override
   Future<void> showSystemBars({required bool shown}) =>
-      SystemChrome.setEnabledSystemUIMode(systemBarsMode(36, shown: shown));
+      SystemChrome.setEnabledSystemUIMode(shown ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
 
   bool hasOtherApp = true;
 

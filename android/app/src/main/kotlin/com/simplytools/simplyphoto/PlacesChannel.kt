@@ -11,7 +11,6 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
@@ -34,15 +33,12 @@ class PlacesChannel(private val activity: Activity, messenger: BinaryMessenger) 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) = report(location)
 
-        // Android 9 and 10 call these, and have no default for them.
+        // Android 10 calls these, and has no default for them.
         override fun onProviderEnabled(provider: String) = Unit
 
         override fun onProviderDisabled(provider: String) {
             if (!isOn()) events?.success("off")
         }
-
-        @Deprecated("Android 9 calls it")
-        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
     }
 
     init {

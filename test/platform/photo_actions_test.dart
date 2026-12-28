@@ -78,6 +78,5 @@ void main() {
     await expectLater(_actions.hasFileManager(), error);
     await expectLater(_actions.openFolder(const PhotoFolder(volume: 'primary', path: 'DCIM', count: 0)), error);
     await expectLater(_actions.openPage(Uri.parse('https://example.org')), error);
-    await expectLater(_actions.showSystemBars(shown: true), error);
   });
 }

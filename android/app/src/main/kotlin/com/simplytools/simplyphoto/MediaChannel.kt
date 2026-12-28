@@ -41,7 +41,6 @@ import kotlin.math.max
 import kotlin.math.min
 
 private const val VOLUME = "external"
-private const val NO_MEDIA = ".nomedia"
 private const val FILE = "file"
 private const val MAX_VALUES = 500
 private const val MAX_ANIMATION_BYTES = 64L * 1024 * 1024
@@ -159,10 +158,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
             fun number(column: Int): Long? = if (from.isNull(column)) null else from.getLong(column)
             rows += listOf(
                 from.getLong(0), volume, path.substring(root.length + 1), from.getInt(2) == 3, from.getString(3),
-                number(4), number(5), number(6), number(7),
-                // Before Android 10 the index puts other dates here if the photo has none.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) number(8) else null,
-                number(9),
+                number(4), number(5), number(6), number(7), number(8), number(9),
                 // Files that another app is still writing expire too, but are not in the bin.
                 if (from.columnCount > 11 && from.getInt(11) == 1) number(10) else null,
             )
@@ -179,7 +175,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
 
     private fun preview(uri: Uri, video: Boolean, size: Int): ByteArray {
         val bitmap = systemPreview(uri, size) ?: when {
-            video -> ownVideoPreview(uri, size) ?: oldVideoPreview(uri)
+            video -> ownVideoPreview(uri, size) ?: videoPreview(uri, size)
             else -> decodeUpright(context, uri) { width, height -> min(1.0, size.toDouble() / min(width, height)) }
         }
         return encode(bitmap, 88)
@@ -191,7 +187,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
 
     /** The system's thumbnail, null if it has none. Its cache can hold damaged files, which it never repairs. */
     private fun systemPreview(uri: Uri, size: Int): Bitmap? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || uri.scheme == FILE) return null
+        if (uri.scheme == FILE) return null
         return try {
             // The system fits the longer side into the size, the grid needs the shorter one.
             context.contentResolver.loadThumbnail(uri, Size(size * 4 / 3, size * 4 / 3), null)
@@ -363,17 +359,9 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
      */
     private fun scan(changed: List<String>, gone: List<String>) {
         gone.forEach(::forget)
-        val paths = changed.map(::File).flatMap { folder ->
-            // Android 9 reads single files only, and hides a folder when it sees its .nomedia.
-            when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> listOf(folder)
-                File(folder, NO_MEDIA).exists() -> listOf(File(folder, NO_MEDIA))
-                else -> folder.walkTopDown().filter(File::isFile).toList()
-            }
-        }.map(File::getPath)
-        if (paths.isEmpty()) return
-        val open = CountDownLatch(paths.size)
-        MediaScannerConnection.scanFile(context, paths.toTypedArray(), null) { _, _ -> open.countDown() }
+        if (changed.isEmpty()) return
+        val open = CountDownLatch(changed.size)
+        MediaScannerConnection.scanFile(context, changed.toTypedArray(), null) { _, _ -> open.countDown() }
         open.await(20, TimeUnit.SECONDS)
     }
 
@@ -433,19 +421,19 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         for (id in lost) context.contentResolver.delete(ContentUris.withAppendedId(files, id), null, null)
     }
 
-    @Suppress("DEPRECATION") // Android 9 has no other way.
-    private fun oldVideoPreview(uri: Uri): Bitmap {
+    /** Reads the video itself, for files outside the index and those of which the system has no thumbnail. */
+    private fun videoPreview(uri: Uri, size: Int): Bitmap {
+        @Suppress("DEPRECATION") // The only column that gives the path on every version.
         val path = if (uri.scheme == FILE) uri.path!! else context.contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: throw IOException("The video is gone")
-        return ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
-            ?: throw IOException("The video has no preview")
+        return ThumbnailUtils.createVideoThumbnail(File(path), Size(size * 4 / 3, size * 4 / 3), null)
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         observer = object : ContentObserver(main) {
             override fun onChange(selfChange: Boolean) = events.success(null)
         }.also {
-            // Android 9 reports a new photo under images or video only, not under files.
+            // The whole index: files, images and video.
             context.contentResolver.registerContentObserver(Uri.parse("content://media/external"), true, it)
         }
     }

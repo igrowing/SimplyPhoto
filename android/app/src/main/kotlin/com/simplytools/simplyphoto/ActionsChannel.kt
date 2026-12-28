@@ -8,7 +8,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
@@ -73,7 +72,6 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             }
             "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
             "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
-            "androidVersion" -> answer { Build.VERSION.SDK_INT }
             "view" -> answer { view(Uri.parse(call.arguments as String)) }
             "hasFileManager" -> answer { hasFileManager() }
             "openFolder" -> answer {
@@ -159,9 +157,7 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
         return Intent(Intent.ACTION_VIEW).setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR)
     }
 
-    /** The "Files" app of Android 9 ends with an error when it is asked for a folder. */
-    private fun hasFileManager() =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasOthers(folderView("primary", ""))
+    private fun hasFileManager() = hasOthers(folderView("primary", ""))
 
     /** False if no app can show the folder. */
     private fun openFolder(volume: String, path: String): Boolean {

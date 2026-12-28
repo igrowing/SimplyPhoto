@@ -66,7 +66,6 @@ class PinningChannel(private val activity: Activity, messenger: BinaryMessenger)
 
     /** Whether the phone is used with gestures instead of buttons: then nothing at its edges can be tapped. */
     private fun hasGestures(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         val insets = activity.window.decorView.rootWindowInsets ?: return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // The bars may be hidden now. Only a bar with buttons takes taps.
