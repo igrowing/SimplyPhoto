@@ -181,7 +181,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
             isFrequent ? texts.excludeFromFrequent : texts.moveToFrequent,
             only(AlbumCommand.setFrequent, () async {
               await _controller.setFrequent(selected, isFrequent: !isFrequent);
-              _end();
+              _controller.clearSelection();
             }),
           ),
           _item(Icons.select_all, texts.selectAll, () async => _controller.selectAll()),
@@ -194,11 +194,6 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   /// What works for all selected albums.
   Set<AlbumCommand> get _commands => commandsFor([for (final album in _controller.selectedAlbums) album.id]);
-
-  /// Ends the selection after a command, if the user wants that (SEL-8). What takes the albums away [endsAlways].
-  void _end({bool endsAlways = false}) {
-    if (endsAlways || _controller.deselectsAfterAction) _controller.clearSelection();
-  }
 
   static List<PhotoFolder> _foldersOf(List<Album> albums) => [
     for (final album in albums)
@@ -216,7 +211,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     );
     if (chosen == null || !mounted) return;
     final isBegun = await widget.commands.transferAlbums(context, selected, chosen);
-    if (isBegun && mounted) _end(endsAlways: chosen == FolderTransfer.move);
+    if (isBegun && mounted) _controller.clearSelection();
   }
 
   /// Asks in which way the selected albums are hidden (COL-13, COL-23).

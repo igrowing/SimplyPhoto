@@ -264,9 +264,11 @@ void main() {
 
     await transfer('Cancel');
     expect(commands.calls, isEmpty);
-    await settings.setDeselectsAfterAction(value: false);
+    expect(controller.selectedCount, 2);
     await transfer('Copy');
-    expect((commands.calls.single, controller.selectedCount), ('copy albums Pets Friends', 2));
+    expect((commands.calls.single, controller.selectedCount), ('copy albums Pets Friends', 0));
+    await select(tester, 'Pets');
+    await select(tester, 'Friends');
     await transfer('Move');
     expect((commands.calls.last, controller.selectedCount), ('move albums Pets Friends', 0));
   });

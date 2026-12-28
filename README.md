@@ -99,7 +99,7 @@ use the editor you love. SimplyPhoto opens it for you.
 
 ## Miscelaneous
 
-- **Private by design** - Your photos are recognized, searched and sorted on your phone. The app goes online for two things only: map images while a map is open, and the street address of a photo whose details you open, **which you can switch off**. There is nothing else: no analytics, no crash reports sent behind your back.
+- **Private by design** - Your photos are recognized, searched and sorted on your phone. The app goes online for two things only: loading maps while a map is open, and looking up the street address of a photo whose details you open, **which you can switch off**. There is nothing else: no analytics, no tracking, no crash reports sent behind your back.
 
   Read it in plain words in the [privacy statement](PRIVACY.md).
 - **Open source** - SimplyPhoto is free, under the [MIT license](LICENSE). Look inside, learn from it, improve it. Ideas and bug reports are

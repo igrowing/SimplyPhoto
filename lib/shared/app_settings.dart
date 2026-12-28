@@ -40,11 +40,6 @@ class AppSettings extends ChangeNotifier {
       read(_libraryKey, (text) => settings._library = LibraryOptions.decode(text)),
       read(_albumsKey, (text) => settings._albums = AlbumChoices.decode(text)),
       read(
-        _deselectKey,
-        (text) =>
-            settings._deselectsAfterAction = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
-      ),
-      read(
         _addressesKey,
         (text) => settings._looksUpAddresses = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
       ),
@@ -69,7 +64,6 @@ class AppSettings extends ChangeNotifier {
   static const _gapKey = 'settings.photoGap';
   static const _libraryKey = 'settings.library';
   static const _albumsKey = 'settings.albums';
-  static const _deselectKey = 'settings.deselectAfterAction';
   static const _addressesKey = 'settings.lookUpAddresses';
   static const _recognizeKey = 'settings.recognizePhotos';
   static const _onlyChargingKey = 'settings.recognizeOnlyCharging';
@@ -161,16 +155,6 @@ class AppSettings extends ChangeNotifier {
   Future<void> setLibrary(LibraryOptions value) {
     _library = value;
     return _write(_libraryKey, value.encode());
-  }
-
-  /// Whether a command on selected photos ends the selection (SEL-8).
-  bool get deselectsAfterAction => _deselectsAfterAction;
-  bool _deselectsAfterAction = true;
-
-  /// Changes [deselectsAfterAction].
-  Future<void> setDeselectsAfterAction({required bool value}) {
-    _deselectsAfterAction = value;
-    return _write(_deselectKey, '$value');
   }
 
   /// Whether street and number are looked up (AUT-22).

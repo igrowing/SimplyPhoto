@@ -142,9 +142,6 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
   /// Order of "Other albums".
   AlbumOrder get order => _settings.albums.order;
 
-  /// Whether a selection ends after a command (SEL-8).
-  bool get deselectsAfterAction => _settings.deselectsAfterAction;
-
   /// Reads the albums and follows changes from then on.
   Future<void> load() async {
     _subscription = _photos.changes.listen((_) => unawaited(_read()));

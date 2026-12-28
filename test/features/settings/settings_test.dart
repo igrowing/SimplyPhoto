@@ -271,12 +271,6 @@ void main() {
     expect(find.text('No album is hidden.'), findsOneWidget);
   });
 
-  test('SEL-8 deselect after action is remembered', () async {
-    final before = settings.deselectsAfterAction;
-    await settings.setDeselectsAfterAction(value: !before);
-    expect((await AppSettings.load(store)).deselectsAfterAction, !before);
-  });
-
   testWidgets('AUT-22, AUT-24 addresses can be switched on and off, and deleted', (tester) async {
     photos.addresses[1] = 'Via Roma 12';
     await open(tester);

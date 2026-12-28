@@ -198,39 +198,29 @@ class _GalleryViewState extends State<GalleryView> {
     if (chosen == null || !mounted) return;
     await switch (chosen) {
       FolderTransfer.copy => _onSelection(widget.commands.copy),
-      FolderTransfer.move => _onSelection(widget.commands.move, endsAlways: true),
+      FolderTransfer.move => _onSelection(widget.commands.move),
     };
   }
 
-  /// Runs a command on the selected photos and then ends the selection, if the user wants that (SEL-8).
-  ///
-  /// What removes photos from here [endsAlways].
-  Future<void> _onSelection(
-    Future<bool> Function(BuildContext context, List<PhotoId> ids) command, {
-    bool endsAlways = false,
-  }) async {
+  /// Runs a command on the selected photos and then ends the selection, unless the user gave up (SEL-8).
+  Future<void> _onSelection(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) async {
     final isDone = await command(context, widget.controller.selectedPhotos);
-    if (isDone && mounted && (endsAlways || widget.settings.deselectsAfterAction)) widget.controller.clearSelection();
+    if (isDone && mounted) widget.controller.clearSelection();
   }
 
   ToolbarButton _selectionButton(
     IconData icon,
     String label,
-    Future<bool> Function(BuildContext context, List<PhotoId> ids) command, {
-    bool endsAlways = false,
-  }) => ToolbarButton(
-    icon: icon,
-    label: label,
-    onPressed: () => unawaited(_onSelection(command, endsAlways: endsAlways)),
-  );
+    Future<bool> Function(BuildContext context, List<PhotoId> ids) command,
+  ) => ToolbarButton(icon: icon, label: label, onPressed: () => unawaited(_onSelection(command)));
 
   /// The recycle bin has these commands only (ALB-8).
   List<ToolbarButton> _buildBinButtons(AppLocalizations texts) {
     final commands = widget.commands;
     if (widget.controller.isSelecting) {
       return [
-        _selectionButton(Icons.restore_from_trash_outlined, texts.restore, commands.restore, endsAlways: true),
-        _selectionButton(Icons.delete_forever_outlined, texts.deleteForGood, commands.erase, endsAlways: true),
+        _selectionButton(Icons.restore_from_trash_outlined, texts.restore, commands.restore),
+        _selectionButton(Icons.delete_forever_outlined, texts.deleteForGood, commands.erase),
       ];
     }
     return [
@@ -303,7 +293,7 @@ class _GalleryViewState extends State<GalleryView> {
       return [
         _selectionButton(Icons.share_outlined, texts.share, widget.commands.share),
         ToolbarButton(icon: copyOrMoveIcon, label: texts.copyOrMove, onPressed: () => unawaited(_copyOrMove())),
-        _selectionButton(Icons.delete_outline, texts.delete, widget.commands.delete, endsAlways: true),
+        _selectionButton(Icons.delete_outline, texts.delete, widget.commands.delete),
         ToolbarButton(
           picture: StarIcon(marks: marks),
           label: texts.favTags,

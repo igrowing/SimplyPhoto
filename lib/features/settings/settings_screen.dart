@@ -257,12 +257,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-              _Group(texts.groupProcessing),
-              SwitchListTile(
-                title: Text(texts.deselectAfterAction),
-                value: _settings.deselectsAfterAction,
-                onChanged: (value) => unawaited(_settings.setDeselectsAfterAction(value: value)),
-              ),
               _Group(texts.groupTagging),
               SwitchListTile(
                 title: Text(texts.recognizePhotos),

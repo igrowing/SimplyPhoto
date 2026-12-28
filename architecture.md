@@ -386,7 +386,7 @@ sequenceDiagram
     U->>P: delete, move, edit, ...
     Note over P: Does nothing while the app is pinned
     P->>A: pass on
-    A->>A: ask for a folder, a tag, a date, ...
+    A->>A: ask for a folder, a tag, a date,<br/>or whether to delete
     A->>T: begin
     T->>T: may files be changed? can these be written?
     T->>R: do the work, one photo after another
@@ -437,6 +437,10 @@ flowchart TB
 ### Recycle bin
 
 Deleting moves a photo into a recycle bin for 30 days.
+
+Every command that deletes something asks first, with `askWhether` in `lib/shared`: photos, albums, earlier entries of a
+text field, known addresses and problem reports. Tags have a dialog of their own with more choices. For an album the
+question is asked before `PhotoCommands.delete`, which then does not ask again about its photos.
 
 | Android | Bin | Cleaned by |
 | --- | --- | --- |

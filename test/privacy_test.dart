@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-/// Shows that the app has no way to the internet but the two of PRD-2: the map images and the address service.
+/// Shows that the app has no way to the internet but the two of PRD-2: the maps and the address service.
 void main() {
   Iterable<(String, String)> sources(String folder, String type) =>
       Directory(folder)

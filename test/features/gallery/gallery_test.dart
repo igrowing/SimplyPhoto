@@ -467,7 +467,7 @@ void main() {
     expect(controller.isSelecting, isFalse);
   });
 
-  testWidgets('SEL-7 the toolbar has the commands, SEL-8 a done command ends the selection if set so', (tester) async {
+  testWidgets('SEL-7 the toolbar has the commands, SEL-8 a done command ends the selection', (tester) async {
     final controller = await open(tester);
     Future<void> select() async {
       await tester.longPress(find.byKey(const ValueKey(2)));
@@ -480,16 +480,12 @@ void main() {
     await tester.tap(find.text('Share'));
     await tester.pumpAndSettle();
     expect(commands.calls, ['share 2 4']);
-    final ends = appSettings.deselectsAfterAction;
-    expect(controller.isSelecting, !ends);
-    controller.clearSelection();
-    await appSettings.setDeselectsAfterAction(value: !ends);
+    expect(controller.isSelecting, isFalse);
     await select();
     await tester.tap(find.text('Fav./Tags'));
     await tester.pumpAndSettle();
-    expect(controller.isSelecting, ends);
-    controller.clearSelection();
-    await appSettings.setDeselectsAfterAction(value: true);
+    expect(controller.isSelecting, isFalse);
+    // The user gave up.
     commands.answer = false;
     await select();
     await tester.longPress(find.text('Fav./Tags'));
@@ -521,25 +517,18 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('SEL-8 moving and deleting always end the selection, copying only if set so', (tester) async {
+  testWidgets('SEL-8 copying, moving and deleting end the selection', (tester) async {
     final controller = await open(tester);
-    await appSettings.setDeselectsAfterAction(value: false);
-    for (final (label, call, ends) in [
-      ('Copy', 'copy 2', false),
-      ('Move', 'move 2', true),
-      ('Delete', 'delete 2', true),
-    ]) {
-      if (!controller.isSelecting) {
-        await tester.longPress(find.byKey(const ValueKey(2)));
-        await tester.pumpAndSettle();
-      }
+    for (final (label, call) in [('Copy', 'copy 2'), ('Move', 'move 2'), ('Delete', 'delete 2')]) {
+      await tester.longPress(find.byKey(const ValueKey(2)));
+      await tester.pumpAndSettle();
       if (label != 'Delete') {
         await tester.tap(find.text('Copy/Move'));
         await tester.pumpAndSettle();
       }
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
-      expect((commands.calls.last, controller.isSelecting), (call, !ends));
+      expect((commands.calls.last, controller.isSelecting), (call, false));
     }
   });
 
