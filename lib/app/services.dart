@@ -180,7 +180,7 @@ class AppServices {
       settings: store,
       appSettings: settings,
       actions: const AndroidPhotoActions(),
-      openVideo: openSystemVideo,
+      openVideo: openAnyVideo,
       access: const AndroidAccessService(),
       updateLibrary: library.updater.update,
       accentColor: accent,

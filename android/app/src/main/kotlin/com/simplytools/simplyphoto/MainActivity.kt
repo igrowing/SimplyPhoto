@@ -13,6 +13,7 @@ abstract class LibraryActivity : FlutterActivity() {
     private var places: PlacesChannel? = null
     private var pinning: PinningChannel? = null
     private var requests: RequestsChannel? = null
+    private var mpeg: MpegChannel? = null
 
     /** The one that opened this screen anew, not the memory of an earlier one. */
     private var request: Intent? = null
@@ -32,6 +33,7 @@ abstract class LibraryActivity : FlutterActivity() {
         actions = ActionsChannel(this, messenger)
         places = PlacesChannel(this, messenger)
         pinning = PinningChannel(this, messenger)
+        mpeg = MpegChannel(applicationContext, messenger, flutterEngine.renderer)
         requests = RequestsChannel(this, messenger, isApp).also { channel -> request?.let(channel::receive) }
     }
 
@@ -46,6 +48,8 @@ abstract class LibraryActivity : FlutterActivity() {
         pinning = null
         requests?.dispose()
         requests = null
+        mpeg?.dispose()
+        mpeg = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

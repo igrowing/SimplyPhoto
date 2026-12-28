@@ -35,6 +35,14 @@ android {
         versionName = flutter.versionName
     }
 
+    // The decoder for old MPEG-1 videos. See docs/dependencies.md.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     signingConfigs {
         if (keyFile.exists()) {
             create("release") {

@@ -119,6 +119,7 @@ class _AboutScreenState extends State<AboutScreen> {
       (texts.creditModelEngine, 'Google', 'Apache 2.0', AboutLinks.liteRt),
       (texts.creditLabels, 'Google', 'CC BY 4.0', AboutLinks.openImages),
       (texts.creditVideo, 'Google', 'Apache 2.0', AboutLinks.media3),
+      (texts.creditOldVideo, 'Dominic Szablewski', 'MIT', AboutLinks.plMpeg),
       (texts.creditFlutter, 'Google', 'BSD 3-Clause', AboutLinks.flutter),
       (texts.creditIcons, 'Google', 'Apache 2.0', AboutLinks.materialIcons),
     ])

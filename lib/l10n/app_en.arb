@@ -1070,6 +1070,8 @@
   "@creditLabels": {"description": "What was made by others. Follows TinyCLIP, the model that recognizes what is in photos."},
   "creditVideo": "Media3, which plays videos",
   "@creditVideo": {"description": "What was made by others."},
+  "creditOldVideo": "PL_MPEG, which plays old MPEG-1 videos",
+  "@creditOldVideo": {"description": "What was made by others."},
   "creditFlutter": "Flutter, the framework of the app",
   "@creditFlutter": {"description": "What was made by others."},
   "creditIcons": "Material icons",

@@ -12,6 +12,7 @@ abstract final class AboutLinks {
   static final Uri liteRt = Uri.parse('https://github.com/google-ai-edge/LiteRT');
   static final Uri openImages = Uri.parse('https://storage.googleapis.com/openimages/web/index.html');
   static final Uri media3 = Uri.parse('https://github.com/androidx/media');
+  static final Uri plMpeg = Uri.parse('https://github.com/phoboslab/pl_mpeg');
   static final Uri flutter = Uri.parse('https://flutter.dev');
   static final Uri materialIcons = Uri.parse('https://fonts.google.com/icons');
   static final Uri googlePrivacy = Uri.parse('https://policies.google.com/privacy');

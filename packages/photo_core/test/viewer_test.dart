@@ -122,6 +122,7 @@ void main() {
 
   test('DET-4 compressions have a readable name', () {
     expect(['video/avc', 'audio/mp4a-latm', 'video/webm'].map(mediaFormatName), ['H.264', 'AAC', 'WEBM']);
+    expect(['video/mpeg1', 'audio/mpeg-l2'].map(mediaFormatName), ['MPEG-1', 'MP2']);
   });
 
   test('DET-4 the maker of a camera is not named twice', () {

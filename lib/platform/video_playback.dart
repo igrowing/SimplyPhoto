@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/platform/mpeg_playback.dart';
 import 'package:video_player/video_player.dart';
 
 /// Opens a video. Throws an [Exception] if it cannot be played (VID-6).
@@ -42,6 +43,10 @@ abstract interface class VideoPlayback implements Listenable {
   /// Ends playing and frees the player.
   Future<void> close();
 }
+
+/// Opens [video] with the decoder of the app if it is an MPEG-1 video, otherwise with the player of the system.
+Future<VideoPlayback> openAnyVideo(PhotoAddress video) async =>
+    await openMpegVideo(video) ?? await openSystemVideo(video);
 
 /// Opens [video] with the player of the system.
 Future<VideoPlayback> openSystemVideo(PhotoAddress video) async {

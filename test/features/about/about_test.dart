@@ -85,6 +85,7 @@ void main() {
       'Microsoft (MIT)',
       'LiteRT, which runs it: Google (Apache 2.0)',
       'Google (CC BY 4.0)',
+      'Dominic Szablewski (MIT)',
     ]) {
       expect(find.textContaining(credit), findsOneWidget, reason: credit);
     }
