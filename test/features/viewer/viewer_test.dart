@@ -349,6 +349,20 @@ void main() {
     expect(isToolbarShown(tester), isFalse);
   });
 
+  testWidgets('VIE-11 the toolbar stays while a command asks something, and hides 3 s later', (tester) async {
+    await open(tester);
+    final answered = Completer<void>();
+    commands.question = () => answered.future;
+    await tester.tap(find.text('Delete'));
+    await tester.pump(const Duration(seconds: 10));
+    expect(isToolbarShown(tester), isTrue);
+    answered.complete();
+    await tester.pump(const Duration(seconds: 2));
+    expect(isToolbarShown(tester), isTrue);
+    await tester.pump(const Duration(seconds: 2));
+    expect(isToolbarShown(tester), isFalse);
+  });
+
   testWidgets('VIE-11 the toolbar never hides if the user wants that', (tester) async {
     await settings.setToolbarDelay(null);
     await open(tester);

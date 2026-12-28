@@ -157,6 +157,14 @@ void main() {
     expect(actions.sharedText, shown);
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
+    expect(find.text('Delete this report?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(source.files, hasLength(greaterThan(1)));
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
     expect(find.text('No reports'), findsOneWidget);
     expect(source.files.keys, ['state.json']);
   });
@@ -284,6 +292,14 @@ void main() {
     // Switching off keeps them.
     expect(photos.addresses, isNotEmpty);
     await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete the known addresses?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(photos.addresses, isNotEmpty);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(photos.addresses, isEmpty);
   });

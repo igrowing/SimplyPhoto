@@ -13,6 +13,12 @@ import 'package:simplyphoto/shared/photo_toolbar.dart';
 import '../fakes.dart';
 import 'fake_services.dart';
 
+/// Answers the question of a delete command.
+Future<void> confirmDelete(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+}
+
 void main() {
   Future<void> start(
     WidgetTester tester, {
@@ -513,11 +519,36 @@ void main() {
       expect(find.text('1 selected'), findsNothing);
     });
 
-    testWidgets('OPS-8 delete needs no question, and Undo brings the photos back within 6 seconds', (tester) async {
+    testWidgets('OPS-8 delete asks first, and Cancel keeps photos and selection', (tester) async {
+      final photos = FakePhotos(9);
+      await start(tester, photos: photos);
+      await select(tester, [2, 3]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 2 photos?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(photos.commands, isEmpty);
+      expect(find.text('2 selected'), findsOneWidget);
+      await tester.tap(find.byTooltip('End selection'));
+      await tester.pumpAndSettle();
+      await tester.tap(photo(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(ViewerScreen), matching: find.text('Delete')));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 1 photo?'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(photos.commands, isEmpty);
+      expect(find.byType(ViewerScreen), findsOneWidget);
+    });
+
+    testWidgets('OPS-8 Undo brings deleted photos back within 6 seconds', (tester) async {
       final photos = FakePhotos(40);
       await start(tester, photos: photos);
       await select(tester, [2, 3]);
       await tester.tap(find.text('Delete'));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       expect(find.text('2 photos moved to the recycle bin'), findsOneWidget);
       expect(tabNamed('Albums'), findsOneWidget, reason: 'the selection is over');
@@ -530,6 +561,7 @@ void main() {
       expect(find.text('2 photos restored'), findsOneWidget);
       await select(tester, [4]);
       await tester.tap(find.text('Delete'));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 7));
       await tester.pumpAndSettle();
@@ -546,6 +578,7 @@ void main() {
 
       await select(tester, [1]);
       await tester.tap(find.text('Delete'));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       expect(actions.screenSaver, 'test://2', reason: 'another photo');
       photos.shownAddresses = {};
@@ -559,6 +592,7 @@ void main() {
       actions.screenSaver = 'test://4';
       await select(tester, [4]);
       await tester.tap(find.text('Delete'));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       expect(actions.screenSaver, isNull);
     });
@@ -573,6 +607,7 @@ void main() {
       await select(tester, [1, 2, 3]);
       photos.contents = [];
       await tester.tap(find.text('Delete'));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       expect(find.text('3 photos moved to the recycle bin'), findsOneWidget);
       await tester.tap(find.text('Undo'));
@@ -587,6 +622,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ViewerScreen), findsOneWidget);
       await tester.tap(find.descendant(of: find.byType(ViewerScreen), matching: find.text('Delete')));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       expect(find.byType(ViewerScreen), findsNothing);
       await tester.tap(find.text('Undo'));
@@ -608,6 +644,7 @@ void main() {
         await tester.pumpAndSettle();
         for (final number in [2, 3, 4]) {
           await tester.tap(find.descendant(of: find.byType(ViewerScreen), matching: find.text('Delete')));
+          await confirmDelete(tester);
           await tester.pumpAndSettle();
           expect(photos.commands.last, 'bin $number');
           expect(find.byType(SnackBar), findsWidgets);
@@ -620,6 +657,7 @@ void main() {
       await start(tester, photos: photos);
       await select(tester, [2, 3]);
       await tester.tap(find.text('Delete'));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       expect(find.text('DCIM/Camera/3.jpg'), findsOneWidget);
       expect(photos.commands, isEmpty);
@@ -1059,6 +1097,7 @@ void main() {
       await start(tester, photos: photos);
       await select(tester, [2]);
       await tester.tap(find.text('Delete'));
+      await confirmDelete(tester);
       await tester.pumpAndSettle();
       expect(find.text('1 photo moved to the recycle bin'), findsOneWidget);
       photos.beforeChange = () => Future<void>.delayed(const Duration(milliseconds: 1800));

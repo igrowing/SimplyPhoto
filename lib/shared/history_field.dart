@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_questions.dart';
 import 'package:simplyphoto/shared/input_histories.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 
@@ -18,7 +19,8 @@ Future<String?> showHistory(BuildContext context, InputHistories histories, Stri
     children: [
       StatefulBuilder(
         builder: (context, setState) {
-          Future<void> change(Future<void> Function() work) async {
+          Future<void> delete(Future<void> Function() work, {required String title, String? text}) async {
+            if (!await askWhether(context, title: title, action: texts.delete, text: text)) return;
             await work();
             history = await histories.of(name);
             if (!context.mounted) return;
@@ -36,14 +38,16 @@ Future<String?> showHistory(BuildContext context, InputHistories histories, Stri
                   trailing: IconButton(
                     icon: const Icon(Icons.close),
                     tooltip: texts.deleteEntry,
-                    onPressed: () => unawaited(change(() => histories.remove(name, value))),
+                    onPressed: () => unawaited(
+                      delete(() => histories.remove(name, value), title: texts.deleteEntryQuestion, text: value),
+                    ),
                   ),
                   onTap: () => Navigator.pop(context, value),
                 ),
               ListTile(
                 leading: const Icon(Icons.delete_sweep_outlined),
                 title: Text(texts.deleteAllEntries),
-                onTap: () => unawaited(change(() => histories.clear(name))),
+                onTap: () => unawaited(delete(() => histories.clear(name), title: texts.deleteAllEntriesQuestion)),
               ),
             ],
           );

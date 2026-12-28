@@ -598,6 +598,10 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     unawaited(command(context, [current.id]));
   }
 
+  /// A command that asks first. The toolbar waits for the answer, so that the next photo can be deleted at once.
+  void _delete(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) =>
+      _command((context, ids) => _controller.keepToolbarDuring(() => command(context, ids)));
+
   void _showInMap() => _command((context, ids) async {
     await widget.commands.showInMap(context, ids);
     return true;
@@ -1025,7 +1029,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     ToolbarButton(
       icon: Icons.delete_outline,
       label: texts.delete,
-      onPressed: _isStored ? () => _command(widget.commands.delete) : null,
+      onPressed: _isStored ? () => _delete(widget.commands.delete) : null,
     ),
     ToolbarButton(icon: Icons.more_vert, label: texts.more, onPressed: () => unawaited(_openMenu())),
   ];
@@ -1051,7 +1055,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     ToolbarButton(
       icon: Icons.delete_forever_outlined,
       label: texts.deleteForGood,
-      onPressed: () => _command(widget.commands.erase),
+      onPressed: () => _delete(widget.commands.erase),
     ),
   ];
 }

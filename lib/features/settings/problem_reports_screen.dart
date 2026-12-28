@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_questions.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/problem_reports.dart';
 
@@ -91,6 +92,13 @@ class ProblemReportScreen extends StatelessWidget {
 
   Future<void> _delete(BuildContext context) async {
     final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    final agreed = await askWhether(
+      context,
+      title: texts.deleteReportQuestion,
+      action: texts.delete,
+      text: texts.eraseText,
+    );
+    if (!agreed) return;
     final isDone = await problems.delete(report);
     if (!isDone) {
       messenger.showSnackBar(SnackBar(content: Text(texts.actionFailed)));

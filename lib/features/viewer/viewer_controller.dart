@@ -181,8 +181,24 @@ class ViewerController extends ChangeNotifier {
   /// The menu was opened: the toolbar stays three times as long (VIE-11).
   void menuOpened() => _restartToolbarTimer(times: 3);
 
+  /// Commands that are running and may ask the user something.
+  int _commands = 0;
+
+  /// Keeps the toolbar as it is during [command], which may ask the user something, and for the usual time after it.
+  Future<T> keepToolbarDuring<T>(Future<T> Function() command) async {
+    _commands++;
+    _toolbarTimer?.cancel();
+    try {
+      return await command();
+    } finally {
+      _commands--;
+      if (!_disposed) _restartToolbarTimer();
+    }
+  }
+
   void _restartToolbarTimer({int times = 1}) {
     _toolbarTimer?.cancel();
+    if (_commands > 0) return;
     final delay = _settings.toolbarDelay;
     if (!_isToolbarShown || delay == null || !_canHideToolbar) return;
     _toolbarTimer = Timer(delay * times, hideToolbar);

@@ -1048,11 +1048,15 @@ class FakeCommands implements PhotoCommands {
   final calls = <String>[];
   bool answer = true;
 
+  /// Asks the user before a command, if anything.
+  Future<void> Function()? question;
+
   @override
   bool isTelling = false;
 
   Future<bool> _call(String name, List<PhotoId> ids) async {
     calls.add('$name ${ids.map((id) => id.value).join(' ')}');
+    await question?.call();
     return answer;
   }
 

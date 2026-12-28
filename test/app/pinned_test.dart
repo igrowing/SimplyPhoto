@@ -297,6 +297,7 @@ void main() {
     await tester.longPress(find.byType(PhotoPreview).first);
     await tester.pumpAndSettle();
     await tap(tester, find.text('Delete'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
     expect(find.text('Undo'), findsOneWidget);
     await pin(tester);
     expect(find.text('Undo'), findsNothing);

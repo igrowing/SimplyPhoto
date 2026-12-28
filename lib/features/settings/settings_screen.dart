@@ -8,6 +8,7 @@ import 'package:simplyphoto/features/settings/camera_folders_screen.dart';
 import 'package:simplyphoto/features/settings/hidden_albums_screen.dart';
 import 'package:simplyphoto/features/settings/problem_reports_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_questions.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
@@ -110,6 +111,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _deleteAddresses() async {
     final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    final agreed = await askWhether(
+      context,
+      title: texts.deleteAddressesQuestion,
+      action: texts.delete,
+      text: texts.deleteAddressesText,
+    );
+    if (!agreed) return;
     await widget.photos.deleteAddresses();
     messenger.showSnackBar(SnackBar(content: Text(texts.addressesDeleted)));
     await _findAddresses();

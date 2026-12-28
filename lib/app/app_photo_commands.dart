@@ -14,6 +14,7 @@ import 'package:simplyphoto/features/tags/tag_picker_controller.dart';
 import 'package:simplyphoto/features/tags/tag_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
+import 'package:simplyphoto/shared/album_questions.dart';
 import 'package:simplyphoto/shared/copy_or_move.dart';
 import 'package:simplyphoto/shared/filter_text.dart';
 import 'package:simplyphoto/shared/folder_changes.dart';
@@ -529,6 +530,16 @@ class AppPhotoCommands implements PhotoCommands {
   Future<bool> delete(BuildContext context, List<PhotoId> ids, {AlbumRemoval? album}) async {
     if (ids.isEmpty) return false;
     final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    // Whoever deletes an album was asked about that (COL-12, ALB-10).
+    if (album == null) {
+      final agreed = await askWhether(
+        context,
+        title: texts.deletePhotosQuestion(ids.length),
+        action: texts.delete,
+        text: texts.deletePhotosText(ids.length),
+      );
+      if (!agreed || !context.mounted) return false;
+    }
     return _tasks.begin(
       context,
       ids,
