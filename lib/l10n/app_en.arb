@@ -1007,7 +1007,7 @@
   "@howToFilterText": {"description": "Tip on how to use the app. Names of buttons and menu items are those of the app."},
   "howToAlbums": "Albums",
   "@howToAlbums": {"description": "Heading of a tip on how to use the app."},
-  "howToAlbumsText": "Every folder with photos is an album. Tap ➕ New album to create one. It is a real folder in “Pictures” of the internal storage, which file managers often show as 0/Pictures. To fill it, select photos and tap 📂 Copy/Move. Long-press 👇 an album to select it, then tap others. Now tap 📂 Copy/Move or 🙈 Hide, or choose ⋮ More to rename or delete them or to move them to Frequently used. A moved album takes the albums inside it along.",
+  "howToAlbumsText": "Every folder with photos is an album. Tap ➕ New album to create one. It is a real folder in “Pictures” of the internal storage, which file managers often show as 0/Pictures. To fill it, select photos and tap 📂 Copy/Move. Long-press 👇 an album to select it, then tap others. Now tap 📂 Copy/Move or 🙈 Hide, or choose ⋮ More to rename or delete them or to move them to Frequently used, or to start a Slideshow of their photos. A moved album takes the albums inside it along.",
   "@howToAlbumsText": {"description": "Tip on how to use the app. Names of buttons and menu items are those of the app."},
   "howToMap": "Map",
   "@howToMap": {"description": "Heading of a tip on how to use the app."},

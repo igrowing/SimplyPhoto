@@ -345,6 +345,8 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
       commands: _commands,
       askForFiles: () => _access.askForFiles(_explainAllFiles),
       onHidden: () {},
+      // Albums cannot be selected here, so nothing asks for it.
+      onSlideshow: (_, _) async {},
       onSearch: () => unawaited(_search(tab)),
       onSettings: _openSettings,
       onAbout: _openAbout,

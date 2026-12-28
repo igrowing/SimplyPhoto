@@ -267,18 +267,28 @@ class AppPhotoViews implements PhotoViews {
           ),
         );
       case PhotoScreen.viewer:
-        final PhotoList list;
-        try {
-          list = await services.photos.photos(source, order ?? SortOrder.initial);
-        } on Exception catch (e, s) {
-          _log.severe('The photos could not be read', e, s);
-          if (context.mounted) _say(context, AppLocalizations.of(context).photosFailed);
-          return;
-        }
-        if (!context.mounted) return;
-        if (list.isEmpty) return _say(context, AppLocalizations.of(context).nothingToShow);
-        await openViewer(context, list, 0, source: source, order: order ?? SortOrder.initial, scope: Object());
+        await openFirst(context, source, order: order ?? SortOrder.initial);
     }
+  }
+
+  /// Opens the first photo of [source] in the viewer, or says that there is none.
+  Future<void> openFirst(
+    BuildContext context,
+    PhotoSource source, {
+    required SortOrder order,
+    bool isSlideshow = false,
+  }) async {
+    final PhotoList list;
+    try {
+      list = await services.photos.photos(source, order);
+    } on Exception catch (e, s) {
+      _log.severe('The photos could not be read', e, s);
+      if (context.mounted) _say(context, AppLocalizations.of(context).photosFailed);
+      return;
+    }
+    if (!context.mounted) return;
+    if (list.isEmpty) return _say(context, AppLocalizations.of(context).nothingToShow);
+    await openViewer(context, list, 0, source: source, order: order, scope: Object(), isSlideshow: isSlideshow);
   }
 
   @override

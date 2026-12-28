@@ -21,11 +21,13 @@ void main() {
   var mayChangeFiles = true;
   var hidden = 0;
   var searches = 0;
+  var slideshows = <(List<PhotoId>, SortOrder?)>[];
 
   setUp(() async {
     mayChangeFiles = true;
     hidden = 0;
     searches = 0;
+    slideshows = [];
     commands = FakeCommands();
     photos = FakePhotos(4)
       ..contents = [
@@ -64,6 +66,7 @@ void main() {
             openedBuilder: (context, album) => Text('photos of ${albumName(album, AppLocalizations.of(context))}'),
             askForFiles: () async => mayChangeFiles,
             onHidden: () => hidden++,
+            onSlideshow: (photos, order) async => slideshows.add((photos, order)),
             onSearch: () => searches++,
             onSettings: () {},
             onAbout: () {},
@@ -524,15 +527,41 @@ void main() {
     expect(controller.selectedCount, 2, reason: 'SEL-8');
   });
 
-  testWidgets('COL-12 without an album, or with the recycle bin, nothing can be shown on the map', (tester) async {
+  testWidgets('COL-12 the photos of the selected albums are shown in one slideshow, each once', (tester) async {
+    await open(tester);
+    await select(tester, 'Pets');
+    await choose(tester, 'Birds', 'Slideshow');
+    expect([for (final id in slideshows.single.$1) id.value], [1, 2, 3, 4]);
+    expect(slideshows.single.$2, isNull);
+    expect(controller.selectedCount, 2, reason: 'SEL-8');
+  });
+
+  testWidgets('COL-12, TAB-3 the slideshow of one saved album has the order of the album', (tester) async {
+    const order = SortOrder(SortField.name, descending: false);
+    const album = SavedAlbum(
+      id: SavedAlbumId(volume: 'primary', path: 'Pictures/Cats.spalbum'),
+      filter: PhotoFilter(words: 'cat'),
+      order: order,
+      created: 1,
+    );
+    photos
+      ..filtered = [2, 4]
+      ..saved = [(album, const PhotoGroup(images: 2, videos: 0, bytes: 1, cover: []))];
+    await open(tester);
+    await choose(tester, 'Cats', 'Slideshow');
+    expect([for (final id in slideshows.single.$1) id.value], [2, 4]);
+    expect(slideshows.single.$2, order);
+  });
+
+  testWidgets('COL-12 without an album, or with the recycle bin, there is no map and no slideshow', (tester) async {
     photos.bin[9] = 1;
     await open(tester);
-    expect(await active(tester, 'More', ['Show in map']), isEmpty);
+    expect(await active(tester, 'More', ['Slideshow', 'Show in map']), isEmpty);
     await select(tester, 'Everything');
-    expect(await active(tester, 'More', ['Show in map']), ['Show in map']);
+    expect(await active(tester, 'More', ['Slideshow', 'Show in map']), ['Slideshow', 'Show in map']);
     controller.selectAll();
     await tester.pumpAndSettle();
-    expect(await active(tester, 'More', ['Show in map']), isEmpty);
+    expect(await active(tester, 'More', ['Slideshow', 'Show in map']), isEmpty);
   });
 
   testWidgets('ALB-10 a saved album asks whether its content is deleted too', (tester) async {

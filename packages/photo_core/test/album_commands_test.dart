@@ -19,23 +19,35 @@ void main() {
       commandsFor([pets, FolderAlbumId(_at('Pictures/Friends'))]),
       {...AlbumCommand.values}..remove(AlbumCommand.rename),
     );
-    expect(commandsFor(const [fixed]), {AlbumCommand.showInMap});
-    expect(commandsFor([pets, fixed]), {AlbumCommand.showInMap});
+    expect(commandsFor(const [fixed]), {AlbumCommand.slideshow, AlbumCommand.showInMap});
+    expect(commandsFor([pets, fixed]), {AlbumCommand.slideshow, AlbumCommand.showInMap});
     expect(commandsFor(const [bin]), isEmpty);
     expect(commandsFor([pets, bin]), isEmpty);
-    expect(commandsFor(const [messenger]), {AlbumCommand.hide, AlbumCommand.setFrequent, AlbumCommand.showInMap});
+    expect(commandsFor(const [messenger]), {
+      AlbumCommand.hide,
+      AlbumCommand.setFrequent,
+      AlbumCommand.slideshow,
+      AlbumCommand.showInMap,
+    });
     expect(commandsFor(const [saved]), {
       AlbumCommand.rename,
       AlbumCommand.delete,
       AlbumCommand.setFrequent,
+      AlbumCommand.slideshow,
       AlbumCommand.showInMap,
     });
-    expect(commandsFor([pets, saved]), {AlbumCommand.delete, AlbumCommand.setFrequent, AlbumCommand.showInMap});
+    expect(commandsFor([pets, saved]), {
+      AlbumCommand.delete,
+      AlbumCommand.setFrequent,
+      AlbumCommand.slideshow,
+      AlbumCommand.showInMap,
+    });
     expect(commandsFor([standard]), {
       AlbumCommand.copy,
       AlbumCommand.hide,
       AlbumCommand.delete,
       AlbumCommand.setFrequent,
+      AlbumCommand.slideshow,
       AlbumCommand.showInMap,
     });
     expect(commandsFor([FolderAlbumId(_at(''))]), isNot(contains(AlbumCommand.copy)));

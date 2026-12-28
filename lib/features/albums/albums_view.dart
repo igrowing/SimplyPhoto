@@ -31,7 +31,7 @@ class AlbumsView extends StatefulWidget {
     required this.openedBuilder,
     required this.askForFiles,
     required this.onHidden,
-
+    required this.onSlideshow,
     required this.onSearch,
     required this.onSettings,
     required this.onAbout,
@@ -58,6 +58,9 @@ class AlbumsView extends StatefulWidget {
 
   /// Called after an album was hidden in the app.
   final VoidCallback onHidden;
+
+  /// Starts a slideshow of the photos of albums, in the order given or else in that of all albums.
+  final Future<void> Function(List<PhotoId> photos, SortOrder? order) onSlideshow;
 
   /// Opens the search.
   final VoidCallback onSearch;
@@ -188,6 +191,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
             }),
           ),
           _item(Icons.select_all, texts.selectAll, () async => _controller.selectAll()),
+          _item(Icons.play_arrow, texts.slideshow, only(AlbumCommand.slideshow, () => _startSlideshow(selected))),
           _item(Icons.location_on_outlined, texts.showInMap, only(AlbumCommand.showInMap, () => _showInMap(selected))),
           _item(Icons.settings_outlined, texts.settings, () async => widget.onSettings()),
           _item(Icons.help_outline, texts.about, () async => widget.onAbout()),
@@ -218,9 +222,9 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     if (isBegun && mounted) _controller.clearSelection();
   }
 
-  /// Shows the photos of all [albums] on one map. They stay selected (SEL-8).
-  Future<void> _showInMap(List<Album> albums) async {
-    // A photo can be in several of them.
+  /// The photos of all [albums], each once, as a photo can be in several of them. `null` if they cannot be read, which
+  /// the user is told.
+  Future<List<PhotoId>?> _photosIn(List<Album> albums) async {
     final ids = <PhotoId>{};
     try {
       for (final album in albums) {
@@ -229,9 +233,23 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     } on Exception catch (e, s) {
       _log.severe('The photos of the albums could not be read', e, s);
       if (mounted) _tell(AppLocalizations.of(context).photosFailed);
-      return;
+      return null;
     }
-    if (mounted) await widget.commands.showInMap(context, ids.toList());
+    return ids.toList();
+  }
+
+  /// Shows the photos of all [albums] on one map. They stay selected (SEL-8).
+  Future<void> _showInMap(List<Album> albums) async {
+    final photos = await _photosIn(albums);
+    if (photos != null && mounted) await widget.commands.showInMap(context, photos);
+  }
+
+  /// Shows the photos of all [albums] in one slideshow. They stay selected (SEL-8).
+  Future<void> _startSlideshow(List<Album> albums) async {
+    final photos = await _photosIn(albums);
+    if (photos == null || !mounted) return;
+    // A saved album has an order of its own (TAB-3).
+    await widget.onSlideshow(photos, albums.length == 1 ? albums.single.saved?.order : null);
   }
 
   /// Asks in which way the selected albums are hidden (COL-13, COL-23).

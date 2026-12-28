@@ -226,6 +226,12 @@ class _HomeState extends State<Home> {
     if (_results.of(tab).isEmpty) unawaited(_baseGallery(tab)?.reloadSettings() ?? Future<void>.value());
   }
 
+  /// A slideshow of [photos] of the Albums tab, without an [order] in that of its galleries (COL-12).
+  Future<void> _startSlideshow(List<PhotoId> photos, SortOrder? order) async {
+    final shown = order ?? await GalleryController.rememberedOrder(widget.services.settings, albumsSettingsKey);
+    if (mounted) await _views.openFirst(context, ChosenPhotos.of(photos), order: shown, isSlideshow: true);
+  }
+
   Future<SortOrder> _orderOf(MainTab tab) async =>
       _topGallery(tab)?.order ?? await GalleryController.rememberedOrder(widget.services.settings, _settingsKeyOf(tab));
 
@@ -392,6 +398,7 @@ class _HomeState extends State<Home> {
                 commands: _guardedCommands,
                 askForFiles: () => _access.askForFiles(_explainAllFiles),
                 onHidden: () => unawaited(_checkScreenSaver()),
+                onSlideshow: _startSlideshow,
                 onSearch: () => unawaited(_search(tab)),
                 onSettings: _openSettings,
                 onAbout: _openAbout,

@@ -1192,6 +1192,33 @@ void main() {
       expect(find.byType(AppBar), findsNothing);
     });
 
+    testWidgets('COL-12 a slideshow of an album has the order of the galleries there', (tester) async {
+      final photos = withPositions()..contents = [folderContent('Pictures/Pets', images: 3)];
+      const order = SortOrder(SortField.size, descending: true);
+      final memory = MemorySettings();
+      await memory.write('gallery.albums.order', order.encode());
+      await start(tester, photos: photos, memory: memory);
+      await tester.tap(tabNamed('Albums'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Pets'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Slideshow'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final viewer = tester.widget<ViewerScreen>(find.byType(ViewerScreen));
+      expect((viewer.isSlideshow, viewer.index, viewer.order), (true, 0, order));
+      expect(photos.sources.whereType<ChosenPhotos>().last.ids, [1, 2, 3, 4, 5, 6]);
+      // A touch ends the slideshow, and Back leads to the album, which is still selected.
+      await tester.tapAt(const Offset(200, 300));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(ViewerScreen), findsNothing);
+      expect(find.text('1 selected'), findsOneWidget);
+    });
+
     testWidgets('NAV-2 Back ends the selection and the search of a gallery on top first', (tester) async {
       await start(tester, photos: withPositions());
       await tester.tap(tabNamed('Map'));

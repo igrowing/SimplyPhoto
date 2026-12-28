@@ -15,9 +15,9 @@ photos never leave your phone unless you share them.
 
 ## Grab your [free APK copy](https://github.com/igrowing/SimplyPhoto/releases)
 
-**You need** a phone or tablet with **Android 10 or newer**. On nearly all of them the file whose name ends with
-`arm64-v8a.apk` is the right one. At the first start the app asks for access to your photos and files. It needs that to
-show, move, rename and edit them.
+**You need** a 64-bit phone or tablet with **Android 10 or newer**, as nearly all of them are. Download the `.apk` file and
+open it. At the first start the app asks for access to your photos and files. It needs that to show, move, rename and
+edit them.
 
 <p align="center">
   <img src="screenshots/phone/01-camera-light.png" alt="The gallery" width="24%">
@@ -67,7 +67,7 @@ show, move, rename and edit them.
 | **Sort** | Tap the button after 📍 *Map*, ⬇️ or ⬆️. Choose the same order again to reverse it |
 | **Look at a photo** | Tap it. Swipe sideways ↔️ for the next one, down ⬇️ for details. Swipe up ⬆️ to close the details, and once more to leave, or tap ⬅️. Double-tap 👆👆 to zoom, **twist two fingers 🔄 to turn** |
 | **Play a video** | Tap ▶️. Tap the picture to pause: now you can move the position bar, jump 10 seconds back or forward, or close the video |
-| **Start a slideshow** | Tap ▶️ *Slideshow*. Any touch stops it. How long each photo stays is in the *Settings* |
+| **Start a slideshow** | Tap ▶️ *Slideshow*. On the *Albums* tab select one or more albums and choose ⋮ *More* > ▶️ *Slideshow*. Any touch stops it. How long each photo stays is in the *Settings* |
 | **See when, where and how a photo was taken** | Swipe down ⬇️ on it. Long-press 👇 a value to copy it |
 | **Mark a favourite** | Tap the star ⭐. Long-press 👇 it to choose tags |
 | **Change title, date, place, tags or rating** | Open a photo, or select several, and choose ⋮ *More* > *Edit properties*. Only what you change is written. With several photos you can give all the same date, or shift all dates by the same time |
