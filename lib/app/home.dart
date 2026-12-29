@@ -435,8 +435,12 @@ class _HomeState extends State<Home> {
               MainTab.map => ValueListenableBuilder(
                 valueListenable: _tab,
                 // Every photo that has a position (COL-16). Nothing is loaded while the tabs move past it (COL-17).
-                builder: (context, resting, _) =>
-                    _views.buildMap(const FilteredPhotos(PhotoFilter()), isShown: resting == MainTab.map),
+                builder: (context, resting, _) => _views.buildMap(
+                  const FilteredPhotos(PhotoFilter()),
+                  isShown: resting == MainTab.map,
+                  // The same as the Back of the phone, which leads to Camera (MAP-31, TAB-5).
+                  onBack: () => unawaited(Navigator.of(context).maybePop()),
+                ),
               ),
             },
           ),

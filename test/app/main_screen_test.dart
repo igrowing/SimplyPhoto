@@ -1172,6 +1172,15 @@ void main() {
       expect(map.starts, 1);
     });
 
+    testWidgets('MAP-31 the arrow on the Map tab leads to Camera, as Back does', (tester) async {
+      await start(tester, photos: withPositions(), map: FakeMap());
+      await tester.tap(tabNamed('Map'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(currentTab(tester), 0);
+    });
+
     testWidgets('GAL-37 an arrow before "Photos on the map" returns to the map', (tester) async {
       final map = FakeMap();
       await start(tester, photos: withPositions(), map: map);

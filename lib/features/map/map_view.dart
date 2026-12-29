@@ -51,7 +51,7 @@ class MapView extends StatefulWidget {
   /// Whether the map is on the screen and at rest (COL-17).
   final bool isShown;
 
-  /// Leaves the map. `null` if it is a tab, which has nothing to go back to.
+  /// Leaves the map. `null` for no arrow.
   final VoidCallback? onBack;
 
   @override

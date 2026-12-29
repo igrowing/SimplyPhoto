@@ -226,7 +226,7 @@ class AppPhotoViews implements PhotoViews {
     ),
   );
 
-  /// The photo map (17.2). [onBack] leaves it, `null` if it is a tab.
+  /// The photo map (17.2). [onBack] leaves it.
   Widget buildMap(PhotoSource source, {bool isShown = true, VoidCallback? onBack}) => MapView(
     photos: services.photos,
     places: services.places,
