@@ -22,6 +22,7 @@ void main() {
   late FakeCommands commands;
   var mayChangeFiles = true;
   var canSwipe = true;
+  VoidCallback? hideOpened;
   var hidden = 0;
   var searches = 0;
   var slideshows = <(List<PhotoId>, SortOrder?)>[];
@@ -29,6 +30,7 @@ void main() {
   setUp(() async {
     mayChangeFiles = true;
     canSwipe = true;
+    hideOpened = null;
     hidden = 0;
     searches = 0;
     slideshows = [];
@@ -67,8 +69,10 @@ void main() {
             photos: photos,
             commands: commands,
             empty: const Text('no albums'),
-            openedBuilder: (context, album, {required isCurrent}) =>
-                Text('photos of ${albumName(album, AppLocalizations.of(context))}'),
+            openedBuilder: (context, album, {required isCurrent, required onHide}) {
+              if (isCurrent) hideOpened = onHide;
+              return Text('photos of ${albumName(album, AppLocalizations.of(context))}');
+            },
             canSwipe: () => canSwipe,
             askForFiles: () async => mayChangeFiles,
             onHidden: () => hidden++,
@@ -326,6 +330,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(photos.commands, ['hide Pictures/Pets']);
     expect([for (final folder in settings.albums.hiddenFromAll) (folder.path, folder.count)], [('Pictures/Pets', 5)]);
+  });
+
+  group('COL-27 Hide in the menu of an opened album', () {
+    Future<void> hide(WidgetTester tester, String way) async {
+      hideOpened?.call();
+      await tester.pumpAndSettle();
+      await tap(tester, find.widgetWithText(ListTile, way));
+    }
+
+    testWidgets('hides it like the button, returns to the tiles with one message, and can be undone', (tester) async {
+      await open(tester);
+      await tap(tester, tileOf('Pets'));
+      await hide(tester, 'Cancel');
+      expect(controller.opened?.name, 'Pets');
+      await hide(tester, 'Hide');
+      expect((controller.opened, hidden), (null, 1));
+      expect(tileOf('Pets'), findsNothing);
+      expect(find.textContaining('“Pets” is hidden'), findsOneWidget);
+      expect(find.textContaining('The album is gone'), findsNothing);
+      await tap(tester, find.text('Undo'));
+      expect(tileOf('Pets'), findsOneWidget);
+      expect(controller.opened, isNull);
+    });
+
+    testWidgets('hides it from all apps after the question', (tester) async {
+      await open(tester);
+      await tap(tester, tileOf('Pets'));
+      await hide(tester, 'Hide from all apps');
+      expect(find.textContaining('hidden with it: Birds'), findsOneWidget);
+      await tap(tester, find.widgetWithText(FilledButton, 'Hide'));
+      expect(photos.commands, ['hide Pictures/Pets']);
+      expect(controller.opened, isNull);
+      expect(find.textContaining('The album is gone'), findsNothing);
+    });
+
+    testWidgets('leaves it open if that fails', (tester) async {
+      await open(tester);
+      photos.refusal = const FolderException(FolderProblem.failed);
+      await tap(tester, tileOf('Friends'));
+      await hide(tester, 'Hide from all apps');
+      await tap(tester, find.widgetWithText(FilledButton, 'Hide'));
+      expect(find.text('The folder could not be changed.'), findsOneWidget);
+      expect(controller.opened?.name, 'Friends');
+      // The next time that an album vanishes by itself, the user is told.
+      photos
+        ..contents = photos.contents.sublist(1)
+        ..changed.add(null);
+      await tester.pumpAndSettle();
+      expect(controller.opened, isNull);
+    });
+
+    testWidgets('PEO-23 works for the album of a person', (tester) async {
+      photos.people.persons = [fakePerson(1, name: 'Ann', count: 12)];
+      await open(tester, size: const Size(400, 2400));
+      await tap(tester, tileOf('Ann'));
+      await hide(tester, 'Hide');
+      expect(photos.people.calls, [('hide', '1')]);
+      expect(controller.opened, isNull);
+      expect(find.textContaining('“Ann” is hidden'), findsOneWidget);
+    });
+
+    testWidgets('COL-14 is not possible for the albums of the app, and follows a swipe', (tester) async {
+      await open(tester);
+      await tap(tester, find.text('Everything'));
+      expect(hideOpened, isNull);
+      await tester.fling(find.byType(AlbumPager), const Offset(-200, 0), 1000);
+      await tester.pumpAndSettle();
+      await hide(tester, 'Hide');
+      expect(find.textContaining('“Pets” is hidden'), findsOneWidget);
+    });
   });
 
   testWidgets('COL-23 a folder the system does not let hide is in no list', (tester) async {

@@ -35,6 +35,8 @@ class GalleryView extends StatefulWidget {
     required this.onFilter,
     required this.onSettings,
     required this.onAbout,
+    this.isAlbum = false,
+    this.onHideAlbum,
     this.isPicking = false,
     super.key,
   });
@@ -77,6 +79,12 @@ class GalleryView extends StatefulWidget {
 
   /// Shown if there are no photos and none are being read.
   final Widget empty;
+
+  /// Whether it shows an opened album, whose menu can hide it (COL-27).
+  final bool isAlbum;
+
+  /// Hides the opened album, `null` if that is not possible.
+  final VoidCallback? onHideAlbum;
 
   /// Whether a photo is chosen here, and nothing else is done with it.
   final bool isPicking;
@@ -287,8 +295,16 @@ class _GalleryViewState extends State<GalleryView> {
           ],
           item(Icons.sell_outlined, texts.setTags, () => unawaited(_onSelection(commands.setTags))),
           item(Icons.edit_note, texts.editProperties, () => unawaited(_onSelection(commands.editProperties))),
-        ] else
+        ] else ...[
           item(Icons.grid_view, texts.columns, () => unawaited(_chooseColumns())),
+          if (widget.isAlbum)
+            MenuChoice<VoidCallback>(
+              icon: Icons.visibility_off_outlined,
+              text: texts.hideAlbum,
+              value: widget.onHideAlbum,
+              isEnabled: widget.onHideAlbum != null,
+            ),
+        ],
         item(Icons.settings_outlined, texts.settings, widget.onSettings),
         item(Icons.help_outline, texts.about, widget.onAbout),
       ],

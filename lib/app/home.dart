@@ -406,7 +406,7 @@ class _HomeState extends State<Home> {
                 onAbout: _openAbout,
                 // Selected photos would be lost (TAB-6).
                 canSwipe: () => !(_albumGallery?.isSelecting ?? false),
-                openedBuilder: (context, album, {required isCurrent}) => OpenedAlbum(
+                openedBuilder: (context, album, {required isCurrent, required onHide}) => OpenedAlbum(
                   // A saved album may be replaced by another one of the same name.
                   key: ValueKey((album.id.key, album.saved?.filter, album.saved?.order)),
                   album: album,
@@ -429,6 +429,8 @@ class _HomeState extends State<Home> {
                     onSearch: () => unawaited(_search(tab)),
                     onFilter: () => unawaited(_filter(tab)),
                     empty: empty,
+                    isAlbum: true,
+                    onHideAlbum: onHide,
                   ),
                 ),
                 empty: ListenableBuilder(

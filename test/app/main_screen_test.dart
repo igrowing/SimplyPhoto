@@ -215,6 +215,49 @@ void main() {
     },
   );
 
+  testWidgets('COL-27 only the menu of an opened album can hide it', (tester) async {
+    final photos = FakePhotos(40)..contents = [folderContent('Pictures/Pets', images: 40)];
+    await start(tester, photos: photos);
+    final item = find.widgetWithText(ListTile, 'Hide album');
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> closeMenu() async {
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+    }
+
+    final more = find.widgetWithText(ToolbarButton, 'More').hitTestable();
+    await tap(more);
+    expect(find.text('Columns'), findsOneWidget);
+    expect(item, findsNothing);
+    await closeMenu();
+    await tap(tabNamed('Albums'));
+    // It is there, but inactive, for an album of the app (COL-14).
+    await tap(find.widgetWithText(AlbumTile, 'All photos'));
+    await tap(more);
+    expect(tester.widget<ListTile>(item).enabled, isFalse);
+    await closeMenu();
+    await tap(find.byTooltip('Back'));
+    await tap(find.widgetWithText(AlbumTile, 'Pets'));
+    // While selecting, the commands are for the photos.
+    await tester.longPress(find.bySemanticsLabel(RegExp('^Photo 2 of')).hitTestable());
+    await tester.pumpAndSettle();
+    await tap(more);
+    expect(item, findsNothing);
+    await closeMenu();
+    await tap(find.byTooltip('End selection'));
+    await tap(more);
+    await tap(item);
+    await tap(find.widgetWithText(ListTile, 'Hide'));
+    expect(find.textContaining('“Pets” is hidden'), findsOneWidget);
+    expect(tabNamed('Albums'), findsOneWidget);
+    expect(find.widgetWithText(AlbumTile, 'Pets'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('VIE-29 the screen saver loses its photo when the album is hidden', (tester) async {
     final photos = FakePhotos(4)..contents = [folderContent('Pictures/Pets', images: 4)];
     final actions = FakeActions()..screenSaver = 'test://1';

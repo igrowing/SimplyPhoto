@@ -24,6 +24,15 @@ import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
 
+/// Builds the photos of the opened [album], or of one beside it. `onHide` asks how the album is hidden, `null` if it
+/// cannot be.
+typedef OpenedAlbumBuilder = Widget Function(
+  BuildContext context,
+  Album album, {
+  required bool isCurrent,
+  required VoidCallback? onHide,
+});
+
 /// The Albums tab: the tiles, and in their place the photos of the opened album (3.4).
 class AlbumsView extends StatefulWidget {
   /// Creates the tab.
@@ -56,7 +65,7 @@ class AlbumsView extends StatefulWidget {
   final Widget empty;
 
   /// Builds the photos of an album.
-  final AlbumBuilder openedBuilder;
+  final OpenedAlbumBuilder openedBuilder;
 
   /// Whether a swipe over the opened album leads to the next one now (COL-26).
   final bool Function() canSwipe;
@@ -95,6 +104,9 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
   /// Place of the tile the album was opened from.
   Rect _origin = Rect.zero;
   AlbumId? _originAlbum;
+
+  /// Whether albums are being hidden here. The user knows then why the opened one is gone.
+  bool _isHiding = false;
 
   AlbumsController get _controller => widget.controller;
 
@@ -147,7 +159,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   void _tellGone() {
     // The user who just emptied the album knows it, and may want to undo that.
-    if (mounted && !widget.commands.isTelling) _tell(AppLocalizations.of(context).albumGone);
+    if (mounted && !_isHiding && !widget.commands.isTelling) _tell(AppLocalizations.of(context).albumGone);
   }
 
   void _onTap(BuildContext tile, Album album) {
@@ -269,11 +281,13 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     await widget.onSlideshow(photos, albums.length == 1 ? albums.single.saved?.order : null);
   }
 
-  /// Asks in which way the selected albums are hidden (COL-13, COL-23).
-  Future<void> _chooseHiding() async {
+  static bool _canHide(Set<AlbumCommand> commands) =>
+      commands.contains(AlbumCommand.hide) || commands.contains(AlbumCommand.hideFromAll);
+
+  /// Asks in which way [albums] are hidden (COL-13, COL-23).
+  Future<void> _chooseHiding(List<Album> albums) async {
     final texts = AppLocalizations.of(context);
-    final commands = _commands;
-    final selected = _controller.selectedAlbums;
+    final commands = commandsFor([for (final album in albums) album.id]);
     await _run(
       await showMenuSheet<AsyncCallback>(
         context,
@@ -281,13 +295,13 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
           MenuChoice<AsyncCallback>(
             icon: Icons.visibility_off_outlined,
             text: texts.hide,
-            value: () => _hide(selected),
+            value: () => _hide(albums),
             isEnabled: commands.contains(AlbumCommand.hide),
           ),
           MenuChoice<AsyncCallback>(
             icon: Icons.phonelink_erase_outlined,
             text: texts.hideFromAll,
-            value: () => _hideFromAll(selected),
+            value: () => _hideFromAll(albums),
             isEnabled: commands.contains(AlbumCommand.hideFromAll),
           ),
           MenuChoice<AsyncCallback>(icon: Icons.close, text: texts.cancel, value: null),
@@ -518,8 +532,11 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
       }
     }
 
-    if (!await set(isHidden: true)) return;
-    _controller.clearSelection();
+    _isHiding = true;
+    final isHidden = await set(isHidden: true);
+    _isHiding = false;
+    if (!isHidden) return;
+    _leaveHidden(albums);
     widget.onHidden();
     messenger
       ..hideCurrentSnackBar()
@@ -538,10 +555,21 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     final folders = _foldersOf(albums);
     final below = [for (final album in _controller.albumsBelow(folders)) albumName(album, texts)];
     if (!await askToHideFromAll(context, below: below) || !mounted || !await _mayChangeFiles()) return;
-    for (final folder in folders) {
-      await _controller.changes.hideFromAll(folder);
+    _isHiding = true;
+    try {
+      for (final folder in folders) {
+        await _controller.changes.hideFromAll(folder);
+      }
+    } finally {
+      _isHiding = false;
     }
+    _leaveHidden(albums);
+  }
+
+  /// [albums] are hidden: they are no longer selected, and an opened one makes room for the tiles (COL-27).
+  void _leaveHidden(List<Album> albums) {
     _controller.clearSelection();
+    if (albums.any((album) => album.id == _controller.opened?.id)) _controller.close();
   }
 
   /// Deletes albums after one question for all folders, and one for each saved album (COL-12, ALB-10).
@@ -634,9 +662,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
         ToolbarButton(
           icon: Icons.visibility_off_outlined,
           label: texts.hide,
-          onPressed: commands.contains(AlbumCommand.hide) || commands.contains(AlbumCommand.hideFromAll)
-              ? () => unawaited(_chooseHiding())
-              : null,
+          onPressed: _canHide(commands) ? () => unawaited(_chooseHiding(_controller.selectedAlbums)) : null,
         ),
       ],
       if (!_controller.isPicking)
@@ -693,7 +719,12 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
         besideOf: _controller.besideOpened,
         canSwipe: widget.canSwipe,
         onMove: _controller.open,
-        builder: widget.openedBuilder,
+        builder: (context, album, {required isCurrent}) => widget.openedBuilder(
+          context,
+          album,
+          isCurrent: isCurrent,
+          onHide: _canHide(commandsFor([album.id])) ? () => unawaited(_chooseHiding([album])) : null,
+        ),
       ),
     );
     final isStill = MediaQuery.disableAnimationsOf(context);
