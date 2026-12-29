@@ -1209,7 +1209,7 @@ void main() {
       await start(tester, photos: photos, memory: memory);
       await tester.tap(tabNamed('Albums'));
       await tester.pumpAndSettle();
-      await tester.longPress(find.text('Pets'));
+      await tester.longPress(find.widgetWithText(AlbumTile, 'Pets'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
