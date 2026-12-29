@@ -79,7 +79,33 @@ void main() {
     expect(currentTab(tester), MainTab.albums.index);
   });
 
-  testWidgets('TAB-5 Back on another tab goes to Camera, on Camera it may leave the app', (tester) async {
+  testWidgets('TAB-5 Back leads to the tab the user came from, one after the other', (tester) async {
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    await start(tester);
+    await swipe(tester, -400);
+    await swipe(tester, -400);
+    expect(currentTab(tester), MainTab.map.index);
+    await back();
+    expect(currentTab(tester), MainTab.albums.index);
+    await back();
+    expect(currentTab(tester), MainTab.camera.index);
+    expect(tester.widget<PopScope<void>>(find.byType(PopScope<void>)).canPop, isTrue);
+    // Also in the other direction, and nobody goes around in circles.
+    for (final tab in ['Map', 'Albums', 'Map', 'Albums']) {
+      await tester.tap(tabNamed(tab));
+      await tester.pumpAndSettle();
+    }
+    await back();
+    expect(currentTab(tester), MainTab.map.index);
+    await back();
+    expect(currentTab(tester), MainTab.camera.index);
+  });
+
+  testWidgets('TAB-5 Back on a tab opened from Camera goes to Camera, on Camera it may leave the app', (tester) async {
     await start(tester);
     await tester.tap(tabNamed('Map'));
     await tester.pumpAndSettle();
@@ -1197,13 +1223,15 @@ void main() {
       expect(map.starts, 1);
     });
 
-    testWidgets('MAP-31 the arrow on the Map tab leads to Camera, as Back does', (tester) async {
+    testWidgets('MAP-31 the arrow on the Map tab leads to the tab before, as Back does', (tester) async {
       await start(tester, photos: withPositions(), map: FakeMap());
+      await tester.tap(tabNamed('Albums'));
+      await tester.pumpAndSettle();
       await tester.tap(tabNamed('Map'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
-      expect(currentTab(tester), 0);
+      expect(currentTab(tester), MainTab.albums.index);
     });
 
     testWidgets('GAL-37 an arrow before "Photos on the map" returns to the map', (tester) async {

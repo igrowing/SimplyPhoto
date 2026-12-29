@@ -441,7 +441,7 @@ class _HomeState extends State<Home> {
                 builder: (context, resting, _) => _views.buildMap(
                   const FilteredPhotos(PhotoFilter()),
                   isShown: resting == MainTab.map,
-                  // The same as the Back of the phone, which leads to Camera (MAP-31, TAB-5).
+                  // The same as the Back of the phone, which leads to the tab before (MAP-31, TAB-5).
                   onBack: () => unawaited(Navigator.of(context).maybePop()),
                 ),
               ),

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:simplyphoto/app/kept_tab.dart';
+import 'package:simplyphoto/app/tab_trail.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
 import 'package:simplyphoto/shared/top_line.dart';
@@ -92,11 +93,14 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
   /// The tabs shown. There is no map while the app is pinned (TAB-8).
   List<MainTab> _shown = MainTab.values;
   late TabController _tabs = _createTabs(0);
+  final _trail = TabTrail(MainTab.camera);
 
   TabController _createTabs(int index) {
     final tabs = TabController(length: _shown.length, initialIndex: index, vsync: this);
     tabs.animation?.addListener(_followRest);
-    return tabs..addListener(_followRest);
+    return tabs
+      ..addListener(_followRest)
+      ..addListener(() => _trail.visit(_shown[tabs.index]));
   }
 
   @override
@@ -107,6 +111,8 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
     final (old, tab) = (_tabs, _tab);
     _shown = shown;
     _tabs = _createTabs(shown.contains(tab) ? shown.indexOf(tab) : 0);
+    MainTab.values.where((tab) => !shown.contains(tab)).forEach(_trail.forget);
+    _trail.visit(_tab);
     // The widgets below still listen to the old one now.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       old.dispose();
@@ -141,7 +147,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
         return PopScope<void>(
           canPop: _tab == MainTab.camera && selection == null && heading == null,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && !_leave()) _tabs.animateTo(_shown.indexOf(MainTab.camera));
+            if (!didPop && !_leave()) _tabs.animateTo(_shown.indexOf(_trail.previous ?? MainTab.camera));
           },
           child: Scaffold(
             // The keyboard is only used on the map, which it covers instead of moving it.

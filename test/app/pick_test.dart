@@ -120,6 +120,22 @@ void main() {
     expect(requests.answers, isEmpty);
   });
 
+  testWidgets('TAB-5 Back leads to the tab before, and gives up only in the first one', (tester) async {
+    await start(tester, const PickPosition(null));
+    for (final tab in ['Camera', 'Albums']) {
+      await tap(tester, find.text(tab));
+    }
+    final tabs = tester.widget<TabBar>(find.byType(TabBar)).controller;
+    for (final index in [1, 0]) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect((tabs?.index, requests.cancelled), (index, 0));
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(requests.cancelled, 1);
+  });
+
   testWidgets('NAV-2, GAL-33 Back at the bottom and Cancel give up', (tester) async {
     await start(tester, const PickPhotos());
     await tap(tester, find.text('Albums'));

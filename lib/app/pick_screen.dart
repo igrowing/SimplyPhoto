@@ -18,6 +18,7 @@ import 'package:simplyphoto/app/result_layers.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/app/side_screens.dart';
 import 'package:simplyphoto/app/tab_results.dart';
+import 'package:simplyphoto/app/tab_trail.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
@@ -145,6 +146,7 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
   );
 
   MainTab get _tab => _shown[_tabs.index];
+  late final _trail = TabTrail(_shown.first);
 
   String get _searchKey => 'gallery.$_settingsKey.search';
 
@@ -152,6 +154,7 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: () => unawaited(_access.refresh()));
+    _tabs.addListener(() => _trail.visit(_tab));
     unawaited(_camera.load());
     unawaited(_albums.load());
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
@@ -273,7 +276,7 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
       return;
     }
     if (tab == MainTab.albums && (_albums.close() || _albums.endSearch() || _albums.closeSection())) return;
-    if (_tabs.index != 0) return _tabs.animateTo(0);
+    if (_trail.previous case final previous?) return _tabs.animateTo(_shown.indexOf(previous));
     unawaited(widget.services.requests.cancel());
   }
 
