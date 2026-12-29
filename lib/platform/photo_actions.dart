@@ -48,6 +48,12 @@ abstract interface class PhotoActions {
   /// Keeps the screen on, or lets the system switch it off again.
   Future<void> keepScreenOn({required bool on});
 
+  /// The phone's volume for videos and music, from 0 to 1.
+  Future<double> volume();
+
+  /// Changes the [volume] (VID-11).
+  Future<void> setVolume(double volume);
+
   /// Shows or hides the status and navigation bars (VIE-11).
   Future<void> showSystemBars({required bool shown});
 
@@ -124,6 +130,13 @@ class AndroidPhotoActions implements PhotoActions {
 
   @override
   Future<void> keepScreenOn({required bool on}) => _channel.invokeMethod('keepScreenOn', on);
+
+  @override
+  Future<double> volume() async =>
+      await _channel.invokeMethod<double>('volume') ?? (throw PlatformException(code: 'empty'));
+
+  @override
+  Future<void> setVolume(double volume) => _channel.invokeMethod('setVolume', volume);
 
   @override
   Future<void> showSystemBars({required bool shown}) =>

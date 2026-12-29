@@ -337,6 +337,15 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<void> forgetLabels() async => forgotten++;
 
+  /// Where videos were stopped.
+  final stopped = <int, Duration?>{};
+
+  @override
+  Future<Duration?> stoppedAt(PhotoId id) async => stopped[id.value];
+
+  @override
+  Future<void> saveStoppedAt(PhotoId id, Duration? position) async => stopped[id.value] = position;
+
   /// Street addresses of photos.
   final addresses = <int, String>{};
 
@@ -1028,6 +1037,21 @@ class FakeActions implements PhotoActions {
   @override
   Future<void> keepScreenOn({required bool on}) async => calls.add('screen on $on');
 
+  /// The volume of the phone.
+  double loudness = 0.5;
+
+  /// Holds back the answer for as long as it is not completed.
+  Completer<void>? volumeAnswer;
+
+  @override
+  Future<double> volume() async {
+    await volumeAnswer?.future;
+    return loudness;
+  }
+
+  @override
+  Future<void> setVolume(double volume) async => loudness = volume;
+
   @override
   Future<void> showSystemBars({required bool shown}) =>
       SystemChrome.setEnabledSystemUIMode(shown ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
@@ -1457,6 +1481,11 @@ class FakeVideo extends ChangeNotifier implements VideoPlayback {
 
   @override
   Future<void> pause() async => calls.add('pause');
+
+  final speeds = <double>[];
+
+  @override
+  Future<void> setSpeed(double speed) async => speeds.add(speed);
 
   @override
   Future<void> seek(Duration position) async {

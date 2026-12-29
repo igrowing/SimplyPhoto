@@ -12,6 +12,7 @@ import 'package:simplyphoto/features/viewer/twist_hint.dart';
 import 'package:simplyphoto/features/viewer/video_controller.dart';
 import 'package:simplyphoto/features/viewer/video_layer.dart';
 import 'package:simplyphoto/features/viewer/viewer_controller.dart';
+import 'package:simplyphoto/features/viewer/volume_controller.dart';
 import 'package:simplyphoto/features/viewer/wallpaper_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/photo_actions.dart';
@@ -122,7 +123,7 @@ class ViewerScreen extends StatefulWidget {
 }
 
 /// What the fingers do now.
-enum _Drag { undecided, page, vertical, pan, twoFingers, ignored }
+enum _Drag { undecided, page, vertical, volume, pan, twoFingers, ignored }
 
 class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderStateMixin {
   static final _log = Logger('ViewerScreen');
@@ -143,6 +144,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     onEnded: _controller.videoFinished,
     onFailed: _onVideoFailed,
   );
+  late final VolumeController _volume = VolumeController(widget.actions);
   late final AppLifecycleListener _lifecycle;
   late final AnimationController _animation = AnimationController(vsync: this, duration: _movement);
   void Function(double progress)? _animate;
@@ -210,6 +212,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       _controller.startSlideshow(isAtNext: false);
       _playInSlideshow();
     }
+    _lookAtVideo();
     _waitForHint();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_shown case final shown?) widget.onShown(shown.id);
@@ -235,6 +238,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     _video
       ..removeListener(_onVideo)
       ..dispose();
+    _volume.dispose();
     _animation.dispose();
     _page.dispose();
     _lift.dispose();
@@ -268,6 +272,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       widget.onShown(current.id);
       _waitForHint();
       _playInSlideshow();
+      _lookAtVideo();
     }
     _shown = current;
     _shownIndex = _controller.index;
@@ -283,9 +288,18 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   void _playInSlideshow() {
     final current = _controller.current;
     if (_controller.isSlideshow && current != null && current.kind == PhotoKind.video) {
-      unawaited(_video.play(current.id));
+      unawaited(_video.play(current.id, isSlideshow: true));
     }
   }
+
+  /// The page of a video shows where it goes on (VID-13).
+  void _lookAtVideo() {
+    final current = _controller.current;
+    if (current != null && current.kind == PhotoKind.video) unawaited(_video.look(current.id));
+  }
+
+  /// Whether the video of this page is running, on which fingers do something else (VID-10, VID-11).
+  bool get _isPlaying => _video.state == VideoState.playing && _video.video == _controller.current?.id;
 
   void _onVideoFailed() {
     if (_controller.isSlideshow) return _controller.videoFinished();
@@ -476,7 +490,10 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
           ? _Drag.pan
           : whole.dx.abs() > whole.dy.abs()
           ? _Drag.page
+          : _isPlaying
+          ? _Drag.volume
           : _Drag.vertical;
+      if (_drag == _Drag.volume) unawaited(_volume.begin());
     }
     switch (_drag) {
       case _Drag.page:
@@ -484,6 +501,9 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         _page.value = _controller.canMove(step) ? moved.dx : moved.dx * 0.25;
       case _Drag.vertical:
         if (!_controller.isDetailsOpen) _lift.value = math.min(0, moved.dy);
+      case _Drag.volume:
+        // From silence to the loudest in a bit more than half of the screen.
+        if (_size.height > 0) _volume.move(-moved.dy / (_size.height * 0.6));
       case _Drag.pan:
         _view.value = _allowed(
           zoom: _startView.zoom,
@@ -534,6 +554,8 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
             ? swipeOf(dx: whole.dx, dy: whole.dy, duration: _upTime - _downTime, width: _size.width)
             : ViewerSwipe.none;
         drag == _Drag.page ? _endPageDrag(swipe) : _endVerticalDrag(swipe);
+      case _Drag.volume:
+        _volume.end();
       case _Drag.pan:
         if (!isOver) return;
         final flight = details.velocity.pixelsPerSecond * 0.12;
@@ -573,6 +595,11 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     final current = _controller.current;
     if (current != null && _video.video == current.id && _video.toggle()) return _controller.hideToolbar();
     _controller.toggleToolbar();
+  }
+
+  void _onHold({required bool isHeld}) {
+    if (isHeld && _swallowsTap) return;
+    unawaited(_video.hold(isHeld: isHeld));
   }
 
   void _onDoubleTap() {
@@ -820,6 +847,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         ),
         FadeTransition(opacity: route, child: _buildPages(context)),
         _buildVideoControls(bottom: bottom),
+        VideoSigns(controller: _video, volume: _volume),
         _buildDetails(isWide: isWide),
         Align(
           alignment: AlignmentDirectional.topStart,
@@ -855,11 +883,19 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         if (_controller.canMove(1)) CustomSemanticsAction(label: texts.nextPhoto): () => _controller.move(1),
         if (_controller.canMove(-1)) CustomSemanticsAction(label: texts.previousPhoto): () => _controller.move(-1),
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _onTap,
-        onDoubleTapDown: (details) => _doubleTap = details.localPosition,
-        onDoubleTap: _onDoubleTap,
+      child: ListenableBuilder(
+        listenable: _video,
+        builder: (context, pages) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _onTap,
+          onDoubleTapDown: (details) => _doubleTap = details.localPosition,
+          onDoubleTap: _onDoubleTap,
+          // Only while a video plays, as a finger that rests on a photo may still become a swipe.
+          onLongPressStart: _isPlaying ? (_) => _onHold(isHeld: true) : null,
+          onLongPressEnd: _isPlaying ? (_) => _onHold(isHeld: false) : null,
+          onLongPressCancel: _isPlaying ? () => _onHold(isHeld: false) : null,
+          child: pages,
+        ),
         child: ClipRect(
           child: Stack(
             fit: StackFit.expand,
@@ -934,7 +970,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         bottom: bottom,
         onPlay: () {
           _controller.hideToolbar();
-          unawaited(_video.play(current.id));
+          unawaited(_video.play(current.id, isSlideshow: false));
         },
         onClose: () {
           unawaited(_video.stop());

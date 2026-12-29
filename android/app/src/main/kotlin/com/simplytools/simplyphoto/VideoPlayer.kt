@@ -9,6 +9,9 @@ interface VideoPlayer {
 
     fun pause()
 
+    /** Plays at [speed] times the usual speed. Voices keep their pitch. */
+    fun setSpeed(speed: Double)
+
     /** Moves to [position] in seconds. */
     fun seek(position: Double)
 

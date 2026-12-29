@@ -218,4 +218,10 @@ final _migrations = SqliteMigrations()
       // belongs to the person, so that "Undo" brings the choice back.
       await tx.execute('ALTER TABLE person ADD COLUMN main_face INTEGER');
     }),
+  )
+  ..add(
+    SqliteMigration(12, (tx) async {
+      // stopped_at: where a video goes on, in milliseconds, NULL for its beginning.
+      await tx.execute('ALTER TABLE photo ADD COLUMN stopped_at INTEGER');
+    }),
   );

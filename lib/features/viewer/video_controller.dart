@@ -53,6 +53,26 @@ class VideoController extends ChangeNotifier {
   VideoPlayback? get playback => _playback;
   VideoPlayback? _playback;
 
+  /// How fast the video plays while no finger holds on it (VID-9).
+  double get speed => _speed;
+  double _speed = videoSpeeds.first;
+
+  /// What the user chose. It holds for the next videos too, but not in a slideshow.
+  double _chosenSpeed = videoSpeeds.first;
+
+  /// Whether a finger holds on the video, which plays faster meanwhile (VID-10).
+  bool get isHeld => _isHeld;
+  bool _isHeld = false;
+
+  /// Where videos go on, as far as that was looked up (VID-13).
+  final _places = <PhotoId, Duration?>{};
+
+  /// Whether the place of the open video is remembered when it stops.
+  bool _isRemembered = false;
+
+  /// Where the video [id] goes on when it is played, `null` for its beginning.
+  Duration? placeOf(PhotoId id) => _places[id];
+
   /// What the page of [id] shows.
   VideoState stateOf(PhotoId id) => id == _video ? _state : VideoState.still;
 
@@ -61,18 +81,41 @@ class VideoController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Opens and plays [id] from the beginning.
-  Future<void> play(PhotoId id) async {
+  /// Finds out where the video [id] goes on, for its page.
+  Future<void> look(PhotoId id) async {
+    if (_places.containsKey(id)) return;
+    try {
+      final place = await _photos.stoppedAt(id);
+      // It may have been played meanwhile.
+      if (_disposed || _places.containsKey(id)) return;
+      _places[id] = place;
+      notifyListeners();
+    } on Exception catch (e, s) {
+      _log.warning('The place in a video is not known', e, s);
+    }
+  }
+
+  /// Opens and plays [id] from where it was stopped. In a slideshow it plays from its beginning at the usual speed.
+  Future<void> play(PhotoId id, {required bool isSlideshow}) async {
     await stop();
     final request = ++_request;
     _video = id;
     _set(VideoState.opening);
     VideoPlayback? opened;
     try {
+      if (!isSlideshow) await look(id);
       opened = await _open(await _photos.address(id));
       // Meanwhile the page was turned or the app left.
       if (_disposed || request != _request) return await opened.close();
       _playback = opened..addListener(_onChange);
+      _speed = isSlideshow ? videoSpeeds.first : _chosenSpeed;
+      if (_speed != videoSpeeds.first) await opened.setSpeed(_speed);
+      // Stopped meanwhile, which closed it.
+      if (request != _request) return;
+      final place = isSlideshow ? null : placeToResume(placeOf(id) ?? Duration.zero, length: opened.length);
+      if (place != null) await opened.seek(place);
+      if (request != _request) return;
+      _isRemembered = !isSlideshow;
       await opened.play();
       if (request == _request) _set(VideoState.playing);
     } on Exception catch (e, s) {
@@ -88,6 +131,8 @@ class VideoController extends ChangeNotifier {
     if (playback == null) return;
     if (playback.hasFailed) {
       _log.warning('A video broke off');
+      // Going on from there would fail again.
+      _isRemembered = false;
       unawaited(stop());
       onFailed();
     } else if (playback.isEnded && _state == VideoState.playing) {
@@ -108,6 +153,22 @@ class VideoController extends ChangeNotifier {
       unawaited(playback.play());
     }
     return true;
+  }
+
+  /// Chooses the next speed (VID-9).
+  Future<void> changeSpeed() async {
+    _speed = _chosenSpeed = nextVideoSpeed(_speed);
+    notifyListeners();
+    await _playback?.setSpeed(_speed);
+  }
+
+  /// Plays faster while a finger holds on the picture (VID-10). Does nothing unless the video is playing.
+  Future<void> hold({required bool isHeld}) async {
+    final playback = _playback;
+    if (playback == null || isHeld == _isHeld || isHeld && _state != VideoState.playing) return;
+    _isHeld = isHeld;
+    notifyListeners();
+    await playback.setSpeed(isHeld ? heldVideoSpeed(_speed) : _speed);
   }
 
   /// Moves by [step], not beyond the ends.
@@ -133,14 +194,32 @@ class VideoController extends ChangeNotifier {
   /// Returns to the still picture.
   Future<void> stop() async {
     _request++;
-    final playback = _playback;
+    final (playback, video) = (_playback, _video);
     _playback = null;
+    _isHeld = false;
+    final isRemembered = _isRemembered;
+    _isRemembered = false;
+    Future<void>? saved;
+    if (isRemembered && playback != null && video != null) {
+      final place = playback.isEnded ? null : placeToResume(playback.position, length: playback.length);
+      _places[video] = place;
+      saved = _save(video, place);
+    }
     if (_state != VideoState.still) {
       _video = null;
       _set(VideoState.still);
     }
     playback?.removeListener(_onChange);
     await playback?.close();
+    await saved;
+  }
+
+  Future<void> _save(PhotoId id, Duration? place) async {
+    try {
+      await _photos.saveStoppedAt(id, place);
+    } on Exception catch (e, s) {
+      _log.warning('The place in a video cannot be remembered', e, s);
+    }
   }
 
   @override

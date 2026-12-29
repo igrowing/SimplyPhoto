@@ -60,6 +60,7 @@
   "closeVideo": "動画を閉じる",
   "back10": "10秒戻る",
   "forward10": "10秒進む",
+  "videoSpeed": "再生速度",
   "position": "再生位置",
   "videoFailed": "この動画は再生できません。",
   "nextPhoto": "次の写真",

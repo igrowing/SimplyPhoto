@@ -464,6 +464,19 @@ class LibraryRepository implements PhotoRepository {
   );
 
   @override
+  Future<Duration?> stoppedAt(PhotoId id) async {
+    final row = await _db.getOptional('SELECT stopped_at FROM photo WHERE id = ?', [id.value]);
+    return switch (row?['stopped_at']) {
+      final int position => Duration(milliseconds: position),
+      _ => null,
+    };
+  }
+
+  @override
+  Future<void> saveStoppedAt(PhotoId id, Duration? position) =>
+      _db.execute('UPDATE photo SET stopped_at = ? WHERE id = ?', [position?.inMilliseconds, id.value]);
+
+  @override
   Future<void> forgetLabels() => _db.execute('UPDATE photo SET label_state = 0 WHERE label_state > 0');
 
   @override

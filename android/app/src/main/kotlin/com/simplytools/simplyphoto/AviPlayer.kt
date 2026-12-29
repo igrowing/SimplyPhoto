@@ -103,6 +103,8 @@ class AviPlayer(
 
     override fun pause() = player.pause()
 
+    override fun setSpeed(speed: Double) = player.setPlaybackSpeed(speed.toFloat())
+
     override fun seek(position: Double) = player.seekTo((position * 1000).toLong())
 
     private fun tell(hasFailed: Boolean = false) {

@@ -402,7 +402,8 @@ class LibraryUpdater {
       origin = CASE WHEN ?14 IS NULL THEN NULL ELSE coalesce(origin, ?14) END, expires = ?15,
       metadata_read = CASE WHEN modified = ?11 AND size IS ?7 THEN metadata_read ELSE 0 END,
       label_state = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN label_state ELSE 0 END,
-      face_state = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN face_state ELSE 0 END, modified = ?11''';
+      face_state = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN face_state ELSE 0 END,
+      stopped_at = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN stopped_at END, modified = ?11''';
 
   static const _upsertUnlisted = '''
     INSERT INTO photo (media_id, volume, path, folder, kind, size, modified, origin, expires, seen)

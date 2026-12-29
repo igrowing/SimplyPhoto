@@ -54,5 +54,6 @@ export 'package:photo_core/src/table_layout.dart';
 export 'package:photo_core/src/tags.dart';
 export 'package:photo_core/src/text_format.dart';
 export 'package:photo_core/src/typed_values.dart';
+export 'package:photo_core/src/video_rules.dart';
 export 'package:photo_core/src/view_geometry.dart';
 export 'package:photo_core/src/viewer_gestures.dart';

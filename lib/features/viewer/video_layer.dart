@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/viewer/video_controller.dart';
@@ -62,15 +63,24 @@ class VideoControls extends StatelessWidget {
       listenable: controller,
       builder: (context, _) => switch (controller.stateOf(id)) {
         VideoState.still => Center(
-          child: IconButton.filled(
-            tooltip: texts.play,
-            iconSize: 48,
-            style: IconButton.styleFrom(
-              backgroundColor: colors.surface.withValues(alpha: 0.8),
-              foregroundColor: colors.onSurface,
-            ),
-            onPressed: onPlay,
-            icon: const Icon(Icons.play_arrow),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              IconButton.filled(
+                tooltip: controller.placeOf(id) == null ? texts.play : texts.resume,
+                iconSize: 48,
+                style: IconButton.styleFrom(
+                  backgroundColor: colors.surface.withValues(alpha: 0.8),
+                  foregroundColor: colors.onSurface,
+                ),
+                onPressed: onPlay,
+                icon: const Icon(Icons.play_arrow),
+              ),
+              // Below the button, which stays in the middle (VID-13).
+              if (controller.placeOf(id) case final place?)
+                Positioned(top: 72, child: _Pill(child: Text(formatDuration(place)))),
+            ],
           ),
         ),
         VideoState.opening => const Center(child: CircularProgressIndicator()),
@@ -88,6 +98,87 @@ class VideoControls extends StatelessWidget {
       },
     );
   }
+}
+
+/// A small sign over the picture.
+class _Pill extends StatelessWidget {
+  const _Pill({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: ShapeDecoration(color: colors.surface.withValues(alpha: 0.8), shape: const StadiumBorder()),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: DefaultTextStyle(
+          style: TextStyle(color: colors.onSurface, fontFeatures: const [FontFeature.tabularFigures()]),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows at the top what a finger does to the playing video: the speed (VID-10) or the volume (VID-11).
+class VideoSigns extends StatelessWidget {
+  /// Creates the signs.
+  const VideoSigns({required this.controller, required this.volume, super.key});
+
+  /// Plays the video.
+  final VideoController controller;
+
+  /// The volume to show, `null` for none.
+  final ValueListenable<double?> volume;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ExcludeSemantics(
+      child: SafeArea(
+        // As the controls, the same in every language (NFR-16).
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([controller, volume]),
+                builder: (context, _) {
+                  final colors = Theme.of(context).colorScheme;
+                  if (volume.value case final volume?) {
+                    return _Pill(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 8,
+                        children: [
+                          Icon(volume == 0 ? Icons.volume_off : Icons.volume_up, size: 20, color: colors.onSurface),
+                          SizedBox(width: 120, child: LinearProgressIndicator(value: volume)),
+                        ],
+                      ),
+                    );
+                  }
+                  if (!controller.isHeld) return const SizedBox.shrink();
+                  return _Pill(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        Text(formatSpeed(heldVideoSpeed(controller.speed))),
+                        Icon(Icons.fast_forward, size: 20, color: colors.onSurface),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Controls extends StatelessWidget {
@@ -150,6 +241,17 @@ class _Controls extends StatelessWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
+                      Tooltip(
+                        message: texts.videoSpeed,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.onSurface,
+                            minimumSize: const Size(56, 48),
+                          ),
+                          onPressed: () => unawaited(controller.changeSpeed()),
+                          child: Text(formatSpeed(controller.speed), style: style.copyWith(fontSize: 18)),
+                        ),
+                      ),
                       IconButton(
                         tooltip: texts.back10,
                         onPressed: () => unawaited(controller.jump(-videoJump)),

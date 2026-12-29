@@ -102,10 +102,52 @@ void main() {
     expect((await details('a.jpg')).tags, ['favorite']);
   });
 
+  test('VID-13 the place in a video survives an update and a new name, but not another content', () async {
+    await addFiles({'a.mp4': List.filled(100, 1)});
+    final id = await idOf('a.mp4');
+    expect(await photos.stoppedAt(id), isNull);
+    await photos.saveStoppedAt(id, const Duration(milliseconds: 61500));
+    await addFiles({'b.jpg': _jpeg});
+    expect(await photos.stoppedAt(id), const Duration(milliseconds: 61500));
+    await photos.renamePhoto(id, 'c');
+    fillIndex();
+    await updater.update();
+    expect(await photos.stoppedAt(await idOf('c.mp4')), const Duration(milliseconds: 61500));
+    await addFiles({'c.mp4': List.filled(200, 2)});
+    expect(await photos.stoppedAt(await idOf('c.mp4')), isNull);
+    // A video of another app is not in the library.
+    await photos.saveStoppedAt(const PhotoId(-1), const Duration(seconds: 5));
+    expect(await photos.stoppedAt(const PhotoId(-1)), isNull);
+  });
+
+  /// Takes away what version 12 added.
+  void removeVersion12(sqlite.Database db) => db
+    ..execute('ALTER TABLE photo DROP COLUMN stopped_at')
+    ..execute('DELETE FROM _migrations WHERE id = 12');
+
+  test('VID-13 videos of 0.5.18 stay, and begin at their beginning', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion12(old);
+    old
+      ..execute(
+        'INSERT INTO photo (media_id, volume, path, folder, kind, modified, seen) '
+        "VALUES (1, 'primary', 'DCIM/a.mp4', 'DCIM', 1, 5, 1)",
+      )
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    expect((await upgraded.get('SELECT path, stopped_at FROM photo')).values, ['DCIM/a.mp4', null]);
+    await upgraded.close();
+  });
+
   /// Takes away what version 11 added.
-  void removeVersion11(sqlite.Database db) => db
-    ..execute('ALTER TABLE person DROP COLUMN main_face')
-    ..execute('DELETE FROM _migrations WHERE id = 11');
+  void removeVersion11(sqlite.Database db) {
+    removeVersion12(db);
+    db
+      ..execute('ALTER TABLE person DROP COLUMN main_face')
+      ..execute('DELETE FROM _migrations WHERE id = 11');
+  }
 
   test('PEO-24 persons of 0.5.13 stay, and the app chooses their faces', () async {
     final path = p.join(folder.path, 'old.db');

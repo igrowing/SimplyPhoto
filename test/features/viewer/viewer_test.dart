@@ -518,6 +518,173 @@ void main() {
     }
   });
 
+  Future<void> play(WidgetTester tester, {String button = 'Play'}) async {
+    await tester.tap(find.byTooltip(button));
+    await settle(tester);
+  }
+
+  testWidgets('VID-9 the speed is chosen while paused, and holds for the next video but not in a slideshow', (
+    tester,
+  ) async {
+    await open(tester, index: 2);
+    await play(tester);
+    expect(video.speeds, isEmpty);
+    await tester.tapAt(const Offset(200, 300));
+    await settle(tester);
+    await tester.tap(find.text('1x'));
+    await tester.pump();
+    await tester.tap(find.text('1.5x'));
+    await tester.pump();
+    expect(find.text('2x'), findsOneWidget);
+    expect(video.speeds, [1.5, 2]);
+    await drag(tester, const Offset(-120, 0));
+    await drag(tester, const Offset(120, 0));
+    await play(tester);
+    expect(video.speeds, [1.5, 2, 2]);
+    await drag(tester, const Offset(120, 0));
+    video.speeds.clear();
+    await tester.tapAt(const Offset(200, 300));
+    await settle(tester);
+    await tester.tap(find.text('More'));
+    await settle(tester);
+    await tester.tap(find.text('Slideshow'));
+    await settle(tester);
+    expect([shown.last, video.calls.last, video.speeds], [3, 'play', isEmpty]);
+  });
+
+  testWidgets('VID-10 a held video plays faster until the finger is lifted, and is not paused', (tester) async {
+    await open(tester, index: 2);
+    await play(tester);
+    final finger = await tester.startGesture(const Offset(200, 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(
+      [video.speeds, find.text('2x').evaluate().length],
+      [
+        [2.0],
+        1,
+      ],
+    );
+    // A finger that rests is not quite still, which is neither a swipe nor a volume.
+    await finger.moveBy(const Offset(0, -100));
+    await finger.up();
+    await settle(tester);
+    expect(
+      [video.speeds, find.text('2x').evaluate().length],
+      [
+        [2.0, 1.0],
+        0,
+      ],
+    );
+    expect(
+      [video.calls, actions.loudness],
+      [
+        ['play'],
+        0.5,
+      ],
+    );
+    // Paused, nothing is to be sped up.
+    await tester.tapAt(const Offset(200, 300));
+    await settle(tester);
+    await tester.longPressAt(const Offset(200, 300));
+    await settle(tester);
+    expect(video.speeds, [2, 1]);
+  });
+
+  testWidgets('VID-11 a swipe on a playing video changes the volume, on a paused one it opens the details', (
+    tester,
+  ) async {
+    await open(tester, index: 2);
+    await play(tester);
+    await drag(tester, const Offset(0, -120));
+    expect(actions.loudness, inInclusiveRange(0.65, 0.8));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await drag(tester, const Offset(0, 700));
+    expect(actions.loudness, 0);
+    expect(find.byIcon(Icons.volume_off), findsOneWidget);
+    expect(
+      [isOpen.evaluate().length, find.byType(DetailsPanel).evaluate().length, video.calls],
+      [
+        1,
+        0,
+        ['play'],
+      ],
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tapAt(const Offset(200, 300));
+    await settle(tester);
+    await tester.timedDragFrom(const Offset(200, 200), const Offset(0, 120), const Duration(milliseconds: 200));
+    await settle(tester);
+    expect((find.byType(DetailsPanel).evaluate().length, actions.loudness), (1, 0));
+  });
+
+  testWidgets('VID-11 the volume sign vanishes also if the phone answers after the swipe', (tester) async {
+    await open(tester, index: 2);
+    await play(tester);
+    final answer = actions.volumeAnswer = Completer();
+    await drag(tester, const Offset(0, -120));
+    expect((find.byType(LinearProgressIndicator).evaluate().length, actions.loudness), (0, 0.5));
+    answer.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(actions.loudness, greaterThan(0.6));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  testWidgets('VID-13 a video goes on where it was stopped, and its page says where', (tester) async {
+    photos.stopped[3] = const Duration(seconds: 21);
+    await open(tester, index: 2);
+    expect(find.text('0:21'), findsOneWidget);
+    await play(tester, button: 'Resume');
+    expect(
+      [video.position, video.calls],
+      [
+        const Duration(seconds: 21),
+        ['play'],
+      ],
+    );
+    video.position = const Duration(seconds: 40);
+    await drag(tester, const Offset(-120, 0));
+    expect(photos.stopped[3], const Duration(seconds: 40));
+    await drag(tester, const Offset(120, 0));
+    expect(find.text('0:40'), findsOneWidget);
+    await play(tester, button: 'Resume');
+    video.end();
+    await settle(tester);
+    expect([photos.stopped[3], find.byTooltip('Play').evaluate().length], [null, 1]);
+  });
+
+  testWidgets('VID-13 neither a slideshow nor a failure changes the place', (tester) async {
+    photos.stopped[3] = const Duration(seconds: 21);
+    await open(tester, index: 2, isSlideshow: true);
+    await settle(tester);
+    expect(
+      [video.position, video.calls],
+      [
+        Duration.zero,
+        ['play'],
+      ],
+    );
+    video.position = const Duration(seconds: 50);
+    video.end();
+    await settle(tester);
+    expect(photos.stopped[3], const Duration(seconds: 21));
+    await tester.tapAt(const Offset(200, 300));
+    await settle(tester);
+    await drag(tester, const Offset(120, 0));
+    video.isEnded = false;
+    await play(tester, button: 'Resume');
+    video
+      ..position = const Duration(seconds: 30)
+      ..fail();
+    await settle(tester);
+    expect(photos.stopped[3], const Duration(seconds: 21));
+  });
+
   testWidgets('VID-6 a video that cannot be played gives a message, and the still picture stays', (tester) async {
     isPlayable = false;
     await open(tester, index: 2);

@@ -35,6 +35,7 @@ class VideoChannel(
         when (call.method) {
             "play" -> player?.play()
             "pause" -> player?.pause()
+            "speed" -> player?.setSpeed(call.argument<Double>("speed")!!)
             "seek" -> player?.seek(call.argument<Int>("position")!! / 1000.0)
             "close" -> close(call.argument<Number>("id")!!.toLong())
             else -> return result.notImplemented()

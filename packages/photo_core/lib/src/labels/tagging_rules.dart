@@ -26,7 +26,7 @@ class DeviceState {
   /// Whether it is connected to a charger.
   final bool isCharging;
 
-  /// Whether it is so warm that work should wait (`AUT-12`).
+  /// Whether it is so hot that work should wait (`AUT-12`).
   final bool isWarm;
 
   /// Whether the user or the system forbade the app to work in the background (`AUT-18`).

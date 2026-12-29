@@ -41,7 +41,7 @@ class DeviceChannel(private val context: Context, messenger: BinaryMessenger) {
         return mapOf(
             "battery" to battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
             "charging" to battery.isCharging,
-            "warm" to (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE),
+            "warm" to (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE),
             "restricted" to context.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
         )
     }

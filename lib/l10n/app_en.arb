@@ -120,6 +120,8 @@
   "@back10": {"description": "Spoken description of a video button."},
   "forward10": "10 seconds forward",
   "@forward10": {"description": "Spoken description of a video button."},
+  "videoSpeed": "Playback speed",
+  "@videoSpeed": {"description": "Spoken description of the button that shows and changes how fast a video plays."},
   "position": "Position",
   "@position": {"description": "Spoken description of the position bar of a video."},
   "videoFailed": "This video cannot be played.",

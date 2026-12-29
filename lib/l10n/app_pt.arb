@@ -60,6 +60,7 @@
   "closeVideo": "Fechar vídeo",
   "back10": "Voltar 10 segundos",
   "forward10": "Avançar 10 segundos",
+  "videoSpeed": "Velocidade de reprodução",
   "position": "Posição",
   "videoFailed": "Não é possível reproduzir este vídeo.",
   "nextPhoto": "Próxima foto",

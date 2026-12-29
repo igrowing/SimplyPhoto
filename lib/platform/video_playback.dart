@@ -44,6 +44,9 @@ abstract interface class VideoPlayback implements Listenable {
   /// Pauses.
   Future<void> pause();
 
+  /// Plays at [speed] times the usual speed, now or once it plays. Voices keep their pitch (VID-9).
+  Future<void> setSpeed(double speed);
+
   /// Moves to [position].
   Future<void> seek(Duration position);
 
@@ -98,6 +101,9 @@ class _PlayerPlayback implements VideoPlayback {
 
   @override
   Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> setSpeed(double speed) => _player.setPlaybackSpeed(speed);
 
   @override
   Future<void> seek(Duration position) => _player.seekTo(position);

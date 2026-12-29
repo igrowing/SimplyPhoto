@@ -163,6 +163,12 @@ abstract interface class PhotoRepository {
   /// What the details show, `null` if the photo is not in the library.
   Future<PhotoDetails?> details(PhotoId id);
 
+  /// Where the video [id] goes on, `null` for its beginning (`VID-13`).
+  Future<Duration?> stoppedAt(PhotoId id);
+
+  /// Remembers where the video [id] was stopped. `null` lets it begin anew. Does not fire [changes], as no gallery shows it.
+  Future<void> saveStoppedAt(PhotoId id, Duration? position);
+
   /// How the adapters of the platform reach the photo.
   ///
   /// Throws [PhotoUnavailable] if it is not in the library.

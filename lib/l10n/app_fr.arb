@@ -60,6 +60,7 @@
   "closeVideo": "Fermer la vidéo",
   "back10": "Reculer de 10 secondes",
   "forward10": "Avancer de 10 secondes",
+  "videoSpeed": "Vitesse de lecture",
   "position": "Position",
   "videoFailed": "Cette vidéo ne peut pas être lue.",
   "nextPhoto": "Photo suivante",

@@ -94,6 +94,9 @@ class _AppPlayback extends ChangeNotifier implements VideoPlayback {
   Future<void> pause() => _call('pause');
 
   @override
+  Future<void> setSpeed(double speed) => _channel.invokeMethod('speed', {'id': _id, 'speed': speed});
+
+  @override
   Future<void> seek(Duration position) {
     // At once, so that a second jump starts from here.
     _position = position;

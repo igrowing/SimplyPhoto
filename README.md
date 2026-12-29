@@ -68,7 +68,10 @@ edit them.
 | **Change the tab** | Swipe sideways ↔️, or tap its name. On the *Map* tab a swipe moves the map, so tap a name there |
 | **Sort** | Tap the button after 📍 *Map*, ⬇️ or ⬆️. Choose the same order again to reverse it |
 | **Look at a photo** | Tap it. Swipe sideways ↔️ for the next one, down ⬇️ for details. Swipe up ⬆️ to close the details, and once more to leave, or tap ⬅️. Double-tap 👆👆 to zoom, **twist two fingers 🔄 to turn** |
-| **Play a video** | Tap ▶️. Tap the picture to pause: now you can move the position bar, jump 10 seconds back or forward, or close the video |
+| **Play a video** | Tap ▶️. Tap the picture to pause, and again to go on. While paused you can move the position bar, change the speed (up to 3x), jump 10 seconds back or forward, or close the video |
+| **Play a video faster for a moment** | Hold your finger on the playing video |
+| **Change the volume** | Swipe ⬆️ or ⬇️ on the playing video |
+| **Go on with a video later** | Just play it again: it starts where you stopped |
 | **Start a slideshow** | Tap ▶️ *Slideshow*. On the *Albums* tab select one or more albums and choose ⋮ *More* > ▶️ *Slideshow*. Any touch stops it. How long each photo stays is in the *Settings* |
 | **See when, where and how a photo was taken** | Swipe down ⬇️ on it. Long-press 👇 a value to copy it |
 | **Mark a favourite** | Tap the star ⭐. Long-press 👇 it to choose tags |
@@ -135,8 +138,8 @@ use the editor you love. SimplyPhoto opens it for you.
 
 - **Photo formats:** JPEG, PNG, WebP, GIF (also animated), HEIC, BMP, TIFF and what else your phone can read.
 - **Video formats:** MP4, MOV, MKV, WebM, 3GP, AVI, MPEG-1 and what else your phone can play.
-  Android 10 itself may not list AVI and MPEG-1 films as videos. Then they are missing in the albums, but play when you
-  open them from a file manager.
+  On some phones with Android 10, AVI and MPEG-1 films are missing in the albums, because the system does not list them.
+  They still play when you open them from a file manager. Newer Android versions are not affected.
 - **Titles, tags and dates of other formats,** such as HEIC and videos, stay in SimplyPhoto. Other apps do not see them,
   and they are lost when you remove the app. The app tells you when that is the case.
 - **Recognition** starts by itself and works on the newest photos first. With many photos it takes a while, and it waits

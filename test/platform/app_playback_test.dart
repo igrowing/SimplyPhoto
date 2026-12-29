@@ -78,6 +78,12 @@ void main() {
     expect('${calls.last}', '(seek, {id: 7, position: 10000})');
   });
 
+  test('VID-9 the speed is passed on', () async {
+    final (playback, calls) = await open();
+    await playback.setSpeed(1.5);
+    expect('${calls.last}', '(speed, {id: 7, speed: 1.5})');
+  });
+
   test('a closed video ignores what still arrives, and is closed once', () async {
     final (playback, calls) = await open();
     await playback.close();

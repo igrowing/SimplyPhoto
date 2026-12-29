@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -13,8 +14,11 @@ import android.util.Log
 import io.flutter.view.TextureRegistry.SurfaceProducer
 import kotlin.math.min
 
-/** Sound the system may hold in advance, in seconds. */
+/** Sound the system may hold in advance, in seconds as they are heard. */
 private const val SOUND_AHEAD = 0.4
+
+/** The highest speed. Then the system uses up the sound so many times faster. */
+private const val MOST_SPEED = 3.0
 
 /** Sound that is this many seconds away from its place is left out, or silence is put before it. */
 private const val SOUND_TOLERANCE = 0.03
@@ -52,6 +56,7 @@ class MpegPlayer(
 
     private var isPlaying = false
     private var isEnded = false
+    private var speed = 1.0
 
     /** Time of the decoded picture that waits to be shown, below 0 if there is no more. */
     private var next = 0.0
@@ -84,6 +89,18 @@ class MpegPlayer(
     override fun play() = post { if (!isPlaying) playNow() }
 
     override fun pause() = post { if (isPlaying) pauseNow() }
+
+    override fun setSpeed(speed: Double) = post {
+        // Without sound the clock goes on from here at the new speed.
+        if (track == null) {
+            base = position()
+            baseClock = clock()
+        }
+        track?.playbackParams = PlaybackParams().setSpeed(speed.toFloat()).setPitch(1f)
+        this.speed = speed
+        handler.removeCallbacks(ticker)
+        tick()
+    }
 
     /** Moves to [position]. Only the last one asked for counts, as a finger on the bar asks many times. */
     override fun seek(position: Double) {
@@ -130,7 +147,7 @@ class MpegPlayer(
                 AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(video.sampleRate)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build(),
             )
-            .setBufferSizeInBytes((video.sampleRate * SOUND_AHEAD).toInt() * 4)
+            .setBufferSizeInBytes((video.sampleRate * SOUND_AHEAD * MOST_SPEED).toInt() * 4)
             .build()
     } catch (e: UnsupportedOperationException) {
         Log.w("MpegPlayer", "The video is played without sound", e)
@@ -141,7 +158,7 @@ class MpegPlayer(
 
     /** The sound that was heard since the clock was set tells the position, also while it is paused. */
     private fun position(): Double {
-        val sound = track ?: return if (isPlaying) base + clock() - baseClock else base
+        val sound = track ?: return if (isPlaying) base + (clock() - baseClock) * speed else base
         return base + (sound.playbackHeadPosition.toLong() and 0xFFFFFFFFL).toDouble() / video.sampleRate
     }
 
@@ -200,7 +217,7 @@ class MpegPlayer(
         val frame = 1 / video.frameRate
         while (next in 0.0..now) {
             // After a long delay the pictures in between are only decoded.
-            if (now < next + 2 * frame || clock() - lastDrawn > LONGEST_STILL) draw()
+            if (now < next + 2 * frame * speed || clock() - lastDrawn > LONGEST_STILL) draw()
             next = video.nextFrame()
         }
         if (next < 0 && now >= video.length) {
@@ -209,7 +226,7 @@ class MpegPlayer(
             return tell()
         }
         if (clock() - lastReport >= REPORT_STEP) tell()
-        val wait = if (next < 0) frame else next - now
+        val wait = (if (next < 0) frame else next - now) / speed
         handler.postDelayed(ticker, (min(wait, SOUND_AHEAD / 8) * 1000).toLong().coerceAtLeast(1))
     }
 

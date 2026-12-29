@@ -60,6 +60,7 @@
   "closeVideo": "關閉影片",
   "back10": "倒轉 10 秒",
   "forward10": "快轉 10 秒",
+  "videoSpeed": "播放速度",
   "position": "播放位置",
   "videoFailed": "無法播放這部影片。",
   "nextPhoto": "下一張相片",

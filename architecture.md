@@ -108,10 +108,10 @@ An arrow means "imports". `lib/app` also uses `photo_core`, which is left out of
 
 | Folder | Content |
 | --- | --- |
-| [packages/photo_core](packages/photo_core/lib/src) | Photos, albums, filters, sort orders, file names, EXIF and XMP, tags, recognized words, place list, map pins, requests of other apps, and the interface `PhotoRepository` |
-| [lib/data](lib/data) | `LibraryRepository` (implements `PhotoRepository`), `LibraryUpdater`, the database schema, transfers of files, the place service |
+| [packages/photo_core](packages/photo_core/lib/src) | Photos, albums, filters, sort orders, file names, EXIF and XMP, tags, recognized words, faces and their groups, place list, map pins, requests of other apps, and the interface `PhotoRepository` |
+| [lib/data](lib/data) | `LibraryRepository` (implements `PhotoRepository`), `LibraryUpdater`, `PeopleStore`, the database schema, transfers of files, the place service |
 | [lib/platform](lib/platform) | One adapter for each concern: media index, files, permissions, sharing, map, video, recognition, background work, ... Mostly an interface with an Android class |
-| [lib/shared](lib/shared) | Settings, task queue, auto-tagger, previews, toolbar, and the interfaces `PhotoCommands` and `PhotoViews` |
+| [lib/shared](lib/shared) | Settings, task queue, auto-tagger, previews, pictures of faces, toolbar, and the interfaces `PhotoCommands` and `PhotoViews` |
 | [lib/features](lib/features) | `about`, `albums`, `editor`, `filter`, `folders`, `gallery`, `map`, `search`, `settings`, `tags`, `viewer` |
 | [lib/app](lib/app) | Creation of the services, theme, main screen, and the implementations of `PhotoCommands` and `PhotoViews` |
 
@@ -190,6 +190,11 @@ isolates.
 erDiagram
     photo ||--o{ photo_tag : "has"
     address |o--o{ photo : "is near"
+    photo ||--o{ face : "shows"
+    person |o--o{ face : "has"
+    face ||--o{ not_person : "is not"
+    person ||--o{ not_person : "is not"
+    person ||--o{ different_person : "is somebody else"
 
     photo {
         INTEGER id PK "the PhotoId"
@@ -215,6 +220,35 @@ erDiagram
         INTEGER address "row in address"
         TEXT labels "recognized words"
         INTEGER label_state "failed attempts, 9 is done"
+        INTEGER face_state "the same for faces"
+        INTEGER stopped_at "where a video goes on, in ms"
+    }
+    face {
+        INTEGER id PK
+        INTEGER photo_id
+        REAL x1 "x1, y1, x2, y2: place in the photo"
+        REAL quality "sure, large, from the front"
+        BLOB vector "128 numbers to compare"
+        INTEGER version "of the models"
+        INTEGER person "empty if nobody is known"
+        INTEGER part "group before the user merged"
+        INTEGER placed "1 once it was compared"
+        INTEGER scattered "1 if wrongly grouped"
+    }
+    person {
+        INTEGER id PK
+        TEXT name "empty without a name"
+        INTEGER clear "1 if surely one person"
+        INTEGER hidden "1 if the album is hidden"
+        INTEGER main_face "face the user chose"
+    }
+    not_person {
+        INTEGER face_id
+        INTEGER person
+    }
+    different_person {
+        INTEGER one
+        INTEGER other
     }
     photo_tag {
         INTEGER photo_id
@@ -235,7 +269,7 @@ erDiagram
 The picture leaves out some columns, such as size, width and duration. The relations are kept by the code. The database
 declares no foreign keys.
 
-* **Schema versions:** the schema has version 5. A released version is never changed. A new one is added to the list of
+* **Schema versions:** the schema has version 12. A released version is never changed. A new one is added to the list of
   migrations.
 * **Damaged database:** the file is renamed to `library.db.damaged`, an empty database takes its place, and the updater
   fills it again. The user is told.
@@ -355,7 +389,8 @@ flowchart LR
     sql --> count[Number of photos]
 ```
 
-* **Every word must match somewhere:** tags, titles, folders, places and recognized words all count. Place names and
+* **Every word must match somewhere:** tags, titles, folders, places, recognized words and names of people
+  all count. Place names and
   recognized words are found in the user's language and in English.
 * **A saved album is a file** with the ending `.spalbum` in a folder of the user. It holds a filter and an order, not a
   list of photos. New photos that fit appear by themselves, and the album survives a new installation.
@@ -365,9 +400,10 @@ flowchart LR
   ([section 9](#9-recognizing-what-is-in-a-photo)), also those that could not be read in 3 attempts. Videos and photos
   that still wait for their first turn are left out.
 * **Other albums:** folders, fixed albums (favourites, tagged, all photos, all videos, everything, recycle bin) and one
-  for each known messenger. All are values of the sealed type `AlbumId`.
+  for each known messenger, and one for each [person](#people). All are values of the sealed type `AlbumId`.
 * **Hidden albums:** an album can be hidden in this app only, which is a setting. A folder can also be hidden from all
-  apps with a `.nomedia` file. Where Android respects that file is in [docs/hiding.md](docs/hiding.md).
+  apps with a `.nomedia` file. Where Android respects that file is in [docs/hiding.md](docs/hiding.md). Hiding a
+  person hides only the album: the photos stay visible elsewhere.
 
 ## 8. Changing photos
 
@@ -500,13 +536,82 @@ It steps back in these cases:
 | It waits | When |
 | --- | --- |
 | For the moment | A task of the user runs, or the library is being read |
-| Until the phone has cooled down | The phone is warm |
+| Until the phone has cooled down | The phone is hot (thermal status severe or worse) |
 | For the charger | The user wants that or cancelled the work, or more than 50 photos wait and the battery is below 20% |
 
-It gives up after 5 failures in a row, until the user switches it off and on or a new version brings other words. As a
+It also looks for [faces](#people), in the same pass and with one progress. Words and faces are switched on and off
+separately, and each photo remembers separately what is still missing.
+
+Each of the two gives up after 5 failures in a row, while the other goes on. It tries again when the user switches it
+off and on, or when a new version brings other words or models. As a
 crash inside the model would end the whole app, the failure is counted *before* the attempt and taken back afterwards.
 
 The recognized words are keys, not texts. They are translated when shown, and never written into the photo.
+
+### People
+
+The app finds faces and groups the photos of the same person. Each person gets an album in the part "People" of the
+Albums tab. Two more models run on the phone: YuNet finds the faces, SFace turns each into a vector.
+[make_faces.py](assets-source/make_faces.py) converts both. How the models and limits were chosen, with all numbers, is
+in [docs/face-grouping.md](docs/face-grouping.md).
+
+```mermaid
+flowchart TB
+    photo[Photo<br/>up to 2000 pixels] --> find[find_faces.tflite<br/>in Kotlin]
+    find --> choose[chooseFaces<br/>drops doubtful, repeated<br/>and small ones]
+    choose --> compare[compare_faces.tflite<br/>each face turned upright,<br/>112 x 112 pixels]
+    compare --> save[PeopleStore.save<br/>place, quality, vector]
+    save --> group[groupFaces<br/>after every 50 photos,<br/>and before waiting]
+    decisions[(Names and corrections<br/>of the user)] --> group
+    group --> persons[(face.person)]
+    persons --> board[Albums tab:<br/>personsWithAlbum]
+    persons --> search[Search and filter<br/>by name]
+```
+
+| Part | Task |
+| --- | --- |
+| [face_geometry.dart](packages/photo_core/lib/src/faces/face_geometry.dart) | Which finds are faces, how good each is, how to cut it out |
+| [face_groups.dart](packages/photo_core/lib/src/faces/face_groups.dart) | All rules and limits for grouping, as functions without a database |
+| [people.dart](packages/photo_core/lib/src/faces/people.dart) | The interface `PeopleLibrary`, reached through `PhotoRepository.people`, and who gets an album |
+| [people_store.dart](lib/data/people_store.dart) | `PeopleStore`, which implements it on the database |
+
+**Reading once.** Decoding a photo takes longer than the models. So faces come first, as they need the larger picture,
+and the words are then recognized from the same one.
+
+**Grouping.** `groupFaces` joins the two most similar groups, again and again, while their faces are alike enough on
+average. Only new faces start this, as the others were compared before. `PeopleStore` runs its commands one after
+another: it reads all faces, decides on the isolate of the database without blocking writes, and then stores the result.
+
+* **Two faces in one photo** are two people, unless they are very much alike, as in a mirror. A few such photos do not
+  keep two groups apart, as a single wrong face would be enough for that.
+* **Poor faces** (small, blurred, turned away) look alike. They never start a group, but may join a person they clearly
+  resemble.
+* **Persons without a name** get an album only from 5 photos on, and only if the faces are clearly those of one person
+  or the user merged them. All others stay in the database without being shown.
+
+**What the user decides** always wins, also when faces are grouped or scanned again:
+
+| Command | What is stored |
+| --- | --- |
+| Rename | `person.name`. If somebody is called so already, the app asks whether it is the same person |
+| Merge, or Yes to "Is this the same person?" | The faces move to one person. The merged groups stay apart in `face.part`, so that a new face only has to resemble one of them, such as a child at one age |
+| No to that question | A row in `different_person` |
+| Not this person | A row in `not_person` for each face |
+| Wrongly grouped | The person goes, and `face.scattered` keeps these faces from forming a group again |
+| Hide | `person.hidden` |
+| Choose face, Use as main face | `person.main_face`. It counts only while that face belongs to the person and its photo is shown. Otherwise the app takes the best face |
+
+A group that existed before never joins a person with a name by itself. Instead, the open album of a person asks about
+the one that resembles it most (`PersonAlbum` in [person_question.dart](lib/shared/person_question.dart)).
+
+**Scanning again.** `facesVersion` is raised when the models or their settings change. All photos are then scanned
+again, and `matchFaces` finds the old faces in the new result, so that names and corrections stay. If only the rules for
+groups change, a migration marks the faces to be compared again, without a new scan.
+
+**Pictures of faces** are not stored. `FaceImage` cuts them out of the photo when they are shown.
+
+Faces, vectors and names stay in the database. They are never written into a photo. While the user has switched the
+function off, nothing is scanned or shown, but the data stays until the user deletes it in the settings.
 
 ## 10. Places and the map
 
@@ -549,6 +654,14 @@ through a Flutter texture, and the sound sets the pace. AVI files are decoded by
 at the wrong places, at which its decoder stops. `AviExtractor` cuts it anew, and `AviVideo` makes the preview. An iPhone
 cannot play AVI, so there such files are left out (`isLeftOut` in `photo_core`). The viewer only knows the interface `VideoPlayback` and does not
 notice which player is at work.
+
+**While a video plays,** fingers do something else than on a photo: holding doubles the speed, and a swipe up or down
+changes the phone's volume (`VolumeController`). Speeds and what counts as the end of a video are rules in
+[video_rules.dart](packages/photo_core/lib/src/video_rules.dart). All three players keep the pitch of voices. In
+`MpegPlayer` the system stretches the sound, which stays the clock for the pictures.
+
+**Going on where a video stopped:** `VideoController` stores the place in the library when the video is stopped, however
+that happens. The updater forgets it when the file changes. A slideshow neither uses nor changes it.
 
 ## 12. Other apps and pinned mode
 
@@ -611,13 +724,13 @@ The UI isolate only draws and decides. Heavy work happens elsewhere:
 
 | Work | Where |
 | --- | --- |
-| Database queries, packing of long lists, text search | Isolates of `sqlite_async` |
+| Database queries, packing of long lists, text search, grouping of faces | Isolates of `sqlite_async` |
 | Reading and writing metadata, copying and comparing files, histogram | `Isolate.run` |
 | Place list | A long-lived isolate, ended after a minute without use |
 | Media index | One Kotlin thread |
 | Previews, whole photos | Kotlin pools of 4 and 2 threads, so neither waits for the other |
 | Media scanner, system recycle bin | One Kotlin thread |
-| Image model | One Kotlin thread with background priority |
+| Models for words and faces | One Kotlin thread with background priority |
 | MPEG-1 video | One Kotlin thread for each open video |
 | AVI video | The threads of Media3 |
 
@@ -627,11 +740,11 @@ Dart and Kotlin talk through these platform channels:
 | --- | --- | --- |
 | `media`, `media_changes` | `MediaChannel` | Media index, previews, decoding, scanner, system recycle bin |
 | `access` | `AccessChannel` | Permissions |
-| `actions` | `ActionsChannel` | Share, edit elsewhere, wallpaper, screen saver |
+| `actions` | `ActionsChannel` | Share, edit elsewhere, wallpaper, screen saver, volume |
 | `requests` | `RequestsChannel` | Requests of other apps, and the answers |
 | `tasks`, `task_cancelled` | `TasksChannel` | Notification of long tasks |
 | `background` | `BackgroundChannel` | Checks while the app is closed |
-| `recognition` | `RecognitionChannel` | Image model |
+| `recognition` | `RecognitionChannel` | Models for words and faces |
 | `device` | `DeviceChannel` | Battery and temperature |
 | `places`, `location` | `PlacesChannel` | Address service, position, graphics test for the map |
 | `video` | `VideoChannel` | MPEG-1 and AVI videos |
@@ -703,6 +816,7 @@ texts, recognized words and places alike, is decided in [app_language.dart](lib/
 | Add a condition to the filter | `PhotoFilter` with its JSON, `conditionsOf` for the map, [filter_condition.dart](lib/data/filter_condition.dart), the filter screen with its controller, and `describeFilter` for the heading. Raise the version of the album file |
 | Add a language | `app_xx.arb`, its own name in [app_language.dart](lib/shared/app_language.dart), `_languages` in [make_places.dart](tool/make_places.dart) with a new place list, `edit_properties` in `android/app/src/main/res/values-xx`, and the list in `translations_test.dart` |
 | Add a word to recognize | A line in [labels.txt](assets-source/labels.txt), then `python assets-source/make_labels.py --words`, a text under `labelName` in every `app_xx.arb`, and the number of words in `label_names_test.dart` |
+| Change how faces are grouped | The limits in [face_groups.dart](packages/photo_core/lib/src/faces/face_groups.dart) and their reasons in [docs/face-grouping.md](docs/face-grouping.md), then a migration that has the faces compared again. For other models or another way to cut out faces, raise `facesVersion` instead |
 | Store something new about a photo | A new migration in [library_database.dart](lib/data/library_database.dart), then the repository |
 | Add a command for photos | `PhotoCommands`, `AppPhotoCommands`, **and** `PinnedCommands` |
 | Use a function of the system | An interface with an Android class in `lib/platform`, a thin Kotlin channel, and a fake for tests |

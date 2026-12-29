@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +23,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * How large the request for the share list may be, in bytes. It holds each photo twice. Above about 500 KB the system
@@ -49,6 +51,7 @@ fun checkSize(intent: Intent, count: Int) {
 class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private val audio get() = activity.getSystemService(AudioManager::class.java)
 
     init {
         MethodChannel(messenger, "simplyphoto/actions").setMethodCallHandler(::onCall)
@@ -72,6 +75,8 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             }
             "edit" -> answer { edit(uriOf(call), call.argument<String>("mimeType")!!) }
             "keepScreenOn" -> answer { keepScreenOn(call.arguments as Boolean) }
+            "volume" -> answer { volume() }
+            "setVolume" -> answer { setVolume(call.arguments as Double) }
             "view" -> answer { view(Uri.parse(call.arguments as String)) }
             "hasFileManager" -> answer { hasFileManager() }
             "openFolder" -> answer {
@@ -92,6 +97,21 @@ class ActionsChannel(private val activity: Activity, messenger: BinaryMessenger)
             }
             else -> result.notImplemented()
         }
+    }
+
+    /** The steps of the media volume. On some phones it cannot be switched off. */
+    private fun volumeSteps() = audio.getStreamMinVolume(AudioManager.STREAM_MUSIC)..
+        audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+
+    private fun volume(): Double {
+        val steps = volumeSteps()
+        return (audio.getStreamVolume(AudioManager.STREAM_MUSIC) - steps.first).toDouble() / (steps.last - steps.first)
+    }
+
+    private fun setVolume(volume: Double) {
+        val steps = volumeSteps()
+        val step = steps.first + (volume * (steps.last - steps.first)).roundToInt()
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, step.coerceIn(steps), 0)
     }
 
     private fun uriOf(call: MethodCall) = Uri.parse(call.argument<String>("uri")!!)

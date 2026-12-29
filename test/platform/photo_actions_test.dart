@@ -34,6 +34,13 @@ void main() {
     await expectLater(_actions.share(const [_photo]), throwsA(isA<PlatformException>()));
   });
 
+  test('VID-11 reads and changes the volume of the phone', () async {
+    final calls = mockChannel(_channel, (call) => call.method == 'volume' ? 0.4 : null);
+    expect(await _actions.volume(), 0.4);
+    await _actions.setVolume(0.7);
+    expect(calls.last, ('setVolume', 0.7));
+  });
+
   test('passes on what is asked for', () async {
     final calls = mockChannel(
       _channel,
