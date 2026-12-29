@@ -156,6 +156,108 @@ void main() {
     expect(face.part.right - face.part.left, closeTo((face.part.bottom - face.part.top) * 3 / 4, 1e-9));
   });
 
+  group('PEO-24 the chosen face', () {
+    Future<int> shown(int person) async =>
+        (await photos.people.contents()).singleWhere((content) => content.person == person).face.photo.id.value;
+
+    /// Photo 3 has the best face.
+    Future<int> ann() async {
+      await have(1, 6);
+      await scan((_) => [0]);
+      await db.execute('UPDATE face SET quality = 0.9 WHERE photo_id = 3');
+      return (await albums()).single.person;
+    }
+
+    test('is on the tile until the user takes another one or none', () async {
+      final person = await ann();
+      final people = photos.people;
+      final before = await people.facesOf(person);
+      expect((before.faces.length, before.faces.first.photo.id.value, before.chosen), (6, 3, null));
+      await people.setMainFace(person, const PhotoId(5));
+      expect(await shown(person), 5);
+      final after = await people.facesOf(person);
+      expect((after.faces.first.photo.id.value, after.chosen?.photo.id.value), (3, 5));
+      await people.setMainFace(person, const PhotoId(6));
+      expect(await shown(person), 6);
+      await people.setMainFace(person, null);
+      expect(await shown(person), 3);
+    });
+
+    test('is not replaced by a better one of a new photo or by another scan', () async {
+      final person = await ann();
+      await photos.people.setMainFace(person, const PhotoId(5));
+      await have(20, 22);
+      await scan((_) => [0]);
+      await db.execute('UPDATE face SET quality = 1 WHERE photo_id = 20');
+      await photos.people.scanAgain();
+      await scan((_) => [0]);
+      expect(await shown(person), 5);
+    });
+
+    test('comes back with its photo', () async {
+      final person = await ann();
+      final people = photos.people;
+      await people.setMainFace(person, const PhotoId(5));
+      await people.remove(person, const [PhotoId(5)]);
+      expect(await shown(person), 3);
+      expect((await people.facesOf(person)).chosen, isNull);
+      await people.putBack(person, const [PhotoId(5)]);
+      expect(await shown(person), 5);
+      final rows = index.rows;
+      index.rows = [...rows]..removeAt(4);
+      await updater.update();
+      expect(await shown(person), 3);
+      index.rows = rows;
+      await updater.update();
+      expect(await shown(person), 5);
+    });
+
+    test('must be one of this person', () async {
+      final (first, _) = await twoPersons();
+      await photos.people.setMainFace(first, const PhotoId(2));
+      await expectLater(photos.people.setMainFace(first, const PhotoId(9)), throwsFormatException);
+      expect(await shown(first), 2);
+    });
+
+    test('of a photo with two people is that of this person', () async {
+      final (first, second) = await twoPersons();
+      await photos.people.setMainFace(second, const PhotoId(4));
+      final face = (await photos.people.facesOf(second)).chosen;
+      final other = (await photos.people.facesOf(first)).faces.singleWhere((face) => face.photo.id.value == 4);
+      expect(face?.part, isNot(other.part));
+    });
+
+    test('of the album whose name stays is kept when albums are merged', () async {
+      final (first, second) = await twoPersons();
+      final people = photos.people;
+      await people.setMainFace(first, const PhotoId(1));
+      await people.setMainFace(second, const PhotoId(10));
+      await people.setName(second, 'Ann');
+      await people.merge([first, second]);
+      expect(await counts(), {'Ann': 10});
+      expect(await shown(first), 10);
+    });
+
+    test('of either album is kept if the other has none', () async {
+      final (first, second) = await twoPersons();
+      await photos.people.setMainFace(second, const PhotoId(10));
+      await photos.people.setName(first, 'Ann');
+      await photos.people.merge([first, second]);
+      expect(await shown(first), 10);
+    });
+
+    test('is in the questions too, and comes back after "Wrongly grouped"', () async {
+      final (first, second) = await twoPersons();
+      final people = photos.people;
+      await people.setMainFace(first, const PhotoId(6));
+      await people.setName(first, 'Ann');
+      expect((await people.sameName(second, 'Ann'))?.faces.first.photo.id.value, 6);
+      final undo = await people.scatter([first]);
+      await undo();
+      expect(await shown(first), 6);
+    });
+  });
+
   test('PEO-9 a name is trimmed, and a blank one takes it away', () async {
     final (first, _) = await twoPersons();
     await photos.people.setName(first, '  Ann ');

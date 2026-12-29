@@ -547,6 +547,27 @@ void main() {
     expect(commands.calls, ['removeFromPerson 7 2']);
   });
 
+  testWidgets('PEO-24 in the album of a person, a single photo can give the main face', (tester) async {
+    await open(tester, source: const AlbumPhotos(PersonAlbumId(7)));
+    await tester.longPress(find.byKey(const ValueKey(2)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey(4)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not this person'), findsOneWidget);
+    expect(find.text('Use as main face'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey(4)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use as main face'));
+    await tester.pumpAndSettle();
+    expect(commands.calls, ['useAsMainFace 7 2']);
+  });
+
   testWidgets('GAL-11 to GAL-14 a tap on the star makes a favourite, a long press opens the tags', (tester) async {
     final handle = tester.ensureSemantics();
     photos.metadata[2] = const PhotoMetadata(tags: [favoriteTag]);

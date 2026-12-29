@@ -102,10 +102,32 @@ void main() {
     expect((await details('a.jpg')).tags, ['favorite']);
   });
 
+  /// Takes away what version 11 added.
+  void removeVersion11(sqlite.Database db) => db
+    ..execute('ALTER TABLE person DROP COLUMN main_face')
+    ..execute('DELETE FROM _migrations WHERE id = 11');
+
+  test('PEO-24 persons of 0.5.13 stay, and the app chooses their faces', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion11(old);
+    old
+      ..execute("INSERT INTO person (id, name, clear, hidden) VALUES (1, 'Ann', 1, 1)")
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final person = await upgraded.get('SELECT name, clear, hidden, main_face FROM person');
+    expect(person.values, ['Ann', 1, 1, null]);
+    await upgraded.close();
+  });
+
   /// Takes away what version 10 added.
-  void removeVersion10(sqlite.Database db) => db
-    ..execute('ALTER TABLE person DROP COLUMN hidden')
-    ..execute('DELETE FROM _migrations WHERE id = 10');
+  void removeVersion10(sqlite.Database db) {
+    removeVersion11(db);
+    db
+      ..execute('ALTER TABLE person DROP COLUMN hidden')
+      ..execute('DELETE FROM _migrations WHERE id = 10');
+  }
 
   test('NFR-18 persons of 0.5.11 stay, and nobody is hidden', () async {
     final path = p.join(folder.path, 'old.db');

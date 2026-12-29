@@ -34,6 +34,12 @@ class PeopleStore implements PeopleLibrary {
   static const _time = 'coalesce(taken, modified * 1000)';
   static const _pictureColumns = 'photo_id, kind, modified, duration, x1, y1, x2, y2, aspect';
 
+  /// Whether the user chose the face for the tile of its person (PEO-24).
+  static const _isMain = '(face.id IS (SELECT main_face FROM person WHERE person.id = face.person))';
+
+  /// How well a face suits a tile. The one the user chose comes before all others, whose quality is at most 1.
+  static const _rank = '$_isMain * 2 + quality';
+
   bool _isShown = true;
 
   @override
@@ -67,7 +73,7 @@ class PeopleStore implements PeopleLibrary {
           parameters,
         ),
         // SQLite takes the other columns from the row with the highest value.
-        await tx.getAll('SELECT person, max(quality), $_pictureColumns $from', parameters),
+        await tx.getAll('SELECT person, max($_rank), $_pictureColumns $from', parameters),
       ),
     );
     final known = {for (final row in persons) row['id'] as int: row};
@@ -266,6 +272,14 @@ class PeopleStore implements PeopleLibrary {
 
   /// What was decided about [from] holds for [into] from now on. Its faces stay a part of their own (PEO-20).
   static Future<void> _joinPersons(SqliteWriteContext tx, {required int from, required int into}) async {
+    // The picture goes with the name that stays (PEO-24).
+    await tx.execute(
+      'UPDATE person SET name = coalesce(person.name, other.name), main_face = '
+      'CASE WHEN person.name IS NULL AND other.name IS NOT NULL THEN coalesce(other.main_face, person.main_face) '
+      'ELSE coalesce(person.main_face, other.main_face) END '
+      'FROM (SELECT name, main_face FROM person WHERE id = ?2) AS other WHERE id = ?1',
+      [into, from],
+    );
     await tx.execute('UPDATE face SET person = ?1, part = coalesce(part, ?2) WHERE person = ?2', [into, from]);
     await tx.execute('UPDATE OR IGNORE not_person SET person = ? WHERE person = ?', [into, from]);
     await tx.execute('DELETE FROM not_person WHERE person = ?', [from]);
@@ -336,7 +350,7 @@ class PeopleStore implements PeopleLibrary {
     final (shown, parameters) = await _shown();
     return [
       for (final row in await _db.getAll(
-        'SELECT max(quality) AS best, $_pictureColumns FROM face JOIN photo ON photo.id = photo_id '
+        'SELECT max($_rank) AS best, $_pictureColumns FROM face JOIN photo ON photo.id = photo_id '
         'WHERE person = ? AND $shown GROUP BY photo_id ORDER BY best DESC LIMIT $_facesShown',
         [person, ...parameters],
       ))
@@ -417,10 +431,6 @@ class PeopleStore implements PeopleLibrary {
         throw const FormatException('This person is not known any more');
       }
       for (final from in others) {
-        await tx.execute(
-          'UPDATE person SET name = coalesce(name, (SELECT name FROM person WHERE id = ?)) WHERE id = ?',
-          [from, into],
-        );
         await _joinPersons(tx, from: from, into: into);
       }
       // One of them may have been hidden, but not the album the user makes now.
@@ -446,7 +456,7 @@ class PeopleStore implements PeopleLibrary {
     const chosen = 'IN (SELECT value FROM json_each(?1))';
     final (rows, faces, notPerson, different) = await _db.writeTransaction((tx) async {
       final before = (
-        await tx.getAll('SELECT id, name, clear FROM person WHERE id $chosen', ids),
+        await tx.getAll('SELECT id, name, clear, main_face FROM person WHERE id $chosen', ids),
         await tx.getAll('SELECT person, part, scattered, id FROM face WHERE person $chosen', ids),
         await tx.getAll('SELECT face_id, person FROM not_person WHERE person $chosen', ids),
         await tx.getAll('SELECT one, other FROM different_person WHERE one $chosen OR other $chosen', ids),
@@ -465,7 +475,7 @@ class PeopleStore implements PeopleLibrary {
     return () => _inTurn(() async {
       List<List<Object?>> values(List<Map<String, dynamic>> rows) => [for (final row in rows) row.values.toList()];
       await _db.writeTransaction((tx) async {
-        await tx.executeBatch('INSERT INTO person (id, name, clear) VALUES (?, ?, ?)', values(rows));
+        await tx.executeBatch('INSERT INTO person (id, name, clear, main_face) VALUES (?, ?, ?, ?)', values(rows));
         await tx.executeBatch(
           'UPDATE face SET person = ?, part = ?, scattered = ?, placed = 1 WHERE id = ?',
           values(faces),
@@ -483,6 +493,45 @@ class PeopleStore implements PeopleLibrary {
       if (isHidden) 1 else 0,
       jsonEncode(persons),
     ]);
+    _onChanged(isUrgent: true);
+  });
+
+  @override
+  Future<FaceChoice> facesOf(int person) async {
+    final (shown, parameters) = await _shown();
+    final rows = await _db.getAll(
+      'SELECT $_isMain AS is_main, $_pictureColumns FROM face JOIN photo ON photo.id = photo_id '
+      'WHERE person = ? AND $shown ORDER BY quality DESC, face.id DESC',
+      [person, ...parameters],
+    );
+    final faces = <int, FacePicture>{};
+    FacePicture? chosen;
+    for (final row in rows) {
+      final face = _pictureOf(row);
+      if (row['is_main'] == 1) {
+        // A photo may show the person twice, as in a mirror.
+        faces[face.photo.id.value] = chosen = face;
+      } else {
+        faces.putIfAbsent(face.photo.id.value, () => face);
+      }
+    }
+    return FaceChoice(faces: faces.values.toList(), chosen: chosen);
+  }
+
+  @override
+  Future<void> setMainFace(int person, PhotoId? photo) => _inTurn(() async {
+    await _db.writeTransaction((tx) async {
+      int? face;
+      if (photo != null) {
+        final found = await tx.getOptional(
+          'SELECT id FROM face WHERE person = ? AND photo_id = ? ORDER BY quality DESC, id DESC LIMIT 1',
+          [person, photo.value],
+        );
+        if (found == null) throw const FormatException('This person is not in the photo any more');
+        face = found['id'] as int;
+      }
+      await tx.execute('UPDATE person SET main_face = ? WHERE id = ?', [face, person]);
+    });
     _onChanged(isUrgent: true);
   });
 

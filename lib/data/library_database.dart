@@ -211,4 +211,11 @@ final _migrations = SqliteMigrations()
       // hidden: 1 if the user does not want to see the album of the person.
       await tx.execute('ALTER TABLE person ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
     }),
+  )
+  ..add(
+    SqliteMigration(11, (tx) async {
+      // main_face: id of the face the user chose for the tile, NULL if the app chooses. It only counts while that face
+      // belongs to the person, so that "Undo" brings the choice back.
+      await tx.execute('ALTER TABLE person ADD COLUMN main_face INTEGER');
+    }),
   );

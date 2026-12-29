@@ -163,6 +163,23 @@ void main() {
     (widget) => widget is Text && widget.textSpan?.toPlainText().replaceAll('\u200B', '') == text,
   );
 
+  testWidgets('PEO-24 the album of a person, and no other, can use the photo as main face', (tester) async {
+    Future<void> openMenu(PhotoSource source) async {
+      await open(tester, source: source, size: const Size(400, 1200));
+      await tester.tap(find.text('More'));
+      await settle(tester);
+    }
+
+    await openMenu(const CameraPhotos());
+    expect(find.text('Set as …'), findsOneWidget);
+    expect(find.text('Use as main face'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await openMenu(const AlbumPhotos(PersonAlbumId(7)));
+    await tester.tap(find.text('Use as main face'));
+    await settle(tester);
+    expect(commands.calls, ['useAsMainFace 7 ${shown.last}']);
+  });
+
   testWidgets('VIE-6 swiping turns the page, but not beyond the ends', (tester) async {
     await open(tester);
     await drag(tester, const Offset(-90, 10));

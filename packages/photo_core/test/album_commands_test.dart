@@ -14,10 +14,14 @@ void main() {
 
   test('COL-14 a command is active only if it works for all selected albums', () {
     expect(commandsFor(const []), isEmpty);
-    expect(commandsFor([pets]), {...AlbumCommand.values}..removeAll([AlbumCommand.merge, AlbumCommand.scatter]));
+    expect(
+      commandsFor([pets]),
+      {...AlbumCommand.values}..removeAll([AlbumCommand.chooseFace, AlbumCommand.merge, AlbumCommand.scatter]),
+    );
     expect(
       commandsFor([pets, FolderAlbumId(_at('Pictures/Friends'))]),
-      {...AlbumCommand.values}..removeAll([AlbumCommand.rename, AlbumCommand.merge, AlbumCommand.scatter]),
+      {...AlbumCommand.values}
+        ..removeAll([AlbumCommand.rename, AlbumCommand.chooseFace, AlbumCommand.merge, AlbumCommand.scatter]),
     );
     expect(commandsFor(const [fixed]), {AlbumCommand.slideshow, AlbumCommand.showInMap});
     expect(commandsFor([pets, fixed]), {AlbumCommand.slideshow, AlbumCommand.showInMap});
@@ -50,12 +54,14 @@ void main() {
       AlbumCommand.slideshow,
       AlbumCommand.showInMap,
     });
-    // PEO-9, PEO-20: together with others too, but only one can be renamed, and only persons merged.
+    // PEO-9, PEO-20, PEO-24: together with others too, but only one can be renamed or get another face, and only
+    // persons merged.
     const ann = PersonAlbumId(1);
     const bob = PersonAlbumId(2);
     expect(commandsFor(const [ann]), {
       AlbumCommand.hide,
       AlbumCommand.rename,
+      AlbumCommand.chooseFace,
       AlbumCommand.scatter,
       AlbumCommand.slideshow,
       AlbumCommand.showInMap,

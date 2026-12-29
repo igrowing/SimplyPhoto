@@ -60,7 +60,7 @@ class PersonContent {
   /// Whether the faces are clearly those of one person ([isClearPerson]).
   final bool isClear;
 
-  /// The best picture of the face.
+  /// The picture the user chose (`PEO-24`), otherwise the best one.
   final FacePicture face;
 
   /// Whether the user hid the album (`PEO-23`).
@@ -74,6 +74,18 @@ List<PersonContent> personsWithAlbum(List<PersonContent> persons) => [
         (person.name == null ? person.count >= smallestPersonAlbum && person.isClear : person.count > 0))
       person,
 ];
+
+/// The faces the user can choose the picture of a person from (`PEO-24`).
+class FaceChoice {
+  /// Creates it.
+  const FaceChoice({required this.faces, required this.chosen});
+
+  /// One face for each photo that is shown, the best one first. The app takes that one by itself.
+  final List<FacePicture> faces;
+
+  /// The one of [faces] the user chose, `null` while the app chooses.
+  final FacePicture? chosen;
+}
 
 /// Two persons who may be the same (`PEO-10`, `PEO-19`).
 class PersonQuestion {
@@ -139,7 +151,8 @@ abstract interface class PeopleLibrary {
   Future<PersonQuestion?> resembling(int person);
 
   /// The user says that all [persons] are the same (`PEO-10`, `PEO-19`, `PEO-20`). The first keeps its
-  /// number and its name. Without one it gets the first name of the others.
+  /// number and its name. Without one it gets the first name of the others. The picture chosen for the album whose name
+  /// stays is kept, otherwise the first one chosen (`PEO-24`).
   Future<void> merge(List<int> persons);
 
   /// The user says that they are not. They are not asked about again (`PEO-19`).
@@ -151,6 +164,13 @@ abstract interface class PeopleLibrary {
 
   /// Hides the albums of [persons], or shows them again (`PEO-23`). Their photos stay visible.
   Future<void> setHidden(List<int> persons, {required bool isHidden});
+
+  /// The faces of [person] to choose from (`PEO-24`).
+  Future<FaceChoice> facesOf(int person);
+
+  /// Makes the face of [person] in [photo] their picture, or lets the app choose again with `null` (`PEO-24`). Throws a
+  /// [FormatException] if they are not in that photo any more.
+  Future<void> setMainFace(int person, PhotoId? photo);
 
   /// Takes [photos] out of the album of [person] for good (`PEO-11`).
   Future<void> remove(int person, List<PhotoId> photos);

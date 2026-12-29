@@ -19,6 +19,9 @@ enum AlbumCommand {
   /// Give it another name.
   rename,
 
+  /// Choose the picture of a person (`PEO-24`).
+  chooseFace,
+
   /// Make one album of several of the same person (`PEO-20`).
   merge,
 
@@ -42,7 +45,9 @@ enum AlbumCommand {
 Set<AlbumCommand> commandsFor(Iterable<AlbumId> albums) {
   if (albums.isEmpty) return const {};
   final common = albums.map(_commandsOf).reduce((all, some) => all.intersection(some));
-  return common..remove(albums.length == 1 ? AlbumCommand.merge : AlbumCommand.rename);
+  return common.difference(
+    albums.length == 1 ? const {AlbumCommand.merge} : const {AlbumCommand.rename, AlbumCommand.chooseFace},
+  );
 }
 
 Set<AlbumCommand> _commandsOf(AlbumId id) => switch (id) {
@@ -54,6 +59,7 @@ Set<AlbumCommand> _commandsOf(AlbumId id) => switch (id) {
   PersonAlbumId() => {
     AlbumCommand.hide,
     AlbumCommand.rename,
+    AlbumCommand.chooseFace,
     AlbumCommand.merge,
     AlbumCommand.scatter,
     AlbumCommand.slideshow,

@@ -37,6 +37,9 @@ abstract interface class PhotoCommands {
   /// Takes the photos out of the album of [person], with a message that can undo it (PEO-11).
   Future<bool> removeFromPerson(BuildContext context, int person, List<PhotoId> ids);
 
+  /// Shows the face of [person] in the photo [id] on the tile of their album (PEO-24).
+  Future<bool> useAsMainFace(BuildContext context, int person, PhotoId id);
+
   /// Asks for a new name of one photo (VIE-15).
   Future<bool> rename(BuildContext context, PhotoId id);
 

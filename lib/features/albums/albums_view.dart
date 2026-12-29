@@ -8,6 +8,7 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/albums/album_order_menu.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
+import 'package:simplyphoto/features/albums/face_picker_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/album_questions.dart';
@@ -182,6 +183,11 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
             texts.rename,
             only(AlbumCommand.rename, () => _rename(selected.single)),
           ),
+          _item(
+            Icons.face_outlined,
+            texts.chooseFace,
+            only(AlbumCommand.chooseFace, () => _chooseFace(selected.single)),
+          ),
           _item(Icons.merge, texts.merge, only(AlbumCommand.merge, () => _merge(selected))),
           _item(Icons.group_off_outlined, texts.wronglyGrouped, only(AlbumCommand.scatter, () => _scatter(selected))),
           _item(Icons.delete_outline, texts.delete, only(AlbumCommand.delete, () => _delete(selected))),
@@ -346,6 +352,27 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     if (isSame == null) return false;
     await (isSame ? people.merge([question.person, question.other]) : people.setName(person, name));
     return true;
+  }
+
+  /// Lets the user choose the face on the tile of [album] (PEO-24).
+  Future<void> _chooseFace(Album album) async {
+    final person = switch (album.id) {
+      PersonAlbumId(:final person) => person,
+      _ => throw StateError('Only the album of a person shows a face'),
+    };
+    final picked = await Navigator.of(context).push(
+      MaterialPageRoute<PickedFace>(
+        builder: (_) => FacePickerScreen(photos: widget.photos, person: person),
+      ),
+    );
+    if (picked == null) return;
+    try {
+      await widget.photos.people.setMainFace(person, picked.photo);
+      _controller.clearSelection();
+    } on Exception catch (e, s) {
+      _log.severe('The face of a person could not be chosen', e, s);
+      if (mounted) _tell(AppLocalizations.of(context).actionFailed);
+    }
   }
 
   /// Makes one album of [albums], which show the same person (PEO-20).

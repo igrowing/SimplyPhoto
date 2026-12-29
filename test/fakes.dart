@@ -1134,6 +1134,9 @@ class FakeCommands implements PhotoCommands {
       _call('removeFromPerson $person', ids);
 
   @override
+  Future<bool> useAsMainFace(BuildContext context, int person, PhotoId id) => _call('useAsMainFace $person', [id]);
+
+  @override
   Future<bool> restore(BuildContext context, List<PhotoId> ids) => _call('restore', ids);
 
   @override
@@ -1304,6 +1307,15 @@ class FakePeople implements PeopleLibrary {
     similar = null;
     return _call(('keepApart', question.person, question.other));
   }
+
+  /// What [facesOf] answers, `null` if it fails.
+  FaceChoice? choice;
+
+  @override
+  Future<FaceChoice> facesOf(int person) async => choice ?? (throw const FormatException('test'));
+
+  @override
+  Future<void> setMainFace(int person, PhotoId? photo) => _call(('setMainFace', person, photo?.value));
 
   @override
   Future<void> remove(int person, List<PhotoId> photos) =>

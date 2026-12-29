@@ -652,6 +652,12 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
         _menuItem(Icons.copy_outlined, texts.copyTo, () => _command(widget.commands.copy), isEnabled: isStored),
         _menuItem(Icons.drive_file_move_outlined, texts.moveTo, () => _command(_move), isEnabled: isStored),
         _menuItem(Icons.sell_outlined, texts.setTags, () => _command(widget.commands.setTags), isEnabled: isStored),
+        if (widget.source case AlbumPhotos(album: PersonAlbumId(:final person)))
+          _menuItem(
+            Icons.face_outlined,
+            texts.useAsMainFace,
+            () => _command((context, ids) => widget.commands.useAsMainFace(context, person, ids.single)),
+          ),
         _menuItem(Icons.wallpaper, texts.setAs, () => unawaited(_setAs()), isEnabled: isImage),
         _menuItem(
           Icons.edit_note,

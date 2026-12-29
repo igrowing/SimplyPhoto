@@ -272,12 +272,19 @@ class _GalleryViewState extends State<GalleryView> {
             texts.showInMap,
             () => unawaited(commands.showInMap(context, widget.controller.selectedPhotos)),
           ),
-          if (widget.controller.source case AlbumPhotos(album: PersonAlbumId(:final person)))
+          if (widget.controller.source case AlbumPhotos(album: PersonAlbumId(:final person))) ...[
+            if (widget.controller.selectedPhotos.length == 1)
+              item(
+                Icons.face_outlined,
+                texts.useAsMainFace,
+                () => unawaited(_onSelection((context, ids) => commands.useAsMainFace(context, person, ids.single))),
+              ),
             item(
               Icons.person_remove_outlined,
               texts.notPerson,
               () => unawaited(_onSelection((context, ids) => commands.removeFromPerson(context, person, ids))),
             ),
+          ],
           item(Icons.sell_outlined, texts.setTags, () => unawaited(_onSelection(commands.setTags))),
           item(Icons.edit_note, texts.editProperties, () => unawaited(_onSelection(commands.editProperties))),
         ] else

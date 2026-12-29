@@ -532,6 +532,22 @@ class AppPhotoCommands implements PhotoCommands {
   }
 
   @override
+  Future<bool> useAsMainFace(BuildContext context, int person, PhotoId id) async {
+    final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    var isDone = false;
+    try {
+      await _photos.people.setMainFace(person, id);
+      isDone = true;
+    } on Exception catch (e, s) {
+      _log.severe('The face of a person could not be chosen', e, s);
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(isDone ? texts.mainFaceSet : texts.actionFailed)));
+    return isDone;
+  }
+
+  @override
   Future<bool> rename(BuildContext context, PhotoId id) async {
     final texts = AppLocalizations.of(context);
     if (!await _mayChangeFiles(context)) return false;

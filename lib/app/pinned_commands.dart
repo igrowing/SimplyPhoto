@@ -51,6 +51,10 @@ class PinnedCommands implements PhotoCommands {
       _unlessPinned(() => _commands.removeFromPerson(context, person, ids));
 
   @override
+  Future<bool> useAsMainFace(BuildContext context, int person, PhotoId id) =>
+      _unlessPinned(() => _commands.useAsMainFace(context, person, id));
+
+  @override
   Future<bool> rename(BuildContext context, PhotoId id) => _unlessPinned(() => _commands.rename(context, id));
 
   @override

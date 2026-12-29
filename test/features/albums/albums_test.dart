@@ -420,6 +420,64 @@ void main() {
       expect([isOn('Delete'), isOn('Move to Frequently used')], everyElement(isFalse));
     });
 
+    group('PEO-24 Choose face', () {
+      FaceChoice choice({int? chosen}) => FaceChoice(
+        faces: [for (var i = 1; i <= 4; i++) fakeFace(i)],
+        chosen: chosen == null ? null : fakeFace(chosen),
+      );
+
+      Future<void> start(WidgetTester tester, FaceChoice? choice) async {
+        photos.people
+          ..persons = [fakePerson(7, name: 'Ann')]
+          ..choice = choice;
+        await open(tester, size: const Size(400, 2400));
+        await choose(tester, 'Ann', 'Choose face');
+      }
+
+      List<int> faces(WidgetTester tester) => [
+        for (final view in tester.widgetList<FaceView>(find.byType(FaceView))) view.face.photo.id.value,
+      ];
+
+      testWidgets('shows Automatic, the chosen face and the others, and a tap takes one', (tester) async {
+        await start(tester, choice(chosen: 3));
+        expect(find.text('Automatic'), findsOneWidget);
+        expect(faces(tester), [1, 3, 1, 2, 4]);
+        expect(find.byType(SelectedMark), findsOneWidget);
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Photo 1 of 4')),
+          isSemantics(isSelected: true, isButton: true),
+        );
+        await tap(tester, find.byType(FaceView).last);
+        expect(photos.people.calls, [('setMainFace', 7, 4)]);
+        expect(find.text('Automatic'), findsNothing);
+        expect(controller.isSelecting, isFalse);
+      });
+
+      testWidgets('Automatic is marked without a choice, and takes a choice back', (tester) async {
+        await start(tester, choice());
+        expect(tester.getSemantics(find.bySemanticsLabel('Automatic')), isSemantics(isSelected: true));
+        await tap(tester, find.text('Automatic'));
+        expect(photos.people.calls, [('setMainFace', 7, null)]);
+      });
+
+      testWidgets('going back changes nothing, and a failure is told', (tester) async {
+        await start(tester, choice());
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(photos.people.calls, isEmpty);
+        await run(tester, 'Choose face');
+        photos.people.hasFailed = true;
+        await tap(tester, find.byType(FaceView).last);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(controller.isSelecting, isTrue);
+      });
+
+      testWidgets('faces that cannot be read are told', (tester) async {
+        await start(tester, null);
+        expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      });
+    });
+
     testWidgets('PEO-9 a person gets a name without access to files', (tester) async {
       photos.people.persons = [fakePerson(1)];
       mayChangeFiles = false;
