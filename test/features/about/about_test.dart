@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/about/about_parts.dart';
@@ -13,6 +14,29 @@ import 'package:simplyphoto/shared/pinned_mode.dart';
 import '../../fakes.dart';
 
 void main() {
+  testWidgets('NFR-16 the icons of the tips stand beside their words in right-to-left languages', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Align(alignment: Alignment.topRight, child: TextWithIcons('⋮ אבג > 🔽 דהו ⬅️')),
+        ),
+      ),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(find.byType(RichText).first);
+    final text = paragraph.text.toPlainText(includeSemanticsLabels: false);
+    double leftOf(IconData icon) {
+      // As a widget it would be placed in the wrong order.
+      final at = text.indexOf(String.fromCharCode(icon.codePoint));
+      expect(at, isNonNegative);
+      return paragraph.getBoxesForSelection(TextSelection(baseOffset: at, extentOffset: at + 1)).first.left;
+    }
+
+    expect(leftOf(Icons.more_vert), greaterThan(leftOf(Icons.filter_alt_outlined)));
+    // Back points the other way there.
+    expect(leftOf(Icons.filter_alt_outlined), greaterThan(leftOf(Icons.arrow_forward)));
+  });
+
   late List<Uri> opened;
   final texts = AppLocalizationsEn();
 
@@ -53,18 +77,7 @@ void main() {
     expect(find.text('Version 1.2.3'), findsOneWidget);
     expect(
       [for (final heading in tester.widgetList<AboutHeading>(find.byType(AboutHeading))) heading.text],
-      [
-        'How to',
-        'Find',
-        'View',
-        'Organize',
-        'Privacy',
-        'Permissions',
-        'License',
-        'Made with',
-        'Translators',
-        'Your library',
-      ],
+      ['How to', 'Find', 'View', 'Organize', 'Privacy', 'Permissions', 'License', 'Made with', 'Your library'],
     );
     expect(find.text('4 photos\n1 video\n5 photos and videos'), findsOneWidget);
   });

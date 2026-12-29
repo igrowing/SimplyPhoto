@@ -113,7 +113,9 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
     final grid = _grid;
     if (grid == null || details.pointerCount < 2) return;
     final focus = details.localFocalPoint;
-    final index = grid.indexAt(x: focus.dx, y: focus.dy + _offset, count: widget.list.length);
+    // The first column is at the right in right-to-left languages (NFR-16).
+    final x = Directionality.of(context) == TextDirection.ltr ? focus.dx : grid.width - focus.dx;
+    final index = grid.indexAt(x: x, y: focus.dy + _offset, count: widget.list.length);
     _settle.value = 1;
     setState(() => _pinch = _Pinch(focus: focus, columns: grid.columns, cell: grid.cell, photo: widget.list[index].id));
   }

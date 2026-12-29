@@ -56,6 +56,15 @@ void main() {
     expect(find.byType(CustomScrollView), findsOneWidget);
   });
 
+  testWidgets('NFR-15 the app follows the languages of the phone, and the choice in the settings', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('fi', 'FI'), Locale('de', 'AT')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    await start(tester);
+    expect(tabNamed('Alben'), findsOneWidget);
+    await start(tester, memory: MemorySettings()..values['settings.language'] = 'zh-Hant');
+    expect(tabNamed('相簿'), findsOneWidget);
+  });
+
   testWidgets('TAB-2 swiping over the photos changes the tab, but not on the Map tab', (tester) async {
     await start(tester);
     await swipe(tester, -400);

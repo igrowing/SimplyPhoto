@@ -6,6 +6,7 @@ import 'package:simplyphoto/app/pinned_guard.dart';
 import 'package:simplyphoto/app/services.dart';
 import 'package:simplyphoto/app/theme.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/app_language.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
 
@@ -63,7 +64,9 @@ class _SimplyPhotoAppState extends State<SimplyPhotoApp> {
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      locale: language == null ? null : Locale(language),
+      locale: language == null ? null : appLocale([language]),
+      localeListResolutionCallback: (locales, _) =>
+          appLocale([for (final locale in locales ?? const <Locale>[]) locale.toLanguageTag()]),
       themeMode: switch (settings?.theme) {
         AppTheme.light => ThemeMode.light,
         AppTheme.dark => ThemeMode.dark,

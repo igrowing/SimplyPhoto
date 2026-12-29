@@ -690,7 +690,10 @@ cd packages/photo_core && dart test
 comes from [pubspec.yaml](pubspec.yaml), the build number from the run of the pipeline. Details, also about the signing
 key, are in [docs/pipeline.md](docs/pipeline.md).
 
-**Texts** are in [lib/l10n/app_en.arb](lib/l10n/app_en.arb). `flutter gen-l10n` makes Dart code from them.
+**Texts** are in [lib/l10n/app_en.arb](lib/l10n/app_en.arb), the translations beside it in `app_xx.arb`.
+`flutter gen-l10n` makes Dart code from them. A new or changed text must be translated in all of them:
+[translations_test.dart](test/shared/translations_test.dart) fails otherwise. Which language the app uses, for its
+texts, recognized words and places alike, is decided in [app_language.dart](lib/shared/app_language.dart).
 
 ## 17. Where to put new code
 
@@ -698,7 +701,8 @@ key, are in [docs/pipeline.md](docs/pipeline.md).
 | --- | --- |
 | Add a rule or a calculation | `photo_core`, with a plain Dart test |
 | Add a condition to the filter | `PhotoFilter` with its JSON, `conditionsOf` for the map, [filter_condition.dart](lib/data/filter_condition.dart), the filter screen with its controller, and `describeFilter` for the heading. Raise the version of the album file |
-| Add a word to recognize | A line in [labels.txt](assets-source/labels.txt), then `python assets-source/make_labels.py --words`, a text under `labelName` in [app_en.arb](lib/l10n/app_en.arb), and the number of words in `label_names_test.dart` |
+| Add a language | `app_xx.arb`, its own name in [app_language.dart](lib/shared/app_language.dart), `_languages` in [make_places.dart](tool/make_places.dart) with a new place list, `edit_properties` in `android/app/src/main/res/values-xx`, and the list in `translations_test.dart` |
+| Add a word to recognize | A line in [labels.txt](assets-source/labels.txt), then `python assets-source/make_labels.py --words`, a text under `labelName` in every `app_xx.arb`, and the number of words in `label_names_test.dart` |
 | Store something new about a photo | A new migration in [library_database.dart](lib/data/library_database.dart), then the repository |
 | Add a command for photos | `PhotoCommands`, `AppPhotoCommands`, **and** `PinnedCommands` |
 | Use a function of the system | An interface with an Android class in `lib/platform`, a thin Kotlin channel, and a fake for tests |

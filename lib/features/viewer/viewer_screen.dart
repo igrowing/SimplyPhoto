@@ -826,7 +826,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
             },
           ),
         Align(
-          alignment: isWide ? Alignment.centerRight : Alignment.bottomCenter,
+          alignment: isWide ? AlignmentDirectional.centerEnd : Alignment.bottomCenter,
           child: FadeTransition(
             opacity: route,
             child: _buildToolbar(isVertical: isWide),
@@ -942,7 +942,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   Widget _buildDetails({required bool isWide}) {
     final current = _controller.current;
     return Align(
-      alignment: isWide ? Alignment.centerLeft : Alignment.topCenter,
+      alignment: isWide ? AlignmentDirectional.centerStart : Alignment.topCenter,
       child: AnimatedSwitcher(
         duration: _movement,
         child: current == null || !_controller.isDetailsOpen

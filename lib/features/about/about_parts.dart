@@ -63,14 +63,30 @@ class TextWithIcons extends StatelessWidget {
 
   static final _emoji = RegExp(icons.keys.map(RegExp.escape).join('|'));
 
+  /// [icon] as a character. Flutter mixes up the places of several widgets in a right-to-left line, but not of these.
+  static TextSpan _glyph(IconData icon) {
+    // The only one of them that points along the line (NFR-16).
+    final shown = icon == Icons.arrow_back ? Icons.arrow_forward : icon;
+    return TextSpan(
+      text: String.fromCharCode(shown.codePoint),
+      semanticsLabel: '',
+      style: TextStyle(fontFamily: shown.fontFamily, package: shown.fontPackage, fontSize: 18, height: 1),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isRightToLeft = Directionality.of(context) == TextDirection.rtl;
     final spans = <InlineSpan>[];
     text.splitMapJoin(
       _emoji,
       onMatch: (match) {
-        final icon = Icon(icons[match[0]], size: 18);
-        spans.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: icon));
+        final icon = icons[match[0]];
+        spans.add(
+          isRightToLeft && icon != null
+              ? _glyph(icon)
+              : WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(icon, size: 18)),
+        );
         return '';
       },
       onNonMatch: (part) {

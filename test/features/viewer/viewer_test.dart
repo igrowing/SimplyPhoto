@@ -17,6 +17,7 @@ import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
+import 'package:simplyphoto/shared/photo_toolbar.dart';
 
 import '../../fakes.dart';
 
@@ -178,6 +179,21 @@ void main() {
     await drag(tester, const Offset(90, 0));
     expect(shown, [1, 2]);
   });
+
+  for (final direction in TextDirection.values) {
+    testWidgets('NFR-16 in landscape the toolbar is opposite the arrow and the details, $direction', (tester) async {
+      await open(tester, direction: direction, size: const Size(800, 400));
+      final isLtr = direction == TextDirection.ltr;
+      final toolbar = tester.getRect(find.byType(PhotoToolbar));
+      final back = tester.getRect(find.byKey(const ValueKey('viewer-back')));
+      expect(isLtr ? toolbar.right : toolbar.left, isLtr ? 800 : 0);
+      expect(back.overlaps(toolbar), isFalse);
+      await tester.timedDragFrom(const Offset(400, 150), const Offset(0, 100), const Duration(milliseconds: 200));
+      await settle(tester);
+      final details = tester.getRect(find.byType(DetailsPanel));
+      expect(isLtr ? details.left : details.right, isLtr ? 0 : 800);
+    });
+  }
 
   testWidgets('9.2 swiping down opens the details, up closes them, up again closes the viewer', (tester) async {
     await open(tester);

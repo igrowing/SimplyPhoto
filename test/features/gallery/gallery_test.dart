@@ -151,6 +151,27 @@ void main() {
     expect(columns(tester), 1);
   });
 
+  testWidgets('NFR-16, GAL-3 a pinch keeps the photo under the fingers in right-to-left languages', (tester) async {
+    await open(tester, direction: TextDirection.rtl);
+    scroll(tester).jumpTo(8000);
+    await tester.pumpAndSettle();
+    // The first photo of a row is at the right. Between two photos there is a gap, so not exactly in the middle.
+    const place = Offset(300, 400);
+    final before = photoAt(tester, place);
+    final one = await tester.startGesture(place - const Offset(20, 0), pointer: 7);
+    final two = await tester.startGesture(place + const Offset(20, 0), pointer: 8);
+    for (var i = 1; i <= 10; i++) {
+      await one.moveTo(place - Offset(20 + 8.0 * i, 0));
+      await two.moveTo(place + Offset(20 + 7.0 * i, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await one.up();
+    await two.up();
+    await tester.pumpAndSettle();
+    expect(columns(tester), 1);
+    expect(photoAt(tester, place), before);
+  });
+
   testWidgets('NFR-19 the number of columns can be chosen in the menu', (tester) async {
     await open(tester);
     await tester.tap(find.text('More'));

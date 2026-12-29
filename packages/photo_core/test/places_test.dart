@@ -177,7 +177,7 @@ void main() {
 
     test('AUT-26, NFR-15 has the towns and all languages of the app', () {
       expect(places.townCount, inInclusiveRange(60000, 70000));
-      expect(places.languages, hasLength(19));
+      expect(places.languages, hasLength(18));
       final siena = places.nearestTown(43.3186, 11.3308) ?? -1;
       expect(places.namesOfTown(siena, 'ru').parts, ['Сиена', 'Тоскана', 'Италия']);
     });

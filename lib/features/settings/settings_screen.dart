@@ -9,13 +9,11 @@ import 'package:simplyphoto/features/settings/hidden_albums_screen.dart';
 import 'package:simplyphoto/features/settings/problem_reports_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_questions.dart';
+import 'package:simplyphoto/shared/app_language.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/problem_reports.dart';
-
-/// Languages by their own name. A language is offered once its texts exist (NFR-15).
-const _languageNames = {'en': 'English'};
 
 /// Position of the slider for "never", one beyond the longest time offered.
 const _neverPosition = 11;
@@ -174,16 +172,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               _Group(texts.groupAppearance),
               ListTile(
-                title: Text(texts.language),
-                subtitle: Text(language == null ? texts.asSystem : _languageNames[language] ?? language),
+                title: Row(
+                  children: [
+                    const Icon(Icons.translate),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(texts.language)),
+                  ],
+                ),
+                subtitle: Text(language == null ? texts.asSystem : languageName(language)),
                 onTap: () => unawaited(
                   _choose<String?>(
                     texts.language,
-                    [
-                      (null, texts.asSystem),
-                      for (final locale in AppLocalizations.supportedLocales)
-                        (locale.toLanguageTag(), _languageNames[locale.toLanguageTag()] ?? locale.toLanguageTag()),
-                    ],
+                    [(null, texts.asSystem), for (final tag in offeredLanguages) (tag, languageName(tag))],
                     language,
                     _settings.setLanguage,
                   ),

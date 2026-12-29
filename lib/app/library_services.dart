@@ -20,18 +20,11 @@ import 'package:simplyphoto/platform/problem_source.dart';
 import 'package:simplyphoto/platform/recycle_bin.dart';
 import 'package:simplyphoto/platform/task_notice.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
+import 'package:simplyphoto/shared/app_language.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/label_names.dart';
 import 'package:simplyphoto/shared/problem_reports.dart';
-
-const _english = Locale('en');
-
-/// The texts of the app in [language], English if there are none.
-AppLocalizations _textsIn(String language) {
-  final locale = Locale(language.split(RegExp('[-_]')).first);
-  return lookupAppLocalizations(AppLocalizations.delegate.isSupported(locale) ? locale : _english);
-}
 
 /// The services around the library. They work without a screen too, for the check in the background (AUT-13).
 class LibraryServices {
@@ -118,9 +111,12 @@ class LibraryServices {
     final database = await openLibraryDatabase(p.join(folder, 'library.db'), onRebuilt: () => wasRebuilt = true);
     final store = DatabaseSettingsStore(database);
     final settings = await AppSettings.load(store);
-    // The language of the app, not only of those it is translated to: the place list knows more (AUT-21).
-    String language() => settings.language ?? PlatformDispatcher.instance.locale.toLanguageTag();
-    final places = PlaceService(language: language());
+    // The same as on the screen, so that places and recognized words are in the language of the app (AUT-5, AUT-21).
+    Locale language() => appLocale(switch (settings.language) {
+      final chosen? => [chosen],
+      null => [for (final locale in PlatformDispatcher.instance.locales) locale.toLanguageTag()],
+    });
+    final places = PlaceService(language: language().toLanguageTag());
     final updater = LibraryUpdater(
       db: database,
       index: index,
@@ -133,11 +129,12 @@ class LibraryServices {
     final photos = LibraryRepository(db: database, index: index, updater: updater, recycleBin: bin, places: places);
     String? labelLanguage;
     void useLanguage() {
-      places.language = language();
-      final texts = _textsIn(language());
+      final locale = language();
+      places.language = locale.toLanguageTag();
+      final texts = lookupAppLocalizations(locale);
       if (texts.localeName == labelLanguage) return;
       labelLanguage = texts.localeName;
-      photos.labelTexts = labelTexts(vocabulary, own: texts, english: lookupAppLocalizations(_english));
+      photos.labelTexts = labelTexts(vocabulary, own: texts, english: lookupAppLocalizations(englishLocale));
     }
 
     void useLibraryOptions() => photos.options = settings.library;
@@ -161,10 +158,10 @@ class LibraryServices {
           : TaggingNotice(
               notice,
               text: () {
-                final texts = _textsIn(language());
+                final texts = lookupAppLocalizations(language());
                 return TaskNoticeText(channel: texts.taskChannel, title: texts.recognizingPhotos, cancel: texts.cancel);
               },
-              progressOf: (done, total) => _textsIn(language()).photosScanned(done, total),
+              progressOf: (done, total) => lookupAppLocalizations(language()).photosScanned(done, total),
             ),
     );
     final services = LibraryServices._(

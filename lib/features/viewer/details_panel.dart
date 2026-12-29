@@ -121,7 +121,9 @@ class _DetailsPanelState extends State<DetailsPanel> {
   Widget build(BuildContext context) {
     final ground = Theme.of(context).colorScheme.surface.withValues(alpha: detailsOpacity);
     final safe = MediaQuery.paddingOf(context);
-    final side = EdgeInsets.only(left: safe.left);
+    // In landscape the panel lies at the start of the line (NFR-16).
+    final isLeft = Directionality.of(context) == TextDirection.ltr;
+    final side = EdgeInsets.only(left: isLeft ? safe.left : 0, right: isLeft ? 0 : safe.right);
     // The curves of the histogram bring a more transparent ground of their own (DET-9).
     return Material(
       type: MaterialType.transparency,

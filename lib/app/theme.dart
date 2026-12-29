@@ -4,7 +4,7 @@ import 'package:simplyphoto/shared/photo_toolbar.dart';
 /// Blue of the app icon. The colours derive from it where the system offers none of its own (LOK-1).
 const Color iconBlue = Color(0xFF1A80D2);
 
-/// Keeps messages off the toolbar of the viewer, which is at the right edge of a wide screen. A tap meant for a button
+/// Keeps messages off the toolbar of the viewer, which is at the end of the line of a wide screen. A tap meant for a button
 /// must not reach a message, such as its "Undo".
 class MessagePlace extends StatelessWidget {
   /// Applies to the messages of [child].
@@ -18,13 +18,14 @@ class MessagePlace extends StatelessWidget {
     final theme = Theme.of(context);
     final messages = theme.snackBarTheme;
     final inset = messages.insetPadding ?? EdgeInsets.zero;
-    final right = isToolbarBeside(context)
-        ? inset.right + verticalPhotoToolbarWidth + MediaQuery.paddingOf(context).right
-        : inset.right;
+    final room = isToolbarBeside(context) ? verticalPhotoToolbarWidth + endPaddingOf(context) : 0.0;
+    final isEndRight = Directionality.of(context) == TextDirection.ltr;
     // Always a theme, so that the screens below keep their state when the phone is turned.
     return Theme(
       data: theme.copyWith(
-        snackBarTheme: messages.copyWith(insetPadding: inset.copyWith(right: right)),
+        snackBarTheme: messages.copyWith(
+          insetPadding: inset + EdgeInsets.only(left: isEndRight ? 0 : room, right: isEndRight ? room : 0),
+        ),
       ),
       child: child,
     );

@@ -138,7 +138,9 @@ use the editor you love. SimplyPhoto opens it for you.
   when the battery is low. *Settings* show how far it is, and can limit it to charging time. It recognizes things, not who
   is in a photo.
 - **Hiding is not locking.** Hidden albums do not appear in the gallery, but file managers still show their files.
-- **Language:** the app is in English for now.
+- **Languages:** Arabic, Chinese (simplified and traditional), Czech, Dutch, English, French, German, Hebrew, Hindi,
+  Italian, Japanese, Polish, Portuguese (Brazil), Russian, Spanish, Turkish and Ukrainian. The translations were made
+  by an AI and not yet checked by native speakers. Corrections are welcome.
 
 ## Miscellaneous
 

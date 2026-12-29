@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/settings/settings_screen.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/app_language.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
 import 'package:simplyphoto/shared/problem_reports.dart';
@@ -87,6 +88,19 @@ void main() {
     store.values.addAll({'settings.photoGap': 'wide', 'settings.theme': 'pink', 'settings.library': '{'});
     final again = await AppSettings.load(store);
     expect((again.photoGap, again.theme, again.library), (5, AppTheme.system, const LibraryOptions()));
+  });
+
+  testWidgets('NFR-15 every language is offered by its own name, and the choice is kept', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Language'));
+    await tester.pumpAndSettle();
+    for (final tag in offeredLanguages) {
+      await tester.scrollUntilVisible(find.text(languageName(tag)), 100, scrollable: find.byType(Scrollable).last);
+    }
+    await tester.tap(find.text('繁體中文'));
+    await tester.pumpAndSettle();
+    expect(settings.language, 'zh-Hant');
+    expect(find.text('繁體中文'), findsOneWidget);
   });
 
   testWidgets('SET-2 the group shows how far the recognition is, and its switches work', (tester) async {

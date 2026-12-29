@@ -7,13 +7,19 @@ const double photoToolbarHeight = 64;
 /// it stay where they are when its buttons change.
 const double verticalPhotoToolbarWidth = 96;
 
-/// Whether toolbars lie at the right edge, where a screen that is wider than high has more room (3.6).
+/// Whether toolbars lie at the end of the line, the right edge in most languages (NFR-16), where a screen that is wider than high has more room (3.6).
 bool isToolbarBeside(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
   return size.width > size.height;
 }
 
-/// Lays a [toolbar] over the lower edge of a scrolling content, or beside it at the right edge (3.6).
+/// Room of the system at the end of the line, such as for a camera cut-out.
+double endPaddingOf(BuildContext context) {
+  final padding = MediaQuery.paddingOf(context);
+  return Directionality.of(context) == TextDirection.ltr ? padding.right : padding.left;
+}
+
+/// Lays a [toolbar] over the lower edge of a scrolling content, or beside it at the end of the line (3.6).
 class ToolbarLayout extends StatelessWidget {
   /// Creates the layout.
   const ToolbarLayout({required this.toolbar, required this.builder, super.key});
@@ -28,21 +34,21 @@ class ToolbarLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final isBeside = isToolbarBeside(context);
     final padding = MediaQuery.paddingOf(context);
-    final width = verticalPhotoToolbarWidth + padding.right;
+    final width = verticalPhotoToolbarWidth + endPaddingOf(context);
     // The same widgets in both cases, so that the content keeps its state when the phone is turned.
     return Stack(
       children: [
-        Positioned(
-          left: 0,
+        PositionedDirectional(
+          start: 0,
           top: 0,
-          right: isBeside ? width : 0,
+          end: isBeside ? width : 0,
           bottom: 0,
           child: builder(context, padding.bottom + (isBeside ? 0 : photoToolbarHeight)),
         ),
-        Positioned(
-          left: isBeside ? null : 0,
+        PositionedDirectional(
+          start: isBeside ? null : 0,
           top: isBeside ? 0 : null,
-          right: 0,
+          end: 0,
           bottom: 0,
           child: toolbar(context, isVertical: isBeside),
         ),
@@ -59,14 +65,22 @@ class PhotoToolbar extends StatelessWidget {
   /// The buttons.
   final List<ToolbarButton> buttons;
 
-  /// Whether it lies at the right edge instead of the lower one.
+  /// Whether it lies at the end of the line instead of the lower edge.
   final bool isVertical;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
-    child: SafeArea(top: isVertical, left: !isVertical, child: isVertical ? _buildColumn() : _buildRow()),
-  );
+  Widget build(BuildContext context) {
+    final isEndRight = Directionality.of(context) == TextDirection.ltr;
+    return Material(
+      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
+      child: SafeArea(
+        top: isVertical,
+        left: !isVertical || !isEndRight,
+        right: !isVertical || isEndRight,
+        child: isVertical ? _buildColumn() : _buildRow(),
+      ),
+    );
+  }
 
   /// The first lines of the labels are aligned, so the icons stay in one line when some labels need two.
   Widget _buildRow() => ConstrainedBox(
@@ -156,7 +170,8 @@ class ToolbarButton extends StatelessWidget {
               RotatedBox(quarterTurns: 0, child: picture ?? Icon(icon)),
               const SizedBox(height: 2),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                // Little room, so that long words of other languages fit on a narrow phone (NFR-15).
+                padding: const EdgeInsets.symmetric(horizontal: 1),
                 child: Text(
                   label,
                   style: Theme.of(context).textTheme.labelSmall,

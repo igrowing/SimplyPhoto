@@ -168,8 +168,6 @@ class _AboutScreenState extends State<AboutScreen> {
         _link(texts.sourceCode, AboutLinks.source),
         AboutHeading(texts.aboutMadeWith),
         ..._buildCredits(texts),
-        AboutHeading(texts.aboutTranslators),
-        Text(texts.aboutTranslatorsText),
         const SizedBox(height: 24),
         Text(texts.aboutTrademark),
         AboutHeading(texts.aboutStatistics),
