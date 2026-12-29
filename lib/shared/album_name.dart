@@ -18,3 +18,10 @@ String albumName(Album album, AppLocalizations texts) => switch (album.id) {
   PersonAlbumId() => album.name.isEmpty ? texts.unnamedPerson : album.name,
   MessengerAlbumId() || FolderAlbumId() || SavedAlbumId() => album.name,
 };
+
+/// What a part of the Albums tab is called (COL-1).
+String sectionName(AlbumSection section, AppLocalizations texts) => switch (section) {
+  AlbumSection.frequent => texts.frequentlyUsed,
+  AlbumSection.other => texts.otherAlbums,
+  AlbumSection.people => texts.people,
+};

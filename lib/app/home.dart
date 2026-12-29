@@ -176,7 +176,8 @@ class _HomeState extends State<Home> {
       final gallery = _shownGallery.value;
       return gallery == null ? null : Heading(name: albumName(album, texts), content: gallery);
     }
-    return _albums.words.isEmpty ? null : Heading(name: texts.searchHeading(_albums.words), content: _albums);
+    final title = _albums.title(texts);
+    return title == null ? null : Heading(name: title, content: _albums);
   }
 
   /// The gallery at the bottom of [tab].
@@ -218,7 +219,8 @@ class _HomeState extends State<Home> {
       _followOrder(tab);
       return true;
     }
-    return tab == MainTab.albums && (_albums.close() || _albums.clearSelection() || _albums.endSearch());
+    return tab == MainTab.albums &&
+        (_albums.close() || _albums.clearSelection() || _albums.endSearch() || _albums.closeSection());
   }
 
   /// The order may have been changed in a result that is closed now (GAL-29).

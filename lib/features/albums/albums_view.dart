@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show AsyncCallback;
 import 'package:flutter/material.dart';
@@ -313,9 +314,35 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     return isAllowed;
   }
 
-  Future<void> _create() {
+  Future<void> _create() async {
     final texts = AppLocalizations.of(context);
-    return showNameDialog(context, title: texts.newAlbum, action: texts.create, submit: _controller.create);
+    PhotoFolder? created;
+    await showNameDialog(
+      context,
+      title: texts.newAlbum,
+      action: texts.create,
+      submit: (name) async => created = await _controller.create(name),
+    );
+    if (created case final folder? when mounted) _reveal(FolderAlbumId(folder));
+  }
+
+  /// Shows the tile of the new album [id]. It is empty, and so often the last one (COL-22).
+  void _reveal(AlbumId id) {
+    if (_controller.section != AlbumSection.other || _controller.words.isNotEmpty) {
+      _controller
+        ..endSearch()
+        ..closeSection();
+      if (_controller.shown?.find(id) != null) return;
+      _controller
+        ..clearSelection()
+        ..openSection(AlbumSection.other);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final (list, scroll) = (_controller.shown?.other ?? const <Album>[], _controller.scroll);
+      final (index, width) = (list.indexWhere((album) => album.id == id), _area.currentContext?.size?.width);
+      if (!mounted || _controller.section == null || index < 0 || width == null || !scroll.hasClients) return;
+      scroll.jumpTo(math.min(albumTileOffset(index, width), scroll.position.maxScrollExtent));
+    });
   }
 
   /// Gives a person a name, or takes it away. No file is renamed (PEO-9).
@@ -556,11 +583,20 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     if (!isRemoved && mounted) _tell(texts.folderNotEmpty);
   }
 
-  List<Widget> _buildPart(String title, List<Album> albums, double width) => albumPart(
+  /// The tiles of [section]. If some are left out, its title leads to all of them (COL-25). The title of an opened
+  /// section is that of the screen.
+  List<Widget> _buildPart(AlbumSection section, AlbumBoard shown, double width) => albumPart(
     context,
-    title: title,
-    albums: albums,
+    title: _controller.isWhole || _controller.words.isNotEmpty
+        ? sectionName(section, AppLocalizations.of(context))
+        : null,
+    albums: shown.of(section),
     width: width,
+    total: switch (_controller.board?.of(section).length) {
+      final total? when _controller.isWhole && total > shown.of(section).length => total,
+      _ => null,
+    },
+    onOpen: _controller.canOpen(section) ? () => _controller.openSection(section) : null,
     tile: (tile, album, side) => AlbumTile(
       album: album,
       photos: widget.photos,
@@ -623,16 +659,20 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                     ),
             )
           : LayoutBuilder(
-              builder: (context, box) => CustomScrollView(
-                key: const PageStorageKey('albums'),
-                controller: _controller.scroll,
-                slivers: [
-                  if (board.frequent.isNotEmpty) ..._buildPart(texts.frequentlyUsed, board.frequent, box.maxWidth),
-                  if (board.other.isNotEmpty) ..._buildPart(texts.otherAlbums, board.other, box.maxWidth),
-                  if (board.people.isNotEmpty) ..._buildPart(texts.people, board.people, box.maxWidth),
-                  SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
-                ],
-              ),
+              builder: (context, box) {
+                // How many tiles are shown depends on the columns.
+                _controller.setColumns(albumColumnsIn(box.maxWidth));
+                final shown = _controller.shown ?? board;
+                return CustomScrollView(
+                  key: _controller.isWhole ? const PageStorageKey('albums') : const ValueKey('some albums'),
+                  controller: _controller.scroll,
+                  slivers: [
+                    for (final section in AlbumSection.values)
+                      if (shown.of(section).isNotEmpty) ..._buildPart(section, shown, box.maxWidth),
+                    SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
+                  ],
+                );
+              },
             ),
     );
   }

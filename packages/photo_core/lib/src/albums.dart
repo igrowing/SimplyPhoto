@@ -426,6 +426,24 @@ class AlbumChoices {
   });
 }
 
+/// The parts of the Albums tab (`COL-1`).
+enum AlbumSection {
+  /// "Frequently used".
+  frequent,
+
+  /// "Other albums".
+  other,
+
+  /// "People".
+  people,
+}
+
+/// So many tiles of a part are shown at least before the others are left out (`COL-25`).
+const int fewestTiles = 6;
+
+/// How many tiles of a part are shown in [columns] columns: only whole rows (`COL-25`).
+int tilesShownIn(int columns) => (fewestTiles / columns).ceil() * columns;
+
 /// The three parts of the Albums tab (`COL-1`).
 class AlbumBoard {
   /// Creates the parts.
@@ -439,6 +457,24 @@ class AlbumBoard {
 
   /// "People" (`PEO-6`).
   final List<Album> people;
+
+  /// The albums of [section].
+  List<Album> of(AlbumSection section) => switch (section) {
+    AlbumSection.frequent => frequent,
+    AlbumSection.other => other,
+    AlbumSection.people => people,
+  };
+
+  /// Only the albums of [section].
+  AlbumBoard only(AlbumSection section) => AlbumBoard(
+    frequent: section == AlbumSection.frequent ? frequent : const [],
+    other: section == AlbumSection.other ? other : const [],
+    people: section == AlbumSection.people ? people : const [],
+  );
+
+  /// Only the first [count] of "Other albums" and of "People" (`COL-25`).
+  AlbumBoard shortened(int count) =>
+      AlbumBoard(frequent: frequent, other: other.take(count).toList(), people: people.take(count).toList());
 
   /// All albums in the order shown.
   List<Album> get all => [...frequent, ...other, ...people];

@@ -378,4 +378,20 @@ void main() {
     }
     expect(names(board(contents).other), isNot(contains(startsWith('fixed:recycleBin'))));
   });
+
+  test('COL-25 only whole rows of tiles are shown, at least 6 tiles', () {
+    expect([for (var columns = 1; columns <= 8; columns++) tilesShownIn(columns)], [6, 6, 6, 8, 10, 6, 7, 8]);
+  });
+
+  test('COL-25 a shortened board leaves out albums at the end, never of "Frequently used"', () {
+    Album album(int number) =>
+        Album(id: PersonAlbumId(number), name: '', count: 1, bytes: 0, newest: 0, cover: const []);
+    final ten = [for (var i = 0; i < 10; i++) album(i)];
+    final all = AlbumBoard(frequent: ten, other: ten, people: ten.sublist(0, 3));
+    final short = all.shortened(6);
+    expect([for (final section in AlbumSection.values) short.of(section).length], [10, 6, 3]);
+    expect(short.other, ten.sublist(0, 6));
+    final other = all.only(AlbumSection.other);
+    expect([for (final section in AlbumSection.values) other.of(section).length], [0, 10, 0]);
+  });
 }

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
@@ -13,7 +15,9 @@ import 'package:simplyphoto/shared/top_line.dart';
 class AlbumsController extends ChangeNotifier implements HeadedContent {
   /// Creates the state.
   AlbumsController({required this._photos, required this._settings, this.isPicking = false}) {
-    scroll.addListener(() => _isScrolled.value = scroll.hasClients && scroll.offset > 0);
+    for (final each in [_boardScroll, _listScroll]) {
+      each.addListener(() => _isScrolled.value = scroll.hasClients && scroll.offset > 0);
+    }
   }
 
   static final _log = Logger('AlbumsController');
@@ -41,11 +45,68 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
   AlbumBoard? get board => _board;
   AlbumBoard? _board;
 
-  /// The tiles the user sees: those that a [search] found, otherwise all.
+  /// The tiles the user sees: those that a [search] found, all of the opened [section], or the first ones of each part.
   AlbumBoard? get shown {
-    final (board, nameOf) = (_board, _nameOf);
-    if (board == null || nameOf == null) return board;
-    return board.where((album) => isAlbumFound(nameOf(album), _words));
+    final (board, nameOf, section) = (_board, _nameOf, _section);
+    if (board == null) return null;
+    if (nameOf != null) return board.where((album) => isAlbumFound(nameOf(album), _words));
+    return section == null ? board.shortened(_tilesShown) : board.only(section);
+  }
+
+  /// The part of the tab whose albums are all shown, in place of the others (COL-25).
+  AlbumSection? get section => _section;
+  AlbumSection? _section;
+
+  /// How many tiles of a part are shown while none is opened.
+  int _tilesShown = fewestTiles;
+
+  /// The tiles lie in [columns] columns now. May be called while the screen is being built.
+  void setColumns(int columns) {
+    final count = tilesShownIn(columns);
+    if (count == _tilesShown) return;
+    _tilesShown = count;
+    if (!_dropUnseen()) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  /// Whether all albums of [section] can be shown: not if that took selected ones of another part out of view.
+  bool canOpen(AlbumSection section) {
+    final keys = {for (final album in _board?.of(section) ?? const <Album>[]) album.id.key};
+    return keys.isNotEmpty && keys.containsAll(_selected);
+  }
+
+  /// Shows all albums of [section] and nothing else (COL-25).
+  void openSection(AlbumSection section) {
+    if (!canOpen(section)) return;
+    _section = section;
+    _beginList();
+    notifyListeners();
+  }
+
+  /// Returns to the first albums of all parts. Returns whether one was open.
+  bool closeSection() {
+    if (_section == null) return false;
+    _section = null;
+    _dropUnseen();
+    notifyListeners();
+    return true;
+  }
+
+  /// Heading of what takes the place of all parts, `null` while they are shown (GAL-37).
+  String? title(AppLocalizations texts) => switch (_section) {
+    _ when _words.isNotEmpty => texts.searchHeading(_words),
+    final section? => sectionName(section, texts),
+    null => null,
+  };
+
+  /// Whatever is selected can be seen (COL-24). Returns whether that changed the selection.
+  bool _dropUnseen() {
+    if (_selected.isEmpty) return false;
+    final count = _selected.length;
+    _selected.retainAll({for (final album in shown?.all ?? const <Album>[]) album.id.key});
+    return _selected.length != count;
   }
 
   /// What is searched for in the names of the albums, empty if nothing (SEA-20).
@@ -58,7 +119,7 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
     _words = text.trim();
     _nameOf = _words.isEmpty ? null : nameOf;
     _selected.clear();
-    showBeginning();
+    _beginList();
     notifyListeners();
   }
 
@@ -69,8 +130,18 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
     return true;
   }
 
-  /// The place in the tiles.
-  final scroll = ScrollController();
+  /// Whether all parts are shown, neither found albums nor those of one [section].
+  bool get isWhole => _section == null && _words.isEmpty;
+
+  /// The place in the tiles. That in all parts is kept while others are shown (COL-25).
+  ScrollController get scroll => isWhole ? _boardScroll : _listScroll;
+  final _boardScroll = ScrollController();
+  final _listScroll = ScrollController(keepScrollOffset: false);
+
+  void _beginList() {
+    if (_listScroll.hasClients) _listScroll.jumpTo(0);
+    _isScrolled.value = false;
+  }
 
   @override
   ValueListenable<bool> get isScrolled => _isScrolled;
@@ -226,7 +297,8 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
       _opened = board.find(opened.id);
       if (_opened == null) onGone?.call();
     }
-    if (_selected.isNotEmpty) _selected.retainAll({for (final album in board.all) album.id.key});
+    if (_section case final section? when board.of(section).isEmpty) _section = null;
+    _dropUnseen();
     notifyListeners();
   }
 
@@ -331,7 +403,8 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
   void dispose() {
     _disposed = true;
     _settings.removeListener(_arrange);
-    scroll.dispose();
+    _boardScroll.dispose();
+    _listScroll.dispose();
     _isScrolled.dispose();
     unawaited(_subscription?.cancel());
     super.dispose();

@@ -272,7 +272,7 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
       unawaited(widget.services.settings.write(_searchKey, ''));
       return;
     }
-    if (tab == MainTab.albums && (_albums.close() || _albums.endSearch())) return;
+    if (tab == MainTab.albums && (_albums.close() || _albums.endSearch() || _albums.closeSection())) return;
     if (_tabs.index != 0) return _tabs.animateTo(0);
     unawaited(widget.services.requests.cancel());
   }
@@ -290,9 +290,9 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
     final (String, HeadedContent)? open = switch (_results.of(_tab).lastOrNull) {
       final result? => (result.title(texts), result.gallery),
       null when _tab != MainTab.albums => null,
-      null => switch ((_albums.opened, _shownGallery.value)) {
-        (final album?, final gallery?) => (albumName(album, texts), gallery),
-        (null, _) when _albums.words.isNotEmpty => (texts.searchHeading(_albums.words), _albums),
+      null => switch ((_albums.opened, _shownGallery.value, _albums.title(texts))) {
+        (final album?, final gallery?, _) => (albumName(album, texts), gallery),
+        (null, _, final title?) => (title, _albums),
         _ => null,
       },
     };

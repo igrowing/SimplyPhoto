@@ -9,6 +9,7 @@ import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/viewer/viewer_screen.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
+import 'package:simplyphoto/shared/top_line.dart';
 
 import '../fakes.dart';
 import 'fake_services.dart';
@@ -86,6 +87,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(currentTab(tester), MainTab.camera.index);
     expect(tester.widget<PopScope<void>>(find.byType(PopScope<void>)).canPop, isTrue);
+  });
+
+  testWidgets('COL-25, NAV-2 Back leads from an album to the opened part, then to all albums', (tester) async {
+    final photos = FakePhotos(40)
+      ..contents = [for (var i = 1; i <= 9; i++) folderContent('Pictures/Album $i', images: i)];
+    await start(tester, photos: photos);
+    await tester.tap(tabNamed('Albums'));
+    await tester.pumpAndSettle();
+    final title = find.textContaining('Other albums (');
+    await tester.scrollUntilVisible(title, 200, scrollable: find.byType(Scrollable).hitTestable().last);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.byType(HeadingLine), findsOneWidget);
+    await tester.tap(find.widgetWithText(AlbumTile, 'Album 9'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Album 9 ('), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(HeadingLine), matching: title), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(currentTab(tester), MainTab.albums.index);
+    expect(find.byType(HeadingLine), findsNothing);
   });
 
   testWidgets('TAB-3 the Camera tab keeps its scroll position', (tester) async {

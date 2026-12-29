@@ -914,6 +914,149 @@ void main() {
     expect(commands.calls, hasLength(1));
   });
 
+  group('COL-25 many albums', () {
+    /// "Everything" and Album 20 to 01, by number.
+    setUp(() {
+      photos
+        ..bin[9] = 1
+        ..contents = [for (var i = 1; i <= 20; i++) folderContent('Pictures/Album ${'$i'.padLeft(2, '0')}', images: i)];
+    });
+
+    Finder title(String text) => find.text(text);
+
+    bool isShown(String name) => controller.shown?.all.any((album) => album.name == name) ?? false;
+
+    testWidgets('only the first 6 are shown, the title opens all, and Back returns to the old place', (tester) async {
+      await open(tester, size: const Size(400, 700));
+      expect(controller.shown?.other, hasLength(6));
+      expect((isShown('Album 16'), isShown('Album 15')), (true, false));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -150));
+      await tester.pumpAndSettle();
+      final place = controller.scroll.offset;
+      expect(place, greaterThan(0));
+      await tap(tester, title('Other albums (22)'));
+      expect((controller.section, controller.shownCount), (AlbumSection.other, 22));
+      expect((controller.scroll.offset, controller.isScrolled.value), (0, false));
+      expect(find.textContaining('Other albums'), findsNothing);
+      expect(find.text('Frequently used'), findsNothing);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(controller.isScrolled.value, isTrue);
+      expect(controller.closeSection(), isTrue);
+      await tester.pumpAndSettle();
+      expect(controller.scroll.offset, place);
+      // It begins at the top each time.
+      controller.openSection(AlbumSection.other);
+      await tester.pumpAndSettle();
+      expect(controller.scroll.offset, 0);
+    });
+
+    testWidgets('an opened album returns to the opened part', (tester) async {
+      await open(tester);
+      await tap(tester, title('Other albums (22)'));
+      await tap(tester, tileOf('Album 12'));
+      expect(find.text('photos of Album 12'), findsOneWidget);
+      controller.close();
+      await tester.pumpAndSettle();
+      expect((controller.section, isShown('Album 12')), (AlbumSection.other, true));
+    });
+
+    testWidgets('whole rows are shown on a wider screen', (tester) async {
+      await open(tester, size: const Size(800, 1600));
+      expect(controller.shown?.other, hasLength(8));
+      tester.view.physicalSize = const Size(600, 1600);
+      await tester.pumpAndSettle();
+      expect(controller.shown?.other, hasLength(6));
+    });
+
+    testWidgets('a part that fits has a plain title without an arrow', (tester) async {
+      photos.people.persons = [for (var i = 1; i <= 6; i++) fakePerson(i)];
+      await open(tester, size: const Size(400, 2400));
+      expect(title('People'), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+      photos.people.persons = [for (var i = 1; i <= 7; i++) fakePerson(i)];
+      photos.changed.add(null);
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(title('People (7)')), isSemantics(isButton: true, isHeader: true));
+      await tap(tester, title('People (7)'));
+      expect(controller.shown?.people, hasLength(7));
+      expect(controller.shown?.other, isEmpty);
+      // Nobody is left.
+      photos.people.persons = [];
+      photos.changed.add(null);
+      await tester.pumpAndSettle();
+      expect(controller.section, isNull);
+      expect(title('Other albums (22)'), findsOneWidget);
+    });
+
+    testWidgets('the recycle bin is only in the full list', (tester) async {
+      await open(tester);
+      expect(tileOf('Recycle bin'), findsNothing);
+      controller.openSection(AlbumSection.other);
+      expect(controller.shown?.all.last.id, const FixedAlbumId(FixedAlbum.recycleBin));
+    });
+
+    testWidgets('COL-24 only what can be seen is selected', (tester) async {
+      await open(tester);
+      await run(tester, 'Select all');
+      expect(controller.selectedCount, controller.shown?.all.length);
+      expect(controller.selectedAlbums.any((album) => album.name == 'Album 10'), isFalse);
+      controller.clearSelection();
+      await tester.pumpAndSettle();
+      await select(tester, 'Album 20');
+      await tap(tester, title('Other albums (22)'));
+      expect([for (final album in controller.selectedAlbums) album.name], ['Album 20']);
+      await run(tester, 'Select all');
+      expect(controller.selectedCount, 22);
+      controller.closeSection();
+      expect(controller.selectedCount, 6);
+      controller.clearSelection();
+      await tester.pumpAndSettle();
+      await select(tester, 'Album 20');
+      await controller.chooseOrder(AlbumField.name);
+      expect((isShown('Album 20'), controller.isSelecting), (false, false));
+    });
+
+    testWidgets('COL-24 with an album of another part selected, the title does nothing', (tester) async {
+      photos.contents = [...photos.contents, folderContent('Viber/media/Viber Images', images: 1)];
+      await open(tester);
+      await select(tester, 'Viber');
+      await tap(tester, title('Other albums (22)'));
+      expect((controller.section, controller.selectedCount), (null, 1));
+    });
+
+    testWidgets('SEA-20 the search covers all parts and ends in the opened one', (tester) async {
+      photos.people.persons = [fakePerson(1, name: 'Album lover')];
+      await open(tester);
+      await tap(tester, title('Other albums (22)'));
+      controller.search('album', nameOf: (album) => album.name);
+      await tester.pumpAndSettle();
+      expect(controller.shownCount, 21);
+      expect(title('Other albums'), findsOneWidget);
+      controller.endSearch();
+      await tester.pumpAndSettle();
+      expect((controller.section, controller.shownCount), (AlbumSection.other, 22));
+    });
+
+    testWidgets('COL-22 a new album is shown although it is one of the last', (tester) async {
+      await open(tester, size: const Size(400, 700));
+      Future<void> create(String name) async {
+        await tap(tester, button('New album'));
+        await tester.enterText(find.byType(TextField), name);
+        await tap(tester, find.text('Create'));
+        expect(controller.section, AlbumSection.other);
+        final tile = tester.getRect(tileOf(name));
+        expect(tile.top, greaterThanOrEqualTo(0));
+        expect(tile.bottom, lessThanOrEqualTo(700));
+      }
+
+      await create('Holiday');
+      controller.showBeginning();
+      await tester.pumpAndSettle();
+      await create('Summer');
+    });
+  });
+
   testWidgets('ALB-7 the recycle bin is the last tile and has no commands', (tester) async {
     photos.bin[9] = 1;
     await open(tester);

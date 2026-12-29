@@ -107,6 +107,19 @@ void main() {
     expect(requests.answers, hasLength(1));
   });
 
+  testWidgets('COL-25 all albums can be shown, and Back returns before it gives up', (tester) async {
+    photos.contents = [for (var i = 1; i <= 9; i++) folderContent('Pictures/Album $i', images: i)];
+    await start(tester, const PickPhotos());
+    await tap(tester, find.text('Albums'));
+    await tap(tester, find.textContaining('Other albums ('));
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.arrow_back), findsNothing);
+    expect(find.text('Albums'), findsOneWidget);
+    expect(requests.answers, isEmpty);
+  });
+
   testWidgets('NAV-2, GAL-33 Back at the bottom and Cancel give up', (tester) async {
     await start(tester, const PickPhotos());
     await tap(tester, find.text('Albums'));

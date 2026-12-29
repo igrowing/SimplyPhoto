@@ -83,6 +83,7 @@ edit them.
 | **Save a filter as an album** | ⋮ *More* > 🔽 *Filter*, set your conditions, then ⋮ *More* > 🔖 *Save as album* |
 | **Find what the app did not recognize** | ⋮ *More* > 🔽 *Filter* and tick *Nothing detected* |
 | **Create an album** | On the *Albums* tab tap ➕ *New album*. It is a real folder in `Pictures` of the internal storage, which file managers often show as `0/Pictures`. To fill it, select photos and tap 📂 *Copy/Move* |
+| **See all albums** | *Other albums* and *People* show only the first ones. Tap the heading with **>**, such as *Other albums (37) >*, to see all. ⬅️ leads back |
 | **Arrange albums** | Long-press 👇 an album to select it, then tap others. Now tap 📂 *Copy/Move* or 🙈 *Hide*. ⋮ *More* renames or deletes them, or moves them to *Frequently used* |
 | **See all photos of a person** | Open the person's album under *People* at the end of the *Albums* tab. Long-press 👇 it and choose ⋮ *More* > *Rename* to give the person a name, which 🔍 *Search* then finds too. To show another face on the album, select it and choose ⋮ *More* > *Choose face*. If a photo does not belong there, select it and choose ⋮ *More* > *Not this person*. If a person has several albums, select them and choose ⋮ *More* > *Merge*. If an album mixes different people or shows none, select it and choose ⋮ *More* > *Wrongly grouped*; the photos stay |
 | **See a trip on the map** | Open the *Map* tab. Or open an album and tap 📍 *Map*. Or select photos, or albums, and choose ⋮ *More* > 📍 *Show in map*. ⬅️ leads back |
@@ -90,7 +91,7 @@ edit them.
 | **Bring back a hidden album** | ⋮ *More* > *Settings* > *Hidden albums* |
 | **Change how the app looks and works** | ⋮ *More* > *Settings*: light or dark theme, slideshow, videos, camera folders, recognition of photos and faces, addresses |
 | **Delete** | Tap 🗑️ *Delete*. The app asks first, and *Undo* is there for 6 seconds |
-| **Get a deleted photo back** | Open *Recycle bin*, the last of the *Other albums*, select the photo and tap *Restore*. It waits there for 30 days |
+| **Get a deleted photo back** | On the *Albums* tab open *Recycle bin*, the last of the *Other albums*. If you do not see it, tap the heading *Other albums* first. Then select the photo and tap *Restore*. It waits there for 30 days |
 | **Make a backup** | Select what you want to keep: one photo, several, or a whole album with ⋮ *More* > ☑️ *Select all*. Tap 📤 *Share* and choose the app of your cloud drive or of the NAS in your home network, or an app that packs everything into a ZIP file |
 | **Lend your phone** | Pin the app in Android's list of recent apps. Others can then look, but change, share or delete nothing |
 

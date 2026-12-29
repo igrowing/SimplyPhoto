@@ -16,26 +16,80 @@ const double _tileGap = 8;
 const double _tileWidth = 200;
 
 /// A part of the albums of a screen [width] wide: its title above its tiles (COL-1).
+///
+/// Without a [title] there are only tiles. If [total] is given, the part has more albums than these: the title tells
+/// how many, and a tap on it calls [onOpen], unless that is `null` for now (COL-25).
 List<Widget> albumPart(
   BuildContext context, {
-  required String title,
+  required String? title,
   required List<Album> albums,
   required double width,
   required Widget Function(BuildContext context, Album album, double side) tile,
+  int? total,
+  VoidCallback? onOpen,
 }) {
   return [
-    SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-        child: Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+    if (title != null)
+      SliverToBoxAdapter(
+        child: _PartTitle(title: title, total: total, onOpen: onOpen),
       ),
-    ),
     _tiles(albums, width, tile),
   ];
 }
 
+class _PartTitle extends StatelessWidget {
+  const _PartTitle({required this.title, required this.total, required this.onOpen});
+
+  final String title;
+  final int? total;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.titleMedium;
+    const padding = EdgeInsets.fromLTRB(16, 16, 16, 8);
+    final total = this.total;
+    if (total == null) {
+      return Padding(
+        padding: padding,
+        child: Semantics(header: true, child: Text(title, style: style)),
+      );
+    }
+    final number = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(total);
+    return MergeSemantics(
+      child: Semantics(
+        header: true,
+        button: true,
+        enabled: onOpen != null,
+        child: InkWell(
+          onTap: onOpen,
+          child: Padding(
+            padding: padding,
+            child: Row(
+              children: [
+                Expanded(child: Text(AppLocalizations.of(context).albumHeading(title, number), style: style)),
+                Icon(Icons.chevron_right, color: onOpen == null ? theme.disabledColor : null),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The number of columns of tiles in [width] (COL-2).
+int albumColumnsIn(double width) => columnsFor(width: width, cellWidth: _tileWidth);
+
+/// How far from the top the row of the tile [index] begins, if there is no title above.
+double albumTileOffset(int index, double width) {
+  final columns = albumColumnsIn(width);
+  return index ~/ columns * ((width - (columns - 1) * _tileGap) / columns + _tileGap);
+}
+
 Widget _tiles(List<Album> albums, double width, Widget Function(BuildContext context, Album album, double side) tile) {
-  final columns = columnsFor(width: width, cellWidth: _tileWidth);
+  final columns = albumColumnsIn(width);
   final side = (width - (columns - 1) * _tileGap) / columns;
   return SliverGrid.builder(
     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
