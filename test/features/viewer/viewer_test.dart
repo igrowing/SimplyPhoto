@@ -16,6 +16,7 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
 
@@ -460,6 +461,117 @@ void main() {
     }
     expect(shown.take(9), [2, 3, 4, 5, 1, 2, 3, 4, 5]);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  group('VIE-36 pan and zoom', () {
+    const interval = Duration(milliseconds: 1500);
+    const atRest = Rect.fromLTWH(0, 200, 400, 400);
+
+    setUp(() async {
+      photos.videos = {};
+      await settings.setPansAndZooms(value: true);
+    });
+
+    /// Where photo number [id] is on the screen.
+    Rect place(WidgetTester tester, int id) => tester.getRect(
+      find.descendant(of: find.byKey(ValueKey(PhotoId(id))), matching: find.byType(PhotoLayers)).first,
+    );
+
+    Matcher near(Rect rect) => rectMoreOrLessEquals(rect, epsilon: 0.01);
+
+    testWidgets('a photo grows evenly from its place of rest, the next one shrinks to it', (tester) async {
+      await open(tester, isSlideshow: true);
+      final first = place(tester, 1);
+      await tester.pump(const Duration(milliseconds: 300));
+      final second = place(tester, 1);
+      await tester.pump(const Duration(milliseconds: 300));
+      final third = place(tester, 1);
+      expect(second.width, greaterThan(first.width));
+      expect(third.width - second.width, closeTo(second.width - first.width, 0.01));
+      expect(second.center, isNot(first.center));
+      expect(third.expandToInclude(atRest), near(third));
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(shown, [1, 2]);
+      await tester.pump(const Duration(milliseconds: 300));
+      final large = place(tester, 2);
+      expect(large.width, greaterThan(400));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(place(tester, 2).width, inExclusiveRange(400, large.width));
+      await tester.tapAt(const Offset(200, 420));
+      await settle(tester);
+    });
+
+    testWidgets('a photo that leaves the screen does not jump', (tester) async {
+      await open(tester, isSlideshow: true);
+      var before = atRest;
+      while (shown.length < 2) {
+        before = place(tester, 1);
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(before.width, greaterThan(415));
+      expect(place(tester, 1).width, closeTo(before.width, 0.5));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(place(tester, 1).width, 400);
+      await tester.tapAt(const Offset(200, 420));
+      await settle(tester);
+    });
+
+    testWidgets('a touch brings the photo back to rest without a jump', (tester) async {
+      await open(tester, isSlideshow: true);
+      await tester.pump(const Duration(milliseconds: 700));
+      final before = place(tester, 1);
+      await tester.tapAt(const Offset(200, 420));
+      await tester.pump();
+      expect(place(tester, 1), near(before));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(place(tester, 1).width, inExclusiveRange(400, before.width));
+      await settle(tester);
+      expect(place(tester, 1), near(atRest));
+      await tester.pump(interval * 2);
+      expect(place(tester, 1), near(atRest));
+    });
+
+    testWidgets('photos stay still without a slideshow and if it is off', (tester) async {
+      await open(tester);
+      await tester.pump(interval);
+      expect(place(tester, 1), near(atRest));
+      await tester.pageBack();
+      await settle(tester);
+      await settings.setPansAndZooms(value: false);
+      await open(tester, isSlideshow: true);
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(place(tester, 1), near(atRest));
+      await tester.tapAt(const Offset(200, 420));
+      await settle(tester);
+    });
+
+    testWidgets('LOK-3 photos stay still if the phone is set to less movement', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await open(tester, isSlideshow: true);
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(place(tester, 1), near(atRest));
+      await tester.tapAt(const Offset(200, 420));
+      await settle(tester);
+    });
+
+    testWidgets('animated GIFs and videos stay still', (tester) async {
+      photos
+        ..animated = {1}
+        ..videos = {2};
+      await open(tester, isSlideshow: true);
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(place(tester, 1), near(atRest));
+      await tester.pump(const Duration(milliseconds: 800));
+      await settle(tester);
+      expect(shown, [1, 2]);
+      expect(place(tester, 2), near(atRest));
+      await tester.tapAt(const Offset(200, 420));
+      await settle(tester);
+    });
   });
 
   testWidgets('VID-1 to VID-3 a video plays on tap, pauses with controls, and stops', (tester) async {

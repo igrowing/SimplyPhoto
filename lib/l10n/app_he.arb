@@ -127,6 +127,8 @@
   "themeLight": "בהירה",
   "themeDark": "כהה",
   "slideshowInterval": "מרווח הזמן במצגת",
+  "panAndZoom": "הזזה והגדלה",
+  "panAndZoomHint": "התמונות זזות לאט במצגת",
   "toolbarDelay": "הסתרת סרגל הכלים אחרי",
   "never": "אף פעם",
   "photoGap": "רווח בין תמונות",

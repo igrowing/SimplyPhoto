@@ -127,6 +127,8 @@
   "themeLight": "Světlý",
   "themeDark": "Tmavý",
   "slideshowInterval": "Interval prezentace",
+  "panAndZoom": "Posun a zoom",
+  "panAndZoomHint": "Fotky se v prezentaci pomalu pohybují",
   "toolbarDelay": "Skrýt panel nástrojů po",
   "never": "Nikdy",
   "photoGap": "Mezera mezi fotkami",

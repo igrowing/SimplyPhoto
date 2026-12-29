@@ -127,6 +127,8 @@
   "themeLight": "فاتحة",
   "themeDark": "داكنة",
   "slideshowInterval": "الفاصل الزمني لعرض الشرائح",
+  "panAndZoom": "تحريك وتكبير",
+  "panAndZoomHint": "تتحرك الصور ببطء في عرض الشرائح",
   "toolbarDelay": "إخفاء شريط الأدوات بعد",
   "never": "أبدًا",
   "photoGap": "المسافة بين الصور",

@@ -127,6 +127,8 @@
   "themeLight": "हल्की",
   "themeDark": "गहरी",
   "slideshowInterval": "स्लाइड शो का अंतराल",
+  "panAndZoom": "पैन और ज़ूम",
+  "panAndZoomHint": "स्लाइड शो में फ़ोटो धीरे-धीरे हिलती हैं",
   "toolbarDelay": "टूलबार इतनी देर बाद छिपाएँ",
   "never": "कभी नहीं",
   "photoGap": "फ़ोटो के बीच की जगह",

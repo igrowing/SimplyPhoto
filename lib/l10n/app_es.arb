@@ -127,6 +127,8 @@
   "themeLight": "Claro",
   "themeDark": "Oscuro",
   "slideshowInterval": "Intervalo del pase de fotos",
+  "panAndZoom": "Desplazamiento y zoom",
+  "panAndZoomHint": "Las fotos se mueven despacio en el pase de fotos",
   "toolbarDelay": "Ocultar barra de herramientas tras",
   "never": "Nunca",
   "photoGap": "Espacio entre fotos",

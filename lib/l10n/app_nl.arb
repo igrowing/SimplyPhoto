@@ -127,6 +127,8 @@
   "themeLight": "Licht",
   "themeDark": "Donker",
   "slideshowInterval": "Interval van diashow",
+  "panAndZoom": "Pannen en zoomen",
+  "panAndZoomHint": "Foto’s bewegen langzaam in de diashow",
   "toolbarDelay": "Werkbalk verbergen na",
   "never": "Nooit",
   "photoGap": "Ruimte tussen foto’s",

@@ -125,9 +125,10 @@ class ViewerScreen extends StatefulWidget {
 /// What the fingers do now.
 enum _Drag { undecided, page, vertical, volume, pan, twoFingers, ignored }
 
-class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderStateMixin {
+class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMixin {
   static final _log = Logger('ViewerScreen');
   static final _atRest = ValueNotifier(const PhotoView());
+  static final _notSliding = ValueNotifier(SlidePose.rest);
 
   late final ViewerController _controller = ViewerController(
     photos: widget.photos,
@@ -157,6 +158,20 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   final _lift = ValueNotifier<double>(0);
   final _view = ValueNotifier(const PhotoView());
   final _aspects = <int, double>{};
+
+  /// Moves the photo of a slideshow while it is shown (VIE-36).
+  late final AnimationController _slider = AnimationController(vsync: this);
+  final _slide = ValueNotifier(SlidePose.rest);
+  SlideMotion _slideMotion = const SlideMotion(from: SlidePose.rest, to: SlidePose.rest);
+  Curve _slideCurve = Curves.linear;
+  bool _isSliding = false;
+
+  /// How many photos of slideshows have moved.
+  int _slides = 0;
+
+  /// The photo that leaves the screen stays as the slideshow left it, until it is gone.
+  final _leftSlide = ValueNotifier(SlidePose.rest);
+  PhotoId? _left;
 
   Size _size = Size.zero;
   PhotoEntry? _shown;
@@ -198,6 +213,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       ..addStatusListener((status) {
         if (status.isCompleted) _finishAnimation();
       });
+    _slider.addListener(() => _slide.value = _slideMotion.at(_slideCurve.transform(_slider.value)));
     _controller.addListener(_onController);
     _video.addListener(_onVideo);
     // Leaving the app ends a slideshow and a video (VIE-21, VID-5).
@@ -216,6 +232,7 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
     _waitForHint();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_shown case final shown?) widget.onShown(shown.id);
+      if (mounted) _startSlide();
     });
   }
 
@@ -240,6 +257,9 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       ..dispose();
     _volume.dispose();
     _animation.dispose();
+    _slider.dispose();
+    _slide.dispose();
+    _leftSlide.dispose();
     _page.dispose();
     _lift.dispose();
     _view.dispose();
@@ -266,13 +286,21 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
       // A slideshow or a button turned the page, not a finger.
       if (!_isTurning && step.abs() == 1 && _size.width > 0) {
         final from = step * _direction * (_size.width + _pageGap);
+        _finishAnimation();
         _page.value = from;
-        _run((progress) => _page.value = from * (1 - progress));
+        _left = _shown?.id;
+        _leftSlide.value = _slide.value;
+        _run((progress) => _page.value = from * (1 - progress), whenDone: () => _leftSlide.value = SlidePose.rest);
       }
+      _startSlide();
       widget.onShown(current.id);
       _waitForHint();
       _playInSlideshow();
       _lookAtVideo();
+    }
+    if (_isSliding && !_controller.isSlideshow) {
+      _isSliding = false;
+      _moveSlide(SlideMotion(from: _slide.value, to: SlidePose.rest), _movement, Curves.easeOut);
     }
     _shown = current;
     _shownIndex = _controller.index;
@@ -284,6 +312,28 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
   }
 
   void _onVideo() => _updateScreenOn();
+
+  /// Moves the photo shown if this is a slideshow, otherwise lets it rest (VIE-36).
+  void _startSlide() {
+    _isSliding =
+        _controller.isSlideshow &&
+        widget.settings.pansAndZooms &&
+        _controller.current?.kind == PhotoKind.image &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (_isSliding) {
+      final duration = widget.settings.slideshowInterval;
+      return _moveSlide(SlideMotion.of(_slides++, duration: duration), duration, Curves.linear);
+    }
+    _slider.stop();
+    _slide.value = SlidePose.rest;
+  }
+
+  void _moveSlide(SlideMotion motion, Duration duration, Curve curve) {
+    _slideMotion = motion;
+    _slideCurve = curve;
+    _slider.duration = duration;
+    unawaited(_slider.forward(from: 0));
+  }
 
   void _playInSlideshow() {
     final current = _controller.current;
@@ -928,6 +978,11 @@ class _ViewerScreenState extends State<ViewerScreen> with SingleTickerProviderSt
           photos: widget.photos,
           entry: entry,
           view: isCurrent ? _view : _atRest,
+          slide: isCurrent
+              ? _slide
+              : entry.id == _left
+              ? _leftSlide
+              : _notSliding,
           isCurrent: isCurrent,
           playedAspect: _video.video == entry.id ? _video.playback?.aspect : null,
           onAspect: (aspect) => _aspects[entry.id.value] = aspect,

@@ -127,6 +127,8 @@
   "themeLight": "淺色",
   "themeDark": "深色",
   "slideshowInterval": "投影播放間隔",
+  "panAndZoom": "平移和縮放",
+  "panAndZoomHint": "投影播放中的相片會緩慢移動",
   "toolbarDelay": "隱藏工具列前的等待時間",
   "never": "永不",
   "photoGap": "相片間距",

@@ -72,7 +72,7 @@ edit them.
 | **Play a video faster for a moment** | Hold your finger on the playing video |
 | **Change the volume** | Swipe ⬆️ or ⬇️ on the playing video |
 | **Go on with a video later** | Just play it again: it starts where you stopped |
-| **Start a slideshow** | Tap ▶️ *Slideshow*. On the *Albums* tab select one or more albums and choose ⋮ *More* > ▶️ *Slideshow*. Any touch stops it. How long each photo stays is in the *Settings* |
+| **Start a slideshow** | Tap ▶️ *Slideshow*. On the *Albums* tab select one or more albums and choose ⋮ *More* > ▶️ *Slideshow*. Any touch stops it. How long each photo stays, and whether it moves slowly (*Pan and zoom*), is in the *Settings* |
 | **See when, where and how a photo was taken** | Swipe down ⬇️ on it. Long-press 👇 a value to copy it |
 | **Mark a favourite** | Tap the star ⭐. Long-press 👇 it to choose tags |
 | **Change title, date, place, tags or rating** | Open a photo, or select several, and choose ⋮ *More* > *Edit properties*. Only what you change is written. With several photos you can give all the same date, or shift all dates by the same time |

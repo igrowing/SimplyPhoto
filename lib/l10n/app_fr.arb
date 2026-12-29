@@ -127,6 +127,8 @@
   "themeLight": "Clair",
   "themeDark": "Sombre",
   "slideshowInterval": "Intervalle du diaporama",
+  "panAndZoom": "Panoramique et zoom",
+  "panAndZoomHint": "Les photos bougent lentement dans le diaporama",
   "toolbarDelay": "Masquer la barre d’outils après",
   "never": "Jamais",
   "photoGap": "Espace entre les photos",

@@ -49,6 +49,7 @@ export 'package:photo_core/src/requests/geo_link.dart';
 export 'package:photo_core/src/search_words.dart';
 export 'package:photo_core/src/selection.dart';
 export 'package:photo_core/src/serving_files.dart';
+export 'package:photo_core/src/slide_motion.dart';
 export 'package:photo_core/src/sort_order.dart';
 export 'package:photo_core/src/table_layout.dart';
 export 'package:photo_core/src/tags.dart';

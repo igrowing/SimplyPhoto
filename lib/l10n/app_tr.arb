@@ -127,6 +127,8 @@
   "themeLight": "Açık",
   "themeDark": "Koyu",
   "slideshowInterval": "Slayt gösterisi süresi",
+  "panAndZoom": "Kaydırma ve yakınlaştırma",
+  "panAndZoomHint": "Fotoğraflar slayt gösterisinde yavaşça hareket eder",
   "toolbarDelay": "Araç çubuklarının gizlenme süresi",
   "never": "Hiçbir zaman",
   "photoGap": "Fotoğraflar arası boşluk",

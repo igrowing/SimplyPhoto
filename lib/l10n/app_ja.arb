@@ -127,6 +127,8 @@
   "themeLight": "ライト",
   "themeDark": "ダーク",
   "slideshowInterval": "スライドショーの間隔",
+  "panAndZoom": "パンとズーム",
+  "panAndZoomHint": "スライドショーで写真がゆっくり動きます",
   "toolbarDelay": "ツールバーを隠すまでの時間",
   "never": "隠さない",
   "photoGap": "写真の間隔",

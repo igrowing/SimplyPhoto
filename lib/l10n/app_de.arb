@@ -127,6 +127,8 @@
   "themeLight": "Hell",
   "themeDark": "Dunkel",
   "slideshowInterval": "Intervall der Diashow",
+  "panAndZoom": "Schwenken und zoomen",
+  "panAndZoomHint": "Fotos bewegen sich in der Diashow langsam",
   "toolbarDelay": "Symbolleiste ausblenden nach",
   "never": "Nie",
   "photoGap": "Abstand zwischen Fotos",

@@ -35,6 +35,10 @@ class AppSettings extends ChangeNotifier {
       read(_themeKey, (text) => settings._theme = AppTheme.values.asNameMap()[text] ?? (throw FormatException(text))),
       read(_languageKey, (text) => settings._language = text.isEmpty ? null : text),
       read(_slideshowKey, (text) => settings._slideshowInterval = _checkedInterval(int.parse(text))),
+      read(
+        _panAndZoomKey,
+        (text) => settings._pansAndZooms = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
+      ),
       read(_toolbarKey, (text) => settings._toolbarDelay = text == _never ? null : _checkedDelay(int.parse(text))),
       read(_gapKey, (text) => settings._photoGap = _checkedGap(int.parse(text))),
       read(_libraryKey, (text) => settings._library = LibraryOptions.decode(text)),
@@ -64,6 +68,7 @@ class AppSettings extends ChangeNotifier {
   static const _themeKey = 'settings.theme';
   static const _languageKey = 'settings.language';
   static const _slideshowKey = 'settings.slideshowInterval';
+  static const _panAndZoomKey = 'settings.panAndZoom';
   static const _toolbarKey = 'settings.toolbarDelay';
   static const _gapKey = 'settings.photoGap';
   static const _libraryKey = 'settings.library';
@@ -130,6 +135,16 @@ class AppSettings extends ChangeNotifier {
   Future<void> setSlideshowInterval(Duration value) {
     _slideshowInterval = _checkedInterval(value.inMilliseconds);
     return _write(_slideshowKey, '${value.inMilliseconds}');
+  }
+
+  /// Whether the photos of a slideshow move slowly (VIE-36).
+  bool get pansAndZooms => _pansAndZooms;
+  bool _pansAndZooms = false;
+
+  /// Changes [pansAndZooms].
+  Future<void> setPansAndZooms({required bool value}) {
+    _pansAndZooms = value;
+    return _write(_panAndZoomKey, '$value');
   }
 
   /// After which time the viewer's toolbar hides, `null` for never (VIE-11).

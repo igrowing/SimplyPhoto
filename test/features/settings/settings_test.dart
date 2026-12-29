@@ -61,6 +61,7 @@ void main() {
     expect(settings.slideshowInterval, const Duration(milliseconds: 1500));
     expect(settings.toolbarDelay, const Duration(seconds: 3));
     expect((settings.photoGap, settings.library.showVideos), (5, true));
+    expect(settings.pansAndZooms, isFalse);
     expect((settings.recognizesPhotos, settings.groupsFaces, settings.recognizesOnlyCharging), (true, true, false));
   });
 
@@ -68,6 +69,7 @@ void main() {
     await settings.setTheme(AppTheme.dark);
     await settings.setLanguage('en');
     await settings.setSlideshowInterval(const Duration(seconds: 4));
+    await settings.setPansAndZooms(value: true);
     await settings.setToolbarDelay(null);
     await settings.setPhotoGap(0);
     await settings.setLibrary(const LibraryOptions(showVideos: false));
@@ -77,7 +79,7 @@ void main() {
     expect((again.recognizesPhotos, again.recognizesOnlyCharging), (false, true));
     expect((again.theme, again.language, again.photoGap), (AppTheme.dark, 'en', 0));
     expect((again.slideshowInterval, again.toolbarDelay), (const Duration(seconds: 4), null));
-    expect(again.library.showVideos, isFalse);
+    expect((again.library.showVideos, again.pansAndZooms), (false, true));
   });
 
   test('SET-4 invalid numbers are refused, and damaged values are not used', () async {
@@ -222,6 +224,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Never'), findsOneWidget);
     expect(settings.toolbarDelay, isNull);
+  });
+
+  testWidgets('VIE-36 the movement of a slideshow is switched on below its interval', (tester) async {
+    await open(tester);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Pan and zoom'), greaterThan(top('Slideshow interval')));
+    expect(top('Pan and zoom'), lessThan(top('Hide toolbar after')));
+    await tester.tap(find.text('Pan and zoom'));
+    await tester.pumpAndSettle();
+    expect(settings.pansAndZooms, isTrue);
   });
 
   testWidgets('22 theme and videos are changed at once', (tester) async {

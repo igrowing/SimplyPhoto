@@ -127,6 +127,8 @@
   "themeLight": "Jasny",
   "themeDark": "Ciemny",
   "slideshowInterval": "Odstęp czasu w pokazie slajdów",
+  "panAndZoom": "Przesuwanie i powiększanie",
+  "panAndZoomHint": "Zdjęcia powoli poruszają się w pokazie slajdów",
   "toolbarDelay": "Ukryj pasek narzędzi po",
   "never": "Nigdy",
   "photoGap": "Odstęp między zdjęciami",

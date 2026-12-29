@@ -257,6 +257,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 nameOf: (value) => _seconds(Duration(milliseconds: value * 500), texts),
                 onChanged: (value) => _settings.setSlideshowInterval(Duration(milliseconds: value * 500)),
               ),
+              SwitchListTile(
+                title: Text(texts.panAndZoom),
+                subtitle: Text(texts.panAndZoomHint),
+                value: _settings.pansAndZooms,
+                onChanged: (value) => unawaited(_settings.setPansAndZooms(value: value)),
+              ),
               _SliderTile(
                 title: texts.toolbarDelay,
                 value: delay?.inSeconds ?? _neverPosition,

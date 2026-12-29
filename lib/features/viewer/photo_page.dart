@@ -66,12 +66,16 @@ class ScreenPhotoImage extends ImageProvider<ScreenPhotoImage> {
   Future<ScreenPhotoImage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
 
   @override
-  ImageStreamCompleter loadImage(ScreenPhotoImage key, ImageDecoderCallback decode) =>
-      MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1);
+  ImageStreamCompleter loadImage(ScreenPhotoImage key, ImageDecoderCallback decode) {
+    final frames = _Frames();
+    return _ScreenPhotoCompleter(codec: _load(decode, frames), frames: frames);
+  }
 
-  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+  Future<ui.Codec> _load(ImageDecoderCallback decode, _Frames frames) async {
     final bytes = await photos.animation(id) ?? await photos.screenImage(id, maxWidth: pixels, maxHeight: pixels);
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    final codec = await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    frames.count = codec.frameCount;
+    return codec;
   }
 
   @override
@@ -82,6 +86,20 @@ class ScreenPhotoImage extends ImageProvider<ScreenPhotoImage> {
   int get hashCode => Object.hash(id, modified, pixels);
 }
 
+/// How many pictures a file has. Known before the first of them is shown.
+class _Frames {
+  int count = 1;
+}
+
+/// Also tells whether the photo is an animation.
+class _ScreenPhotoCompleter extends MultiFrameImageStreamCompleter {
+  _ScreenPhotoCompleter({required super.codec, required this._frames}) : super(scale: 1);
+
+  final _Frames _frames;
+
+  bool get isAnimation => _frames.count > 1;
+}
+
 /// One photo, turned, zoomed and moved as [view] says: first its preview, then sharp, and when zoomed the visible part
 /// in full resolution (VIE-3).
 class PhotoPage extends StatefulWidget {
@@ -90,6 +108,7 @@ class PhotoPage extends StatefulWidget {
     required this.photos,
     required this.entry,
     required this.view,
+    required this.slide,
     required this.isCurrent,
     required this.onAspect,
     required this.wrap,
@@ -105,6 +124,9 @@ class PhotoPage extends StatefulWidget {
 
   /// How it lies on the screen.
   final ValueListenable<PhotoView> view;
+
+  /// How a slideshow moves it, on top of [view]. An animation stays still (VIE-36).
+  final ValueListenable<SlidePose> slide;
 
   /// Whether this page is shown, not a neighbour of it.
   final bool isCurrent;
@@ -129,6 +151,7 @@ class _PhotoPageState extends State<PhotoPage> {
   double? _aspect;
   int _sharpness = 0;
   int? _sharpPixels;
+  bool _isAnimation = false;
   bool _hasFailed = false;
   bool _isWhole = false;
   Timer? _rest;
@@ -207,7 +230,12 @@ class _PhotoPageState extends State<PhotoPage> {
         void use() {
           _sharpness = sharpness;
           _aspect = width / height;
-          if (sharpness == 2) _sharpPixels = math.max(width, height);
+          if (sharpness != 2) return;
+          _sharpPixels = math.max(width, height);
+          _isAnimation = switch (stream.completer) {
+            _ScreenPhotoCompleter(:final isAnimation) => isAnimation,
+            _ => false,
+          };
         }
 
         // An animation reports each of its frames.
@@ -317,31 +345,41 @@ class _PhotoPageState extends State<PhotoPage> {
             ),
           ),
         ),
-        child: SizedBox(
-          width: width,
-          height: height,
-          child: widget.wrap(
-            Stack(
-              fit: StackFit.expand,
-              children: [
-                PhotoLayers(photos: widget.photos, id: widget.entry.id, modified: widget.entry.modified),
-                Image(
-                  image: _sharp,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  excludeFromSemantics: true,
-                  filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-                if (part != null && place != null)
-                  Positioned(
-                    left: place.left * width,
-                    top: place.top * height,
-                    width: (place.right - place.left) * width,
-                    height: (place.bottom - place.top) * height,
-                    child: RawImage(image: part, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+        child: ValueListenableBuilder(
+          valueListenable: widget.slide,
+          builder: (context, slide, picture) {
+            final pose = _isAnimation ? SlidePose.rest : slide;
+            return Transform.translate(
+              offset: Offset(pose.x * width, pose.y * height),
+              child: Transform.scale(scale: pose.zoom, child: picture),
+            );
+          },
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: widget.wrap(
+              Stack(
+                fit: StackFit.expand,
+                children: [
+                  PhotoLayers(photos: widget.photos, id: widget.entry.id, modified: widget.entry.modified),
+                  Image(
+                    image: _sharp,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    excludeFromSemantics: true,
+                    filterQuality: FilterQuality.medium,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
-              ],
+                  if (part != null && place != null)
+                    Positioned(
+                      left: place.left * width,
+                      top: place.top * height,
+                      width: (place.right - place.left) * width,
+                      height: (place.bottom - place.top) * height,
+                      child: RawImage(image: part, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

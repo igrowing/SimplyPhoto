@@ -663,6 +663,11 @@ changes the phone's volume (`VolumeController`). Speeds and what counts as the e
 **Going on where a video stopped:** `VideoController` stores the place in the library when the video is stopped, however
 that happens. The updater forgets it when the file changes. A slideshow neither uses nor changes it.
 
+**Pan and zoom in a slideshow:** [slide_motion.dart](packages/photo_core/lib/src/slide_motion.dart) says how each photo
+moves. Poses are shares of the photo's own size, so the place where it rests stays covered on every screen. The
+viewer moves the pose apart from the user's own zoom (`PhotoView`), which would load parts of the photo in full
+resolution. `PhotoPage` keeps animations still, as only their decoder knows how many pictures the file has.
+
 ## 12. Other apps and pinned mode
 
 `RequestsChannel` turns an Android intent into a plain map. `AppRequest` in `photo_core` checks it and decides what it

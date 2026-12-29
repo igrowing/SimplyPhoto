@@ -127,6 +127,8 @@
   "themeLight": "Світла",
   "themeDark": "Темна",
   "slideshowInterval": "Інтервал слайд-шоу",
+  "panAndZoom": "Рух і масштаб",
+  "panAndZoomHint": "Фото повільно рухаються в слайд-шоу",
   "toolbarDelay": "Ховати панель інструментів через",
   "never": "Ніколи",
   "photoGap": "Проміжок між фото",
