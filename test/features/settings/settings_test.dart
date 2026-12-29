@@ -113,7 +113,7 @@ void main() {
     });
     await tester.scrollUntilVisible(find.text('Look up addresses'), 200);
     await tester.pumpAndSettle();
-    expect(find.text('2 of 3 photos scanned'), findsOneWidget);
+    expect(find.text('2 of 3 photos analyzed'), findsOneWidget);
     expect(find.text('Waits until the phone is cooler'), findsOneWidget);
     await tester.tap(find.text('Only when charging'));
     await tester.pumpAndSettle();
