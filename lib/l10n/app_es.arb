@@ -521,7 +521,7 @@
   "aboutPurpose": "SimplyPhoto te ayuda a reencontrar momentos, revivir viajes en un mapa y mantener tus fotos en orden. Sin cuenta, sin anuncios, sin seguimiento.",
   "aboutHowTo": "Cómo se usa",
   "howToGallery": "Galería",
-  "howToGalleryText": "Pellizca 🤏 para agrandar o reducir las fotos. Al desplazarte aparece un tirador en el borde derecho: arrástralo ↕️ para recorrer los años a toda velocidad. En un álbum abierto, ⬆️ en la esquina superior vuelve al principio. 📍 Mapa muestra las fotos de la galería en un mapa. El botón siguiente, ⬇️ o ⬆️, ordena. Elige otra vez el mismo orden para invertirlo. Desliza hacia un lado ↔️ para cambiar de pestaña. En la pestaña Mapa, al deslizar se mueve el mapa, así que toca allí el nombre de una pestaña.",
+  "howToGalleryText": "Pellizca 🤏 para agrandar o reducir las fotos. Al desplazarte aparece un tirador en el borde derecho: arrástralo ↕️ para recorrer los años a toda velocidad. En un álbum abierto, ⬆️ en la esquina superior vuelve al principio. 📍 Mapa muestra las fotos de la galería en un mapa. El botón siguiente, ⬇️ o ⬆️, ordena. Elige otra vez el mismo orden para invertirlo. Desliza hacia un lado ↔️ para cambiar de pestaña. En la pestaña Mapa, al deslizar se mueve el mapa, así que toca allí el nombre de una pestaña. En un álbum abierto, deslizar hacia un lado ↔️ lleva al álbum siguiente o al anterior.",
   "howToPhoto": "Fotos",
   "howToPhotoText": "Toca una foto para abrirla. Desliza hacia un lado ↔️ para ver la siguiente, hacia abajo ⬇️ para sus detalles. Desliza hacia arriba ⬆️ para cerrar los detalles, y otra vez para salir, o toca ⬅️. Pellizca 🤏 o toca dos veces 👆👆 para ampliar, y gira dos dedos 🔄 para girarla. Un toque 👆 muestra u oculta los botones.",
   "howToStar": "Favoritos y etiquetas",

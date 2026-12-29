@@ -20,6 +20,7 @@ class OpenedAlbum extends StatefulWidget {
     required this.onShown,
     required this.onGone,
     required this.builder,
+    required this.isCurrent,
     this.photos,
     super.key,
   });
@@ -27,13 +28,16 @@ class OpenedAlbum extends StatefulWidget {
   /// Which album.
   final Album album;
 
+  /// Whether it is the opened one. Otherwise it is only seen beside that during a swipe (COL-26).
+  final bool isCurrent;
+
   /// Creates the state of its gallery. A saved album has an order of its own (TAB-3).
   final GalleryController Function(PhotoSource source, SortOrder? startOrder) createGallery;
 
   /// The library, `null` where the user is not asked about persons.
   final PhotoRepository? photos;
 
-  /// Called with the gallery when it is there.
+  /// Called with the gallery when it is that of the opened album.
   final ValueChanged<GalleryController> onShown;
 
   /// Called with the gallery when it goes. Another one may be there already.
@@ -56,7 +60,13 @@ class _OpenedAlbumState extends State<OpenedAlbum> {
   void initState() {
     super.initState();
     unawaited(_gallery.load());
-    widget.onShown(_gallery);
+    if (widget.isCurrent) widget.onShown(_gallery);
+  }
+
+  @override
+  void didUpdateWidget(OpenedAlbum old) {
+    super.didUpdateWidget(old);
+    if (widget.isCurrent && !old.isCurrent) widget.onShown(_gallery);
   }
 
   @override

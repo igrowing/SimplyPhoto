@@ -1049,7 +1049,7 @@
   "@aboutHowTo": {"description": "Heading: how to use the app."},
   "howToGallery": "Gallery",
   "@howToGallery": {"description": "Heading of a tip on how to use the app."},
-  "howToGalleryText": "Pinch 🤏 to make the photos larger or smaller. While you scroll, a handle appears at the right edge: drag it ↕️ to race through the years. In an open album ⬆️ in the top corner returns to the beginning. 📍 Map shows the photos of the gallery on a map. The button after it, ⬇️ or ⬆️, sorts. Choose the same order again to reverse it. Swipe sideways ↔️ to change the tab. On the Map tab a swipe moves the map, so tap the name of a tab there.",
+  "howToGalleryText": "Pinch 🤏 to make the photos larger or smaller. While you scroll, a handle appears at the right edge: drag it ↕️ to race through the years. In an open album ⬆️ in the top corner returns to the beginning. 📍 Map shows the photos of the gallery on a map. The button after it, ⬇️ or ⬆️, sorts. Choose the same order again to reverse it. Swipe sideways ↔️ to change the tab. On the Map tab a swipe moves the map, so tap the name of a tab there. In an open album a swipe sideways ↔️ leads to the next or previous album.",
   "@howToGalleryText": {"description": "Tip on how to use the app. Names of buttons and menu items are those of the app. The pictures in all these tips stand for buttons and gestures: keep each before the same word."},
   "howToPhoto": "Photos",
   "@howToPhoto": {"description": "Heading of a tip on how to use the app."},

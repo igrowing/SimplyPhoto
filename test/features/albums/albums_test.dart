@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/albums/album_pager.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/albums_view.dart';
@@ -20,12 +21,14 @@ void main() {
   late AlbumsController controller;
   late FakeCommands commands;
   var mayChangeFiles = true;
+  var canSwipe = true;
   var hidden = 0;
   var searches = 0;
   var slideshows = <(List<PhotoId>, SortOrder?)>[];
 
   setUp(() async {
     mayChangeFiles = true;
+    canSwipe = true;
     hidden = 0;
     searches = 0;
     slideshows = [];
@@ -64,7 +67,9 @@ void main() {
             photos: photos,
             commands: commands,
             empty: const Text('no albums'),
-            openedBuilder: (context, album) => Text('photos of ${albumName(album, AppLocalizations.of(context))}'),
+            openedBuilder: (context, album, {required isCurrent}) =>
+                Text('photos of ${albumName(album, AppLocalizations.of(context))}'),
+            canSwipe: () => canSwipe,
             askForFiles: () async => mayChangeFiles,
             onHidden: () => hidden++,
             onSlideshow: (photos, order) async => slideshows.add((photos, order)),
@@ -707,6 +712,135 @@ void main() {
     expect(find.text('photos of Pets'), findsNothing);
     expect(tester.getRect(tile), place);
     expect(controller.close(), isFalse);
+  });
+
+  group('COL-26 a sideways swipe in an opened album', () {
+    // In the order shown: Viber, All photos, All videos, Everything, Pets, Friends, Birds, Pictures.
+    Finder photosOf(String album) => find.text('photos of $album');
+
+    Future<void> swipe(WidgetTester tester, double dx) async {
+      await tester.fling(find.byType(AlbumPager), Offset(dx, 0), 1000);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('leads to the next and the previous one through all parts', (tester) async {
+      await open(tester);
+      await tap(tester, tileOf('Viber'));
+      for (final name in ['All photos', 'All videos', 'Everything', 'Pets']) {
+        await swipe(tester, -200);
+        expect(photosOf(name), findsOneWidget);
+        expect(find.textContaining('photos of'), findsOneWidget);
+      }
+      await swipe(tester, 200);
+      expect(photosOf('Everything'), findsOneWidget);
+      // One step back to the tiles.
+      expect(controller.close(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('photos of'), findsNothing);
+      expect(tileOf('Pets'), findsOneWidget);
+    });
+
+    testWidgets('follows the finger, and returns if it was too short', (tester) async {
+      await open(tester);
+      await tap(tester, tileOf('Pets'));
+      final gesture = await tester.startGesture(const Offset(300, 300));
+      await gesture.moveBy(const Offset(-20, 0));
+      await gesture.moveBy(const Offset(-30, 0), timeStamp: const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(tester.getTopLeft(photosOf('Pets')).dx, -50);
+      expect(tester.getTopLeft(photosOf('Friends')).dx, 350);
+      await gesture.up(timeStamp: const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(photosOf('Pets')).dx, 0);
+      expect(photosOf('Friends'), findsNothing);
+    });
+
+    for (final (album, dx, end) in [('Viber', 60.0, 'before the first'), ('Pictures', -60.0, 'after the last')]) {
+      testWidgets('bounces $end album', (tester) async {
+        await open(tester);
+        await tap(tester, tileOf(album));
+        await tester.fling(find.byType(AlbumPager), Offset(dx, 0), 1000);
+        var farthest = 0.0;
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final place = tester.getTopLeft(photosOf(album)).dx * dx.sign;
+          if (place > farthest) farthest = place;
+        }
+        expect(farthest, inInclusiveRange(30, 41));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(photosOf(album)).dx, 0);
+        expect(controller.opened?.name, album);
+      });
+    }
+
+    testWidgets('can be made again before the movement ends', (tester) async {
+      await open(tester);
+      await tap(tester, tileOf('Viber'));
+      for (var i = 0; i < 3; i++) {
+        await tester.fling(find.byType(AlbumPager), const Offset(-200, 0), 1000);
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(photosOf('Everything'), findsOneWidget);
+    });
+
+    testWidgets('does nothing while photos are selected', (tester) async {
+      await open(tester);
+      await tap(tester, tileOf('Pets'));
+      canSwipe = false;
+      await swipe(tester, -200);
+      expect(photosOf('Pets'), findsOneWidget);
+    });
+
+    testWidgets('fades with less movement', (tester) async {
+      await open(tester, isStill: true);
+      await tap(tester, tileOf('Pets'));
+      await tester.fling(find.byType(AlbumPager), const Offset(-200, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getTopLeft(photosOf('Friends')).dx, 0);
+      final fade = find.ancestor(of: photosOf('Friends'), matching: find.byType(Opacity)).first;
+      expect(tester.widget<Opacity>(fade).opacity, inExclusiveRange(0, 1));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Opacity>(fade).opacity, 1);
+    });
+
+    testWidgets('NFR-16 goes the other way in right-to-left languages', (tester) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('he')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      await open(tester);
+      await tap(tester, tileOf('Pets'));
+      await swipe(tester, 200);
+      expect(photosOf('Friends'), findsOneWidget);
+      await swipe(tester, -200);
+      expect(photosOf('Pets'), findsOneWidget);
+    });
+
+    testWidgets('stays in the opened part or in the albums found, and reaches those left out for brevity', (
+      tester,
+    ) async {
+      photos.contents = [for (var i = 1; i <= 9; i++) folderContent('Pictures/Album $i', images: i)];
+      await open(tester);
+      // Everything and Album 9 to 5 have a tile.
+      expect(tileOf('Album 4'), findsNothing);
+      await tap(tester, tileOf('Album 5'));
+      await swipe(tester, -200);
+      expect(photosOf('Album 4'), findsOneWidget);
+      controller
+        ..close()
+        ..openSection(AlbumSection.other);
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Everything'));
+      await swipe(tester, 200);
+      expect(photosOf('Everything'), findsOneWidget);
+      controller
+        ..close()
+        ..search('Album 3', nameOf: (album) => album.name);
+      await tester.pumpAndSettle();
+      await tap(tester, tileOf('Album 3'));
+      await swipe(tester, -200);
+      expect(photosOf('Album 3'), findsOneWidget);
+    });
   });
 
   testWidgets('LOK-3 with less movement an album only fades in', (tester) async {

@@ -198,7 +198,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Pets (40)'), findsOneWidget);
         expect(find.byType(TabBar), findsNothing);
-        await swipe(tester, 400);
+        // It is the last album, so the swipe leads nowhere (COL-26).
+        await swipe(tester, -400);
         expect(find.text('Pets (40)'), findsOneWidget);
         expect((photos.sources.last as AlbumPhotos).album.key, 'folder:primary:pictures/pets');
         await leave();
@@ -577,6 +578,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlbumTile), findsWidgets);
       expect(find.text('1 selected'), findsNothing);
+    });
+
+    testWidgets('COL-26, TAB-6 a swipe leads to the next album with its heading, but not while selecting', (
+      tester,
+    ) async {
+      final photos = FakePhotos(40)
+        ..contents = [folderContent('Pictures/Pets', images: 9), folderContent('Pictures/Birds', images: 4)];
+      await start(tester, photos: photos);
+      await tester.tap(tabNamed('Albums'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AlbumTile, 'Pets'));
+      await tester.pumpAndSettle();
+      await select(tester, [2]);
+      await swipe(tester, -400);
+      expect(find.text('1 selected'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await swipe(tester, -400);
+      expect(find.text('Birds (40)'), findsOneWidget);
+      expect((photos.sources.last as AlbumPhotos).album.key, 'folder:primary:pictures/birds');
+      // The commands belong to the new album now.
+      await select(tester, [3]);
+      expect(find.text('1 selected'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      // A look at the other album changes nothing.
+      final gesture = await tester.startGesture(const Offset(200, 300));
+      await gesture.moveBy(const Offset(30, 0));
+      await gesture.moveBy(const Offset(40, 0), timeStamp: const Duration(milliseconds: 600));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Birds (40)'), findsOneWidget);
+      await gesture.up(timeStamp: const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Birds (40)'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tabNamed('Albums'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('OPS-8 delete asks first, and Cancel keeps photos and selection', (tester) async {

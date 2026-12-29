@@ -404,10 +404,13 @@ class _HomeState extends State<Home> {
                 onSearch: () => unawaited(_search(tab)),
                 onSettings: _openSettings,
                 onAbout: _openAbout,
-                openedBuilder: (context, album) => OpenedAlbum(
+                // Selected photos would be lost (TAB-6).
+                canSwipe: () => !(_albumGallery?.isSelecting ?? false),
+                openedBuilder: (context, album, {required isCurrent}) => OpenedAlbum(
                   // A saved album may be replaced by another one of the same name.
                   key: ValueKey((album.id.key, album.saved?.filter, album.saved?.order)),
                   album: album,
+                  isCurrent: isCurrent,
                   createGallery: (source, startOrder) => GalleryController(
                     photos: widget.services.photos,
                     settings: widget.services.settings,

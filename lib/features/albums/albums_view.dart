@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/albums/album_order_menu.dart';
+import 'package:simplyphoto/features/albums/album_pager.dart';
 import 'package:simplyphoto/features/albums/album_tile.dart';
 import 'package:simplyphoto/features/albums/albums_controller.dart';
 import 'package:simplyphoto/features/albums/face_picker_screen.dart';
@@ -32,6 +33,7 @@ class AlbumsView extends StatefulWidget {
     required this.commands,
     required this.empty,
     required this.openedBuilder,
+    required this.canSwipe,
     required this.askForFiles,
     required this.onHidden,
     required this.onSlideshow,
@@ -54,7 +56,10 @@ class AlbumsView extends StatefulWidget {
   final Widget empty;
 
   /// Builds the photos of an album.
-  final Widget Function(BuildContext context, Album album) openedBuilder;
+  final AlbumBuilder openedBuilder;
+
+  /// Whether a swipe over the opened album leads to the next one now (COL-26).
+  final bool Function() canSwipe;
 
   /// Whether files may be changed. Asks the user if not.
   final Future<bool> Function() askForFiles;
@@ -89,6 +94,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   /// Place of the tile the album was opened from.
   Rect _origin = Rect.zero;
+  AlbumId? _originAlbum;
 
   AlbumsController get _controller => widget.controller;
 
@@ -149,6 +155,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     final (box, area) = (tile.findRenderObject(), _area.currentContext?.findRenderObject());
     if (box is RenderBox && area is RenderBox) {
       _origin = box.localToGlobal(Offset.zero, ancestor: area) & box.size;
+      _originAlbum = album.id;
     }
     _controller.open(album);
   }
@@ -681,7 +688,13 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
   Widget _buildOpened(Album album, Size size) {
     final opened = ColoredBox(
       color: Theme.of(context).colorScheme.surface,
-      child: widget.openedBuilder(context, album),
+      child: AlbumPager(
+        album: album,
+        besideOf: _controller.besideOpened,
+        canSwipe: widget.canSwipe,
+        onMove: _controller.open,
+        builder: widget.openedBuilder,
+      ),
     );
     final isStill = MediaQuery.disableAnimationsOf(context);
     final full = Offset.zero & size;
@@ -689,8 +702,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
       animation: _opening,
       builder: (context, child) {
         final step = Curves.easeInOut.transform(_opening.value);
-        // After turning the screen the tile may be elsewhere.
-        final origin = _origin.isEmpty || !_origin.overlaps(full)
+        // After turning the screen the tile may be elsewhere, and after a swipe it is that of another album.
+        final origin = _originAlbum != album.id || _origin.isEmpty || !_origin.overlaps(full)
             ? Rect.fromCenter(center: full.center, width: size.width / 2, height: size.width / 2)
             : _origin;
         return Positioned.fromRect(

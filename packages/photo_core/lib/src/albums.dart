@@ -482,6 +482,14 @@ class AlbumBoard {
   /// The album [id], or `null` if it has no tile.
   Album? find(AlbumId id) => all.where((album) => album.id == id).firstOrNull;
 
+  /// The album [step] places after [id] in the order shown, `null` if there is none (`COL-26`).
+  Album? beside(AlbumId id, int step) {
+    final list = all;
+    final index = list.indexWhere((album) => album.id == id);
+    final place = index + step;
+    return index < 0 || place < 0 || place >= list.length ? null : list[place];
+  }
+
   /// Only the albums that fit [test].
   AlbumBoard where(bool Function(Album album) test) => AlbumBoard(
     frequent: frequent.where(test).toList(),

@@ -521,7 +521,7 @@
   "aboutPurpose": "SimplyPhoto, anlarınızı yeniden bulmanıza, yolculuklarınızı haritada yeniden yaşamanıza ve fotoğraflarınızı düzenli tutmanıza yardımcı olur. Hesapsız, reklamsız, izlemesiz.",
   "aboutHowTo": "Nasıl kullanılır",
   "howToGallery": "Galeri",
-  "howToGalleryText": "İki parmağınızla kıstırarak 🤏 fotoğrafları büyütüp küçültün. Kaydırırken sağ kenarda bir tutamaç belirir: yılları atlamak için onu sürükleyin ↕️. Açık bir albümde üst köşedeki ⬆️ başa döner. 📍 Harita, galerideki fotoğrafları haritada gösterir. Ondan sonraki ⬇️ veya ⬆️ düğmesi sıralar. Ters çevirmek için aynı sıralamayı yeniden seçin. Sekmeler arasında geçmek için yana kaydırın ↔️. Harita sekmesinde kaydırma haritayı hareket ettirir, bu yüzden sekmenin adına dokunun.",
+  "howToGalleryText": "İki parmağınızla kıstırarak 🤏 fotoğrafları büyütüp küçültün. Kaydırırken sağ kenarda bir tutamaç belirir: yılları atlamak için onu sürükleyin ↕️. Açık bir albümde üst köşedeki ⬆️ başa döner. 📍 Harita, galerideki fotoğrafları haritada gösterir. Ondan sonraki ⬇️ veya ⬆️ düğmesi sıralar. Ters çevirmek için aynı sıralamayı yeniden seçin. Sekmeler arasında geçmek için yana kaydırın ↔️. Harita sekmesinde kaydırma haritayı hareket ettirir, bu yüzden sekmenin adına dokunun. Açık bir albümde yana kaydırmak ↔️ sonraki veya önceki albüme götürür.",
   "howToPhoto": "Fotoğraf",
   "howToPhotoText": "Açmak için bir fotoğrafa dokunun. Sonraki için yana ↔️, ayrıntılar için aşağı ⬇️ kaydırın. Yukarı kaydırmak ⬆️ ayrıntıları kapatır, bir kez daha kaydırınca fotoğraftan çıkarsınız. Bunu ⬅️ dokunuşu da yapar. Yakınlaştırmak için kıstırın 🤏 veya iki kez dokunun 👆👆, döndürmek için iki parmağınızı çevirin 🔄. Bir dokunuş 👆 düğmeleri gösterir veya gizler.",
   "howToStar": "Favoriler ve etiketler",

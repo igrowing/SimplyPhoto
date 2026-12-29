@@ -383,6 +383,17 @@ void main() {
     expect([for (var columns = 1; columns <= 8; columns++) tilesShownIn(columns)], [6, 6, 6, 8, 10, 6, 7, 8]);
   });
 
+  test('COL-26 the albums beside one lie in the order shown, through all parts, and end at both ends', () {
+    Album album(int number) =>
+        Album(id: PersonAlbumId(number), name: '', count: 1, bytes: 0, newest: 0, cover: const []);
+    final board = AlbumBoard(frequent: [album(3)], other: [album(1)], people: [album(2)]);
+    AlbumId? beside(int number, int step) => board.beside(PersonAlbumId(number), step)?.id;
+    expect([beside(3, 1), beside(1, 1), beside(2, 1)], const [PersonAlbumId(1), PersonAlbumId(2), null]);
+    expect([beside(2, -1), beside(1, -1), beside(3, -1)], const [PersonAlbumId(1), PersonAlbumId(3), null]);
+    expect(beside(9, 1), isNull);
+    expect(beside(9, -1), isNull);
+  });
+
   test('COL-25 a shortened board leaves out albums at the end, never of "Frequently used"', () {
     Album album(int number) =>
         Album(id: PersonAlbumId(number), name: '', count: 1, bytes: 0, newest: 0, cover: const []);

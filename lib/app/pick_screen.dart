@@ -353,9 +353,12 @@ class _PickScreenState extends State<_PickScreen> with SingleTickerProviderState
       onSearch: () => unawaited(_search(tab)),
       onSettings: _openSettings,
       onAbout: _openAbout,
-      openedBuilder: (context, album) => OpenedAlbum(
+      // The chosen photos are kept from album to album (GAL-33).
+      canSwipe: () => true,
+      openedBuilder: (context, album, {required isCurrent}) => OpenedAlbum(
         key: ValueKey((album.id.key, album.saved?.filter, album.saved?.order)),
         album: album,
+        isCurrent: isCurrent,
         createGallery: _createGallery,
         onShown: _setAlbumGallery,
         onGone: (gallery) {

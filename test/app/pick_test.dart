@@ -120,6 +120,18 @@ void main() {
     expect(requests.answers, isEmpty);
   });
 
+  testWidgets('COL-26, GAL-33 a swipe leads to the next album and keeps the chosen photos', (tester) async {
+    photos.contents = [folderContent('Pictures/Pets', images: 9), folderContent('Pictures/Birds', images: 4)];
+    await start(tester, const PickPhotos(isMultiple: true));
+    await tap(tester, find.text('Albums'));
+    await tap(tester, find.widgetWithText(AlbumTile, 'Pets'));
+    await tap(tester, photo(2).hitTestable());
+    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Birds ('), findsOneWidget);
+    expect(find.text('1 selected'), findsOneWidget);
+  });
+
   testWidgets('TAB-5 Back leads to the tab before, and gives up only in the first one', (tester) async {
     await start(tester, const PickPosition(null));
     for (final tab in ['Camera', 'Albums']) {

@@ -46,12 +46,20 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
   AlbumBoard? _board;
 
   /// The tiles the user sees: those that a [search] found, all of the opened [section], or the first ones of each part.
-  AlbumBoard? get shown {
+  AlbumBoard? get shown => isWhole ? _board?.shortened(_tilesShown) : _reachable;
+
+  /// The same with the albums that are left out only to keep the list short (COL-25).
+  AlbumBoard? get _reachable {
     final (board, nameOf, section) = (_board, _nameOf, _section);
-    if (board == null) return null;
-    if (nameOf != null) return board.where((album) => isAlbumFound(nameOf(album), _words));
-    return section == null ? board.shortened(_tilesShown) : board.only(section);
+    if (nameOf != null) return board?.where((album) => isAlbumFound(nameOf(album), _words));
+    return section == null ? board : board?.only(section);
   }
+
+  /// The album [step] places after the opened one, `null` if there is none (COL-26).
+  Album? besideOpened(int step) => switch (_opened) {
+    final opened? => _reachable?.beside(opened.id, step),
+    null => null,
+  };
 
   /// The part of the tab whose albums are all shown, in place of the others (COL-25).
   AlbumSection? get section => _section;
