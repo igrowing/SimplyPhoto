@@ -131,6 +131,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
     MessengerAlbumId(:final messenger) => messenger.title,
     SavedAlbumId(:final name) => name,
     FolderAlbumId(:final folder) => folder.path,
+    PersonAlbumId() => throw StateError('A person is no place'),
   };
 
   void _choose({AlbumId? album, FolderNode? folder, SavedAlbum? saved}) {

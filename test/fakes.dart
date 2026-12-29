@@ -75,6 +75,13 @@ class FakeIndex implements MediaIndex {
   @override
   Future<String?> version() async => currentVersion;
 
+  /// `null` is another one each time.
+  String? currentFingerprint;
+  int _fingerprints = 0;
+
+  @override
+  Future<String> fingerprint() async => currentFingerprint ?? '${_fingerprints++}';
+
   @override
   Future<Map<String, String>> volumes() async => roots;
 
@@ -290,13 +297,28 @@ class FakePhotos implements PhotoRepository {
   int forgotten = 0;
   @override
   bool isReading = false;
+  @override
+  bool isFilling = false;
 
   @override
-  Future<LabelProgress> labelProgress() async => LabelProgress(done: ids.length - unlabelled.length, total: ids.length);
+  final FakePeople people = FakePeople();
 
   @override
-  Future<List<LabelJob>> photosToLabel(int limit) async => [
-    for (final id in unlabelled.take(limit)) LabelJob(id: PhotoId(id), uri: 'test://$id', modified: 1, size: 1),
+  Future<LabelProgress> labelProgress(Recognition wanted) async => LabelProgress(
+    done: ids.length - {...wanted.labels ? unlabelled : <int>[], ...wanted.faces ? people.unseen : <int>[]}.length,
+    total: ids.length,
+  );
+
+  @override
+  Future<List<LabelJob>> photosToLabel(int limit, Recognition wanted) async => [
+    for (final id in {...wanted.labels ? unlabelled : <int>[], ...wanted.faces ? people.unseen : <int>[]}.take(limit))
+      LabelJob(
+        id: PhotoId(id),
+        uri: 'test://$id',
+        modified: 1,
+        size: 1,
+        wanted: (labels: wanted.labels && unlabelled.contains(id), faces: wanted.faces && people.unseen.contains(id)),
+      ),
   ];
 
   @override
@@ -1108,6 +1130,10 @@ class FakeCommands implements PhotoCommands {
   }
 
   @override
+  Future<bool> removeFromPerson(BuildContext context, int person, List<PhotoId> ids) =>
+      _call('removeFromPerson $person', ids);
+
+  @override
   Future<bool> restore(BuildContext context, List<PhotoId> ids) => _call('restore', ids);
 
   @override
@@ -1149,8 +1175,143 @@ class FakeRecognizer implements PhotoRecognizer {
     return Float32List.fromList([for (var i = 0; i < 5; i++) i == (id - 1) % 2 ? 1 : 0]);
   }
 
+  final searched = <int>[];
+  bool hasBrokenFaces = false;
+
+  /// Each photo shows one face.
+  @override
+  Future<List<FoundFace>> findFaces(String uri) async {
+    searched.add(int.parse(uri.split('/').last));
+    if (hasBrokenFaces) throw const RecognitionFailed('test');
+    return [
+      FoundFace(
+        part: (left: 0.1, top: 0.1, right: 0.3, bottom: 0.4),
+        aspectRatio: 1,
+        quality: 1,
+        vector: Float32List(faceVectorLength)..[0] = 1,
+      ),
+    ];
+  }
+
   @override
   Future<void> release() async => releases++;
+}
+
+/// The person with the number [person] in some photos.
+PersonContent fakePerson(int person, {String? name, int count = 9, bool isClear = true, bool isHidden = false}) =>
+    PersonContent(
+      person: person,
+      name: name,
+      count: count,
+      bytes: 0,
+      newest: 0,
+      isClear: isClear,
+      face: fakeFace(person),
+      isHidden: isHidden,
+    );
+
+/// A face in the photo [photo].
+FacePicture fakeFace(int photo) => FacePicture(
+  photo: PhotoEntry(id: PhotoId(photo), kind: PhotoKind.image, modified: 0, duration: null),
+  part: (left: 0.25, top: 0.25, right: 0.75, bottom: 0.75),
+);
+
+/// Persons as a test sets them.
+class FakePeople implements PeopleLibrary {
+  @override
+  bool isShown = true;
+
+  List<PersonContent> persons = [];
+
+  /// Numbers of the images whose faces are not known.
+  List<int> unseen = [];
+  final saved = <int, List<FoundFace>>{};
+  final failures = <int>[];
+
+  /// What [sameName] and [resembling] answer.
+  PersonQuestion? same;
+  PersonQuestion? similar;
+
+  /// Commands in the order they came.
+  final calls = <Object>[];
+  bool hasFailed = false;
+  int groupings = 0;
+  int scans = 0;
+
+  Future<void> _call(Object call) async {
+    if (hasFailed) throw const FormatException('test');
+    calls.add(call);
+  }
+
+  @override
+  Future<List<PersonContent>> contents() async => persons;
+
+  @override
+  Future<bool> hasData() async => persons.isNotEmpty;
+
+  @override
+  Future<void> deleteAll() async {
+    await _call('deleteAll');
+    persons = [];
+  }
+
+  @override
+  Future<void> save(LabelJob job, List<FoundFace> faces) async {
+    saved[job.id.value] = faces;
+    unseen.remove(job.id.value);
+  }
+
+  @override
+  Future<void> countFailure(LabelJob job) async {
+    failures.add(job.id.value);
+    unseen.remove(job.id.value);
+    if (failures.where((id) => id == job.id.value).length < labelAttempts) unseen.add(job.id.value);
+  }
+
+  @override
+  Future<void> scanAgain() async => scans++;
+
+  @override
+  Future<void> group() async => groupings++;
+
+  @override
+  Future<void> setName(int person, String? name) => _call(('setName', person, name));
+
+  @override
+  Future<PersonQuestion?> sameName(int person, String name) async => same;
+
+  @override
+  Future<PersonQuestion?> resembling(int person) async => similar;
+
+  @override
+  Future<Future<void> Function()> scatter(List<int> persons) async {
+    await _call(('scatter', persons.join(' ')));
+    return () => _call('gather');
+  }
+
+  @override
+  Future<void> merge(List<int> persons) {
+    similar = null;
+    return _call(('merge', persons.join(' ')));
+  }
+
+  @override
+  Future<void> setHidden(List<int> persons, {required bool isHidden}) =>
+      _call((isHidden ? 'hide' : 'show', persons.join(' ')));
+
+  @override
+  Future<void> keepApart(PersonQuestion question) {
+    similar = null;
+    return _call(('keepApart', question.person, question.other));
+  }
+
+  @override
+  Future<void> remove(int person, List<PhotoId> photos) =>
+      _call(('remove', person, [for (final id in photos) id.value].join(',')));
+
+  @override
+  Future<void> putBack(int person, List<PhotoId> photos) =>
+      _call(('putBack', person, [for (final id in photos) id.value].join(',')));
 }
 
 class FakeProblemSource implements ProblemSource {

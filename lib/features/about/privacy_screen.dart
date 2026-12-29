@@ -6,6 +6,7 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 /// The parts of the privacy statement. `PRIVACY.md` has the same words (ABO-6).
 List<({String title, String text, (String, Uri)? link})> privacyParts(AppLocalizations texts) => [
   (title: texts.privacyPhotosTitle, text: texts.privacyPhotos, link: null),
+  (title: texts.privacyFacesTitle, text: texts.privacyFaces, link: null),
   (title: texts.privacyMapTitle, text: texts.privacyMap, link: (texts.privacyMapLink, AboutLinks.openFreeMapPrivacy)),
   (
     title: texts.privacyAddressTitle,

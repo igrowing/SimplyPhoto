@@ -48,6 +48,10 @@ class AppSettings extends ChangeNotifier {
         (text) => settings._recognizesPhotos = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
       ),
       read(
+        _facesKey,
+        (text) => settings._groupsFaces = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
+      ),
+      read(
         _onlyChargingKey,
         (text) =>
             settings._recognizesOnlyCharging = bool.tryParse(text) ?? (throw FormatException('Not yes or no', text)),
@@ -66,6 +70,7 @@ class AppSettings extends ChangeNotifier {
   static const _albumsKey = 'settings.albums';
   static const _addressesKey = 'settings.lookUpAddresses';
   static const _recognizeKey = 'settings.recognizePhotos';
+  static const _facesKey = 'settings.groupFaces';
   static const _onlyChargingKey = 'settings.recognizeOnlyCharging';
   static const _never = 'never';
 
@@ -177,7 +182,17 @@ class AppSettings extends ChangeNotifier {
     return _write(_recognizeKey, '$value');
   }
 
-  /// Whether that always waits for the charger (AUT-11).
+  /// Whether the app groups people by their faces (PEO-1).
+  bool get groupsFaces => _groupsFaces;
+  bool _groupsFaces = true;
+
+  /// Changes [groupsFaces].
+  Future<void> setGroupsFaces({required bool value}) {
+    _groupsFaces = value;
+    return _write(_facesKey, '$value');
+  }
+
+  /// Whether both always wait for the charger (AUT-11).
   bool get recognizesOnlyCharging => _recognizesOnlyCharging;
   bool _recognizesOnlyCharging = false;
 

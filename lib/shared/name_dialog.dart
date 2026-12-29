@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
-/// Asks for the name of an album, a folder or a photo until [submit] accepts it or the user gives up.
+/// Asks for the name of an album, a folder, a photo or a person until [submit] accepts it or the user gives up.
 ///
-/// [submit] throws a [FolderException] if the name cannot be used. The reason then appears below the field.
+/// The [hint] stands below the field. [submit] throws a [FolderException] if the name cannot be used. The reason then appears below the field.
 Future<void> showNameDialog(
   BuildContext context, {
   required String title,
@@ -12,9 +12,11 @@ Future<void> showNameDialog(
   required Future<void> Function(String name) submit,
   String initial = '',
   String? suffix,
+  String? hint,
 }) => showDialog<void>(
   context: context,
-  builder: (context) => _NameDialog(title: title, action: action, submit: submit, initial: initial, suffix: suffix),
+  builder: (context) =>
+      _NameDialog(title: title, action: action, submit: submit, initial: initial, suffix: suffix, hint: hint),
 );
 
 class _NameDialog extends StatefulWidget {
@@ -24,6 +26,7 @@ class _NameDialog extends StatefulWidget {
     required this.submit,
     required this.initial,
     required this.suffix,
+    required this.hint,
   });
 
   final String title;
@@ -33,6 +36,7 @@ class _NameDialog extends StatefulWidget {
 
   /// Part of the name that stays, such as an extension.
   final String? suffix;
+  final String? hint;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -83,6 +87,8 @@ class _NameDialogState extends State<_NameDialog> {
         decoration: InputDecoration(
           labelText: texts.albumName,
           suffixText: widget.suffix,
+          helperText: widget.hint,
+          helperMaxLines: 4,
           errorMaxLines: 4,
           errorText: switch (_problem) {
             FolderProblem.name => texts.nameNotAllowed,

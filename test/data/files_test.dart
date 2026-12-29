@@ -136,7 +136,14 @@ void main() {
     await add(['DCIM/Camera/v.mp4', 'Pictures/Trip/v.mp4']);
     await tag('DCIM/Camera/v.mp4');
     final id = await idOf('DCIM/Camera/v.mp4');
-    await db.execute("UPDATE photo SET labels = 'dog', label_state = 9 WHERE id = ?", [id.value]);
+    await db.execute("UPDATE photo SET labels = 'dog', label_state = 9, face_state = 9 WHERE id = ?", [id.value]);
+    await db.execute(
+      'INSERT INTO face (photo_id, x1, y1, x2, y2, aspect, quality, vector, version, person, part, placed, scattered) '
+      "VALUES (?, 0.1, 0.1, 0.3, 0.3, 1, 1, x'00', 1, 5, 3, 1, 1)",
+      [id.value],
+    );
+    await db.execute("INSERT INTO person (id, name) VALUES (5, 'Ann')");
+    await db.execute('INSERT INTO not_person (face_id, person) SELECT id, 6 FROM face');
     // Nothing is known of the copies by the index yet.
     index.onScan = null;
     for (var i = 0; i < 2; i++) {
@@ -155,6 +162,15 @@ void main() {
     await expectTagged(await idOf('Pictures/Trip/v(1).mp4'));
     // AUT-16: a copy is not recognized again.
     expect((await db.get("SELECT count(*) AS n FROM photo WHERE labels = 'dog' AND label_state = 9"))['n'], 3);
+    // PEO-14: nor are its faces, and what the user decided about them holds for the copy.
+    expect(
+      (await db.get(
+        'SELECT count(DISTINCT photo_id) AS n FROM face WHERE person = 5 AND part = 3 AND scattered = 1',
+      ))['n'],
+      3,
+    );
+    expect((await db.get('SELECT count(*) AS n FROM not_person'))['n'], 3);
+    expect((await db.get('SELECT count(*) AS n FROM photo WHERE face_state = 9'))['n'], 3);
     // They stay although the index does not list them yet, and keep their id when it does.
     final copy = await idOf('Pictures/Trip/v(2).mp4');
     await updater.update();

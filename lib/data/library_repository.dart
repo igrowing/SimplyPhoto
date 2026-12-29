@@ -10,6 +10,7 @@ import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/data/filter_condition.dart';
 import 'package:simplyphoto/data/library_updater.dart';
 import 'package:simplyphoto/data/metadata_rows.dart';
+import 'package:simplyphoto/data/people_store.dart';
 import 'package:simplyphoto/data/photo_transfers.dart';
 import 'package:simplyphoto/platform/folder_files.dart';
 import 'package:simplyphoto/platform/media_index.dart';
@@ -87,6 +88,13 @@ class LibraryRepository implements PhotoRepository {
     _changes.add(null);
   }
 
+  @override
+  late final PeopleStore people = PeopleStore(
+    _db,
+    shown: _shown,
+    onChanged: ({required isUrgent}) => isUrgent ? _changes.add(null) : _changeSoon(),
+  );
+
   /// Stops following the updater.
   Future<void> dispose() async {
     _labelTimer?.cancel();
@@ -97,6 +105,9 @@ class LibraryRepository implements PhotoRepository {
 
   @override
   bool get isReading => _updater.isReading;
+
+  @override
+  bool get isFilling => _updater.isFilling;
 
   @override
   Future<PhotoList> photos(PhotoSource source, SortOrder order) async {
@@ -260,6 +271,8 @@ class LibraryRepository implements PhotoRepository {
           FixedAlbum.recycleBin => '0',
         };
         return (where, const <Object?>[]);
+      case AlbumPhotos(album: PersonAlbumId(:final person)):
+        return ('id IN (SELECT photo_id FROM face WHERE person = ?)', [person]);
       case AlbumPhotos(album: MessengerAlbumId(:final messenger)):
         return inFolders((await _allFolders()).where((folder) => messengerOf(folder.path) == messenger));
       case AlbumPhotos(album: FolderAlbumId(:final folder)):
@@ -276,9 +289,17 @@ class LibraryRepository implements PhotoRepository {
       place = '';
     } else if (place.trim().isNotEmpty) {
       final named = foldersNamed(place, await _allFolders());
-      if (named.isNotEmpty) {
-        conditions.add(inFolders(named));
-        place = '';
+      final (inAlbums, folders) = inFolders(named);
+      switch (await people.photosOfName(place)) {
+        // An album and a person may be called the same.
+        case (final ofPersons, final persons)?:
+          conditions.add(('($inAlbums OR $ofPersons)', [...folders, ...persons]));
+          place = '';
+        case null when named.isNotEmpty:
+          conditions.add((inAlbums, folders));
+          place = '';
+        case null:
+          break;
       }
     }
     if (place.trim().isNotEmpty || filter.words.trim().isNotEmpty) {
@@ -287,6 +308,7 @@ class LibraryRepository implements PhotoRepository {
         place: place,
         words: filter.words,
         townNames: townNames,
+        personNames: await people.namesOfPersons('char(10)'),
         labelNames: {
           for (final MapEntry(key: label, value: own) in _labelTexts.own.entries)
             label: [...own, ...?_labelTexts.english[label]].join('\n'),
@@ -378,21 +400,35 @@ class LibraryRepository implements PhotoRepository {
   Timer? _labelTimer;
 
   @override
-  Future<LabelProgress> labelProgress() async {
-    final (all, waiting) = await (
-      _db.get('SELECT count(*) AS count FROM photo WHERE $_isImage'),
-      _db.get('SELECT count(*) AS count FROM photo WHERE label_state < $labelAttempts AND $_isImage'),
-    ).wait;
-    final total = all['count'] as int;
-    return LabelProgress(done: total - (waiting['count'] as int), total: total);
+  Future<LabelProgress> labelProgress(Recognition wanted) async {
+    final (waiting, parameters) = await _toRecognize(wanted);
+    final row = await _db.get(
+      'SELECT count(*) AS total, coalesce(sum(no_labels OR no_faces), 0) AS waiting FROM ($waiting)',
+      parameters,
+    );
+    final total = row['total'] as int;
+    return LabelProgress(done: total - (row['waiting'] as int), total: total);
+  }
+
+  /// All images, with what of [wanted] is missing.
+  Future<Condition> _toRecognize(Recognition wanted) async {
+    final (shown, parameters) = wanted.faces ? await _shown() : ('0', const <Object?>[]);
+    return (
+      'SELECT id, media_id, kind, volume, path, modified, size, label_state, face_state, '
+          '${wanted.labels ? 'label_state < $labelAttempts' : '0'} AS no_labels, '
+          // Nobody is looked for in hidden photos (PEO-13).
+          '(face_state < $labelAttempts AND $shown) AS no_faces FROM photo WHERE $_isImage',
+      parameters,
+    );
   }
 
   @override
-  Future<List<LabelJob>> photosToLabel(int limit) async {
+  Future<List<LabelJob>> photosToLabel(int limit, Recognition wanted) async {
+    final (waiting, parameters) = await _toRecognize(wanted);
     final rows = await _db.getAll(
-      'SELECT id, media_id, kind, volume, path, modified, size FROM photo '
-      'WHERE label_state < $labelAttempts AND $_isImage ORDER BY label_state, modified DESC LIMIT ?',
-      [limit],
+      'SELECT * FROM ($waiting) WHERE no_labels OR no_faces '
+      'ORDER BY max(no_labels * label_state, no_faces * face_state), modified DESC LIMIT ?',
+      [...parameters, limit],
     );
     return [
       for (final row in rows)
@@ -401,6 +437,7 @@ class LibraryRepository implements PhotoRepository {
           uri: await _uriOf(row),
           modified: row['modified'] as int,
           size: row['size'] as int?,
+          wanted: (labels: row['no_labels'] == 1, faces: row['no_faces'] == 1),
         ),
     ];
   }
@@ -411,12 +448,14 @@ class LibraryRepository implements PhotoRepository {
       'UPDATE photo SET labels = ?, label_state = $_labelled WHERE id = ? AND modified = ? AND size IS ?',
       [labels.join(' '), job.id.value, job.modified, job.size],
     );
-    // Search and details follow now and then, not with each photo (LIB-7).
-    _labelTimer ??= Timer(_labelRefresh, () {
-      _labelTimer = null;
-      _changes.add(null);
-    });
+    _changeSoon();
   }
+
+  /// Search, details and persons follow now and then, not with each photo (LIB-7).
+  void _changeSoon() => _labelTimer ??= Timer(_labelRefresh, () {
+    _labelTimer = null;
+    _changes.add(null);
+  });
 
   @override
   Future<void> countLabelFailure(LabelJob job) => _db.execute(
@@ -440,8 +479,8 @@ class LibraryRepository implements PhotoRepository {
     final (shown, parameters) = await _shown();
     final sql =
         'SELECT folder, path, CASE WHEN marks > 0 THEN '
-        '(SELECT group_concat(tag, char(31)) FROM photo_tag WHERE photo_id = photo.id) END, town, labels '
-        'FROM photo WHERE $shown';
+        '(SELECT group_concat(tag, char(31)) FROM photo_tag WHERE photo_id = photo.id) END, town, labels, '
+        '${await people.namesOfPersons('char(31)')} FROM photo WHERE $shown';
     final names = await _namesOf(await _usedTowns());
     final places = {for (final MapEntry(:key, :value) in names.entries) key: value.parts};
     return _db.readLock((tx) => tx.computeWithDatabase(_collectWords(sql, parameters, places, _labelTexts)));
@@ -461,6 +500,7 @@ class LibraryRepository implements PhotoRepository {
         tags: (row[2] as String?)?.split('\u001F') ?? const [],
         places: places[row[3]] ?? const [],
         labels: labels.of(row[4] as String?),
+        persons: (row[5] as String?)?.split('\u001F') ?? const [],
       );
     }
     return collector.words;

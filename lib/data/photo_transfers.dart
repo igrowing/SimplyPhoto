@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/data/people_store.dart';
 import 'package:simplyphoto/platform/folder_files.dart';
 import 'package:simplyphoto/platform/photo_files.dart';
 import 'package:simplyphoto/platform/recycle_bin.dart';
@@ -43,7 +44,7 @@ class PhotoTransfers {
   static const _copied =
       'kind, mime_type, size, width, height, duration, modified, index_taken, taken, latitude, longitude, rating, '
       'metadata_read, seen, title, description, known, taken_entered, marks, town, address, '
-      'labels, label_state';
+      'labels, label_state, face_state';
 
   final SqliteDatabase _db;
   final RecycleBin _bin;
@@ -80,6 +81,7 @@ class PhotoTransfers {
   Future<void> forget(int id) => _db.writeTransaction((tx) async {
     await tx.execute('DELETE FROM photo_tag WHERE photo_id = ?', [id]);
     await tx.execute('DELETE FROM photo WHERE id = ?', [id]);
+    await deleteLostFaces(tx);
   });
 
   Future<void> _noted(
@@ -109,11 +111,12 @@ class PhotoTransfers {
   );
 
   static Future<void> _insertCopy(SqliteWriteContext tx, int id, Place to, int? missingSince) async {
-    await tx.execute(
+    final added = await tx.execute(
       'INSERT OR REPLACE INTO photo (volume, path, folder, media_id, missing_since, $_copied) '
-      'SELECT ?, ?, ?, 0, ?, $_copied FROM photo WHERE id = ?',
+      'SELECT ?, ?, ?, 0, ?, $_copied FROM photo WHERE id = ? RETURNING id',
       [to.volume, to.path, to.folder, missingSince, id],
     );
+    if (added.firstOrNull case final copy?) await copyFaces(tx, from: id, to: copy['id'] as int);
     await tx.execute(
       'INSERT OR IGNORE INTO photo_tag (photo_id, tag) '
       'SELECT copy.id, tag FROM photo_tag, photo AS copy WHERE photo_id = ? AND copy.volume = ? AND copy.path = ?',

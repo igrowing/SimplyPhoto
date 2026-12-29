@@ -5,10 +5,11 @@ import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/face_image.dart';
 import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 
-/// The albums the user hid, with the way back (COL-13, COL-23).
+/// The albums the user hid, with the way back (COL-13, COL-23, PEO-23).
 class HiddenAlbumsScreen extends StatefulWidget {
   /// Creates the screen.
   const HiddenAlbumsScreen({required this.settings, required this.photos, super.key});
@@ -16,7 +17,7 @@ class HiddenAlbumsScreen extends StatefulWidget {
   /// Holds the choices.
   final AppSettings settings;
 
-  /// Knows the folders.
+  /// Knows the folders and the persons.
   final PhotoRepository photos;
 
   @override
@@ -28,12 +29,15 @@ class _HiddenAlbumsScreenState extends State<HiddenAlbumsScreen> {
 
   late final Future<List<PhotoFolder>> _folders = _read();
   final _busy = <String>{};
+  List<PersonContent> _people = const [];
 
   Future<List<PhotoFolder>> _read() async {
     try {
-      return await widget.photos.hiddenFolders();
+      final (folders, people) = await (widget.photos.hiddenFolders(), widget.photos.people.contents()).wait;
+      _people = people.where((person) => person.isHidden).toList();
+      return folders;
     } on Exception catch (e, s) {
-      _log.severe('The hidden folders could not be read', e, s);
+      _log.severe('The hidden albums could not be read', e, s);
       rethrow;
     }
   }
@@ -47,6 +51,27 @@ class _HiddenAlbumsScreenState extends State<HiddenAlbumsScreen> {
     } on FolderException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).folderFailed)));
+      }
+    } finally {
+      _busy.remove(id.key);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _showPerson(PersonContent hidden) async {
+    final id = PersonAlbumId(hidden.person);
+    if (!_busy.add(id.key)) return;
+    setState(() {});
+    try {
+      await widget.photos.people.setHidden([hidden.person], isHidden: false);
+      _people = [
+        for (final person in _people)
+          if (person.person != hidden.person) person,
+      ];
+    } on Exception catch (e, s) {
+      _log.severe('The album of a person could not be shown again', e, s);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).actionFailed)));
       }
     } finally {
       _busy.remove(id.key);
@@ -79,6 +104,23 @@ class _HiddenAlbumsScreenState extends State<HiddenAlbumsScreen> {
           hiddenFromAll: fromAll[key],
         ),
     ];
+  }
+
+  Widget _personTile(PersonContent person, AppLocalizations texts) {
+    final key = PersonAlbumId(person.person).key;
+    return ListTile(
+      key: ValueKey(key),
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: FaceView(photos: widget.photos, face: person.face, side: 48),
+      ),
+      title: Text(person.name ?? texts.unnamedPerson),
+      subtitle: Text(texts.photoCount(person.count)),
+      trailing: TextButton(
+        onPressed: _busy.contains(key) ? null : () => unawaited(_showPerson(person)),
+        child: Text(texts.showAgain),
+      ),
+    );
   }
 
   Widget _tile(AlbumId id, {required String name, required int count, String path = '', PhotoFolder? hiddenFromAll}) {
@@ -115,12 +157,20 @@ class _HiddenAlbumsScreenState extends State<HiddenAlbumsScreen> {
             listenable: widget.settings,
             builder: (context, _) {
               final albums = _buildAlbums(found, texts);
-              if (albums.isEmpty) return MessageView(icon: Icons.visibility_outlined, text: texts.noHiddenAlbums);
+              if (albums.isEmpty && _people.isEmpty) {
+                return MessageView(icon: Icons.visibility_outlined, text: texts.noHiddenAlbums);
+              }
               return ListView(
                 padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
                 children: [
-                  Padding(padding: const EdgeInsets.all(16), child: Text(texts.hiddenAlbumsText)),
-                  ...albums,
+                  if (albums.isNotEmpty) ...[
+                    Padding(padding: const EdgeInsets.all(16), child: Text(texts.hiddenAlbumsText)),
+                    ...albums,
+                  ],
+                  if (_people.isNotEmpty) ...[
+                    Padding(padding: const EdgeInsets.all(16), child: Text(texts.hiddenPeopleText)),
+                    for (final person in _people) _personTile(person, texts),
+                  ],
                 ],
               );
             },

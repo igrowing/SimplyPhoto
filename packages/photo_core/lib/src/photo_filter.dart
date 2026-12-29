@@ -230,7 +230,8 @@ class PhotoFilter {
       'folder': [folder.volume, folder.path],
     },
     // Its conditions are used, not the album itself (ALB-4).
-    SavedAlbumId() => throw ArgumentError.value(album.key, 'album', 'cannot be a condition'),
+    // A person is found by name (PEO-12).
+    SavedAlbumId() || PersonAlbumId() => throw ArgumentError.value(album.key, 'album', 'cannot be a condition'),
   };
 
   static AlbumId? _albumFrom(Object json) {

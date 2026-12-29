@@ -34,6 +34,9 @@ abstract interface class PhotoCommands {
   /// Asks for a folder and copies or moves the folders of [albums] into it, with everything below them (OPS-25).
   Future<bool> transferAlbums(BuildContext context, List<Album> albums, FolderTransfer kind);
 
+  /// Takes the photos out of the album of [person], with a message that can undo it (PEO-11).
+  Future<bool> removeFromPerson(BuildContext context, int person, List<PhotoId> ids);
+
   /// Asks for a new name of one photo (VIE-15).
   Future<bool> rename(BuildContext context, PhotoId id);
 

@@ -38,19 +38,21 @@ const _labelColumn = 4;
 /// SQLite ignores the case of English letters only, so this is done in Dart, on the isolate of the database. Functions
 /// of our own inside SQL are no way: a connection is used by several isolates.
 ///
-/// [townNames] are the names of the towns by their numbers, [labelNames] the texts for each label.
+/// [townNames] are the names of the towns by their numbers, [labelNames] the texts for each label. [personNames] is SQL
+/// for the names of the persons in a photo.
 Future<List<int>> Function(CommonDatabase) idsWithText({
   required String place,
   required String words,
   required Map<int, String> townNames,
   Map<String, String> labelNames = const {},
+  String personNames = 'NULL',
 }) => (db) async {
   final (wanted, pattern) = (searchedWords(words), place.trim().isEmpty ? null : PathPattern(place));
   final texts = wanted.isEmpty
       ? ''
       : ', title, description, CASE WHEN marks > 0 THEN '
             '(SELECT group_concat(tag, char(10)) FROM photo_tag WHERE photo_id = photo.id) END, '
-            '(SELECT text FROM address WHERE id = photo.address), labels, town';
+            '(SELECT text FROM address WHERE id = photo.address), labels, town, $personNames';
   // Many photos have the same labels.
   final labelTexts = <String, String>{};
   String textOf(String labels) =>

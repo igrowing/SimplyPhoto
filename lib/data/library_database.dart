@@ -133,4 +133,82 @@ final _migrations = SqliteMigrations()
       await tx.execute('ALTER TABLE photo ADD COLUMN label_state INTEGER NOT NULL DEFAULT 0');
       await tx.execute('CREATE INDEX photo_without_labels ON photo (label_state, modified) WHERE label_state < 3');
     }),
+  )
+  ..add(
+    SqliteMigration(6, (tx) async {
+      // face_state: as label_state.
+      await tx.execute('ALTER TABLE photo ADD COLUMN face_state INTEGER NOT NULL DEFAULT 0');
+      // clear: 1 if enough faces match closely.
+      await tx.execute('''
+        CREATE TABLE person (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT,
+          clear INTEGER NOT NULL DEFAULT 0
+        )''');
+      // x1 to y2: place in the upright photo, whose width divided by its height is aspect.
+      // version: of the models that made the vector. person: NULL if nobody is known.
+      // placed: 1 once the face was compared with the others.
+      await tx.execute('''
+        CREATE TABLE face (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          photo_id INTEGER NOT NULL,
+          x1 REAL NOT NULL,
+          y1 REAL NOT NULL,
+          x2 REAL NOT NULL,
+          y2 REAL NOT NULL,
+          aspect REAL NOT NULL,
+          quality REAL NOT NULL,
+          vector BLOB NOT NULL,
+          version INTEGER NOT NULL,
+          person INTEGER,
+          placed INTEGER NOT NULL DEFAULT 0
+        )''');
+      await tx.execute('CREATE INDEX face_photo ON face (photo_id)');
+      await tx.execute('CREATE INDEX face_person ON face (person, photo_id) WHERE person IS NOT NULL');
+      await tx.execute('CREATE INDEX face_new ON face (version) WHERE placed = 0');
+      // What the user decided: a face is not that person, and two persons are not the same (the lower number is one).
+      await tx.execute('''
+        CREATE TABLE not_person (
+          face_id INTEGER NOT NULL,
+          person INTEGER NOT NULL,
+          PRIMARY KEY (face_id, person)
+        ) WITHOUT ROWID''');
+      await tx.execute('''
+        CREATE TABLE different_person (
+          one INTEGER NOT NULL,
+          other INTEGER NOT NULL,
+          PRIMARY KEY (one, other)
+        ) WITHOUT ROWID''');
+    }),
+  )
+  ..add(
+    SqliteMigration(7, (tx) async {
+      // part: number of the person the face belonged to before the user merged them, NULL for the first one.
+      await tx.execute('ALTER TABLE face ADD COLUMN part INTEGER');
+    }),
+  )
+  ..add(
+    SqliteMigration(8, (tx) async {
+      // scattered: 1 if the user said that the face was wrongly grouped.
+      await tx.execute('ALTER TABLE face ADD COLUMN scattered INTEGER NOT NULL DEFAULT 0');
+      // The rules for groups are new. Persons the user decided something about stay as they are.
+      await tx.execute('''
+        UPDATE face SET person = NULL, placed = 0 WHERE person IS NULL OR person IN (
+          SELECT id FROM person WHERE name IS NULL
+            AND id NOT IN (SELECT person FROM face WHERE part IS NOT NULL AND person IS NOT NULL)
+            AND id NOT IN (SELECT person FROM not_person))''');
+      const lost = 'NOT IN (SELECT person FROM face WHERE person IS NOT NULL)';
+      await tx.execute('DELETE FROM person WHERE name IS NULL AND id $lost');
+      await tx.execute('DELETE FROM different_person WHERE one $lost OR other $lost');
+    }),
+  )
+  ..add(
+    // The rule for clear is another one. NULL is not allowed, so 2 says that the person has to be looked at again.
+    SqliteMigration(9, (tx) async => tx.execute('UPDATE person SET clear = 2')),
+  )
+  ..add(
+    SqliteMigration(10, (tx) async {
+      // hidden: 1 if the user does not want to see the album of the person.
+      await tx.execute('ALTER TABLE person ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+    }),
   );

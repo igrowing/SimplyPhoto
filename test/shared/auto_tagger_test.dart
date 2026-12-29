@@ -64,17 +64,25 @@ void main() {
     expect(recognizer.releases, greaterThan(0));
   });
 
-  test('AUT-8 waits until the library is up to date', () async {
-    photos.isReading = true;
+  test('AUT-8 waits until the library was filled', () async {
+    photos.isFilling = true;
     final tagger = create();
     await tagger.show();
     await pumpEventQueue();
     expect([recognizer.looked, tagger.state], [isEmpty, TaggingState.soon]);
     photos
-      ..isReading = false
+      ..isFilling = false
       ..changed.add(null);
     await pumpEventQueue();
     expect(tagger.state, TaggingState.complete);
+  });
+
+  test('AUT-8 goes on while the library is brought up to date', () async {
+    photos.isReading = true;
+    final tagger = create();
+    await tagger.show();
+    await pumpEventQueue();
+    expect([recognizer.looked, tagger.state], [hasLength(3), TaggingState.complete]);
   });
 
   test('AUT-8 what was recognized before an interruption is not looked at again', () async {
@@ -231,7 +239,7 @@ void main() {
     expect([recognizer.looked, next.state], [hasLength(5), TaggingState.broken]);
     recognizer.isBroken = false;
     await settings.setRecognizesPhotos(value: false);
-    expect(next.state, TaggingState.off);
+    await pumpEventQueue();
     await settings.setRecognizesPhotos(value: true);
     await pumpEventQueue(times: 200);
     expect(next.state, TaggingState.complete);
@@ -273,10 +281,76 @@ void main() {
 
   test('AUT-8 switched off, nothing is looked at', () async {
     await settings.setRecognizesPhotos(value: false);
+    await settings.setGroupsFaces(value: false);
+    photos.people.unseen = [1, 2, 3];
     final tagger = create();
     await tagger.show();
     await pumpEventQueue();
-    expect([recognizer.looked, tagger.state], [isEmpty, TaggingState.off]);
+    expect([recognizer.looked, recognizer.searched, tagger.state], [isEmpty, isEmpty, TaggingState.off]);
+  });
+
+  test('PEO-3 one pass finds labels and faces, and the photos labelled before are scanned for faces too', () async {
+    photos
+      ..unlabelled = [2]
+      ..people.unseen = [1, 2, 3];
+    final tagger = create();
+    await tagger.show();
+    await pumpEventQueue();
+    expect(
+      [recognizer.looked, recognizer.searched..sort()],
+      [
+        [2],
+        [1, 2, 3],
+      ],
+    );
+    expect(photos.people.saved, hasLength(3));
+    expect(photos.people.groupings, greaterThan(0));
+    expect((tagger.state, tagger.progress?.done, tagger.progress?.total), (TaggingState.complete, 3, 3));
+  });
+
+  test('PEO-1 faces and labels are switched on and off independently', () async {
+    photos.people.unseen = [1, 2, 3];
+    await settings.setRecognizesPhotos(value: false);
+    final tagger = create();
+    await tagger.show();
+    await pumpEventQueue();
+    expect([recognizer.looked, recognizer.searched, tagger.state], [isEmpty, hasLength(3), TaggingState.complete]);
+    photos.people.unseen = [1];
+    await settings.setGroupsFaces(value: false);
+    await settings.setRecognizesPhotos(value: true);
+    await pumpEventQueue();
+    expect([recognizer.looked, recognizer.searched], [hasLength(3), hasLength(3)]);
+  });
+
+  test('PEO-3 if one model does not work, the other goes on', () async {
+    await have(20);
+    photos.people.unseen = [for (var i = 1; i <= 20; i++) i];
+    recognizer.hasBrokenFaces = true;
+    final tagger = create();
+    await tagger.show();
+    await pumpEventQueue(times: 500);
+    expect([recognizer.searched, recognizer.looked], [hasLength(5), hasLength(20)]);
+    expect((photos.labels.length, tagger.state), (20, TaggingState.broken));
+    // Switching it on again is another try.
+    recognizer.hasBrokenFaces = false;
+    await settings.setGroupsFaces(value: false);
+    await pumpEventQueue();
+    expect(tagger.state, TaggingState.complete);
+    await settings.setGroupsFaces(value: true);
+    await pumpEventQueue(times: 500);
+    expect((photos.people.saved.length, tagger.state), (20, TaggingState.complete));
+  });
+
+  test('PEO-14 other models have all photos scanned for faces again, once', () async {
+    await create().show();
+    await pumpEventQueue();
+    await create().show();
+    await pumpEventQueue();
+    expect(photos.people.scans, 1);
+    store.values['faces.version'] = 'old';
+    await create().show();
+    await pumpEventQueue();
+    expect((photos.people.scans, photos.forgotten), (2, 1));
   });
 
   test('AUT-6 another vocabulary has all photos recognized again, once', () async {

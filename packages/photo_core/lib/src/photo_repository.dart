@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:photo_core/src/albums.dart';
+import 'package:photo_core/src/faces/people.dart';
 import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/labels/tagging_rules.dart';
 import 'package:photo_core/src/library_options.dart';
@@ -72,6 +73,9 @@ abstract interface class PhotoRepository {
   /// Whether photos are being read into the library now.
   bool get isReading;
 
+  /// Whether that is the first time, so that most photos are not known yet (`AUT-8`).
+  bool get isFilling;
+
   /// Which photos are shown. A change fires [changes].
   abstract LibraryOptions options;
 
@@ -90,11 +94,15 @@ abstract interface class PhotoRepository {
   /// Forgets all addresses (`AUT-24`).
   Future<void> deleteAddresses();
 
-  /// How many images were looked at by the recognition (`SET-2`).
-  Future<LabelProgress> labelProgress();
+  /// The persons in the photos (18.5).
+  PeopleLibrary get people;
 
-  /// The next [limit] images the recognition has not seen, newest first (`AUT-8`). Those that failed come last.
-  Future<List<LabelJob>> photosToLabel(int limit);
+  /// How many images were looked at for all that is [wanted] (`SET-2`).
+  Future<LabelProgress> labelProgress(Recognition wanted);
+
+  /// The next [limit] images that were not looked at for something [wanted], newest first (`AUT-8`). Those that failed
+  /// come last. Faces are not looked for in hidden photos (`PEO-13`).
+  Future<List<LabelJob>> photosToLabel(int limit, Recognition wanted);
 
   /// Stores what was recognized in a photo, unless its file changed meanwhile. Fires [changes] now and then.
   Future<void> saveLabels(LabelJob job, List<String> labels);
@@ -313,10 +321,19 @@ abstract interface class PhotoRepository {
   Future<void> rebuild();
 }
 
+/// What is looked for in photos: words that describe them (`AUT-1`), and faces (`PEO-1`).
+typedef Recognition = ({bool labels, bool faces});
+
 /// A photo to be recognized.
 class LabelJob {
   /// Creates the job.
-  const LabelJob({required this.id, required this.uri, required this.modified, required this.size});
+  const LabelJob({
+    required this.id,
+    required this.uri,
+    required this.modified,
+    required this.size,
+    this.wanted = (labels: true, faces: false),
+  });
 
   /// Which photo.
   final PhotoId id;
@@ -329,6 +346,9 @@ class LabelJob {
 
   /// Bytes.
   final int? size;
+
+  /// What is still missing.
+  final Recognition wanted;
 }
 
 /// How far the recognition is.

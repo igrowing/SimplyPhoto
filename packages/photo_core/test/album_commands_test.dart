@@ -14,10 +14,10 @@ void main() {
 
   test('COL-14 a command is active only if it works for all selected albums', () {
     expect(commandsFor(const []), isEmpty);
-    expect(commandsFor([pets]), AlbumCommand.values.toSet());
+    expect(commandsFor([pets]), {...AlbumCommand.values}..removeAll([AlbumCommand.merge, AlbumCommand.scatter]));
     expect(
       commandsFor([pets, FolderAlbumId(_at('Pictures/Friends'))]),
-      {...AlbumCommand.values}..remove(AlbumCommand.rename),
+      {...AlbumCommand.values}..removeAll([AlbumCommand.rename, AlbumCommand.merge, AlbumCommand.scatter]),
     );
     expect(commandsFor(const [fixed]), {AlbumCommand.slideshow, AlbumCommand.showInMap});
     expect(commandsFor([pets, fixed]), {AlbumCommand.slideshow, AlbumCommand.showInMap});
@@ -50,6 +50,24 @@ void main() {
       AlbumCommand.slideshow,
       AlbumCommand.showInMap,
     });
+    // PEO-9, PEO-20: together with others too, but only one can be renamed, and only persons merged.
+    const ann = PersonAlbumId(1);
+    const bob = PersonAlbumId(2);
+    expect(commandsFor(const [ann]), {
+      AlbumCommand.hide,
+      AlbumCommand.rename,
+      AlbumCommand.scatter,
+      AlbumCommand.slideshow,
+      AlbumCommand.showInMap,
+    });
+    expect(commandsFor(const [ann, bob]), {
+      AlbumCommand.hide,
+      AlbumCommand.merge,
+      AlbumCommand.scatter,
+      AlbumCommand.slideshow,
+      AlbumCommand.showInMap,
+    });
+    expect(commandsFor([pets, ann]), {AlbumCommand.hide, AlbumCommand.slideshow, AlbumCommand.showInMap});
     expect(commandsFor([FolderAlbumId(_at(''))]), isNot(contains(AlbumCommand.copy)));
   });
 

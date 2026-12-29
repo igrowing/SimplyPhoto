@@ -135,7 +135,7 @@ class _HomeState extends State<Home> {
   void _count() {
     final next = {
       if (_camera.photos case final photos?) MainTab.camera: photos.length,
-      if (_albums.board case final board?) MainTab.albums: board.frequent.length + board.other.length,
+      if (_albums.board case final board?) MainTab.albums: board.all.length,
     };
     if (!mapEquals(next, _counts.value)) _counts.value = next;
   }
@@ -413,6 +413,7 @@ class _HomeState extends State<Home> {
                     startOrder: startOrder,
                     settingsKey: albumsSettingsKey,
                   ),
+                  photos: widget.services.photos,
                   onShown: _setAlbumGallery,
                   onGone: (gallery) {
                     if (gallery == _albumGallery) _setAlbumGallery(null);

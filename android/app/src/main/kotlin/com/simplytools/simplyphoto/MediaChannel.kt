@@ -33,6 +33,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -70,6 +71,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         when (call.method) {
             "volumes" -> run(indexThread, result) { volumes() }
             "version" -> run(indexThread, result) { version() }
+            "fingerprint" -> run(indexThread, result) { fingerprint() }
             "open" -> run(indexThread, result) { open(volumes()) }
             "next" -> run(indexThread, result) { next(call.argument<Int>("count")!!) }
             "close" -> run(indexThread, result) { closeCursor() }
@@ -121,11 +123,28 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         return "${MediaStore.getVersion(context)} $generations"
     }
 
+    /** A hash of all that the app takes from the index. Much faster than handing the rows over and comparing them. */
+    private fun fingerprint(): String {
+        val hash = MessageDigest.getInstance("SHA-256")
+        query(MediaStore.Files.FileColumns._ID).use { rows ->
+            while (rows.moveToNext()) {
+                // No path holds a zero, so that no two rows look the same.
+                for (column in 0 until rows.columnCount) hash.update("${rows.getString(column)}\u0000".toByteArray())
+            }
+        }
+        return hash.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private var roots: Map<String, String> = emptyMap()
 
     private fun open(volumes: Map<String, String>) {
         closeCursor()
         roots = volumes
+        cursor = query("${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC")
+    }
+
+    /** All photos and videos of the index. */
+    private fun query(order: String): Cursor {
         @Suppress("DEPRECATION") // DATA is the only column that gives the path on every version.
         val columns = arrayOf(
             MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA,
@@ -134,7 +153,6 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
             MediaStore.Files.FileColumns.DATE_MODIFIED, "datetaken", "duration",
         )
         val photos = "media_type IN (1, 3)"
-        val order = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
         val found = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val query = Bundle().apply {
                 putString(ContentResolver.QUERY_ARG_SQL_SELECTION, photos)
@@ -145,7 +163,7 @@ class MediaChannel(private val context: Context, messenger: BinaryMessenger) : E
         } else {
             context.contentResolver.query(files, columns, photos, null, order)
         }
-        cursor = found ?: throw IOException("The media index gave no answer")
+        return found ?: throw IOException("The media index gave no answer")
     }
 
     /** The next rows, each a list, or an empty list at the end. Rows without a usable path are left out (LIB-10). */

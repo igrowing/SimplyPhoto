@@ -102,6 +102,136 @@ void main() {
     expect((await details('a.jpg')).tags, ['favorite']);
   });
 
+  /// Takes away what version 10 added.
+  void removeVersion10(sqlite.Database db) => db
+    ..execute('ALTER TABLE person DROP COLUMN hidden')
+    ..execute('DELETE FROM _migrations WHERE id = 10');
+
+  test('NFR-18 persons of 0.5.11 stay, and nobody is hidden', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion10(old);
+    old
+      ..execute("INSERT INTO person (id, name, clear) VALUES (1, 'Ann', 1)")
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final person = await upgraded.get('SELECT name, clear, hidden FROM person');
+    expect((person['name'], person['clear'], person['hidden']), ('Ann', 1, 0));
+    await upgraded.close();
+  });
+
+  /// Takes away what version 9 added.
+  void removeVersion9(sqlite.Database db) {
+    removeVersion10(db);
+    db.execute('DELETE FROM _migrations WHERE id = 9');
+  }
+
+  test('NFR-18 persons of 0.5.7 stay, and the app has to look again who has an album', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion9(old);
+    old
+      ..execute("INSERT INTO person (id, name, clear) VALUES (1, 'Ann', 1), (2, NULL, 0)")
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final persons = await upgraded.getAll('SELECT name, clear FROM person ORDER BY id');
+    expect([for (final person in persons) (person['name'], person['clear'])], [('Ann', 2), (null, 2)]);
+    await upgraded.close();
+  });
+
+  /// Takes away what version 8 added.
+  void removeVersion8(sqlite.Database db) => db
+    ..execute('ALTER TABLE face DROP COLUMN scattered')
+    ..execute('DELETE FROM _migrations WHERE id = 8');
+
+  test('NFR-18 persons of 0.5.5 are grouped anew unless the user decided something about them', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion9(old);
+    removeVersion8(old);
+    old.execute("INSERT INTO person (id, name) VALUES (1, NULL), (2, 'Ann'), (3, NULL), (4, NULL)");
+    // Person 3 was merged, and a face was taken out of person 4.
+    for (final (person, part) in [(1, null), (2, null), (3, null), (3, 9), (4, null), (null, 5)]) {
+      old.execute(
+        'INSERT INTO face (photo_id, x1, y1, x2, y2, aspect, quality, vector, version, person, part, placed) '
+        "VALUES (1, 0.1, 0.1, 0.3, 0.3, 1, 1, x'00', 1, ?, ?, 1)",
+        [person, part],
+      );
+    }
+    old
+      ..execute('INSERT INTO not_person VALUES (6, 4)')
+      ..execute('INSERT INTO different_person VALUES (1, 2), (2, 3)')
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final faces = await upgraded.getAll('SELECT person, placed FROM face ORDER BY id');
+    expect(
+      [for (final face in faces) (face['person'], face['placed'])],
+      [
+        (null, 0), (2, 1), (3, 1), (3, 1), (4, 1), (null, 0), //
+      ],
+    );
+    expect([for (final row in await upgraded.getAll('SELECT id FROM person ORDER BY id')) row['id']], [2, 3, 4]);
+    expect((await upgraded.get('SELECT one FROM different_person'))['one'], 2);
+    await upgraded.close();
+  });
+
+  /// Takes away what version 7 added.
+  void removeVersion7(sqlite.Database db) => db
+    ..execute('ALTER TABLE face DROP COLUMN part')
+    ..execute('DELETE FROM _migrations WHERE id = 7');
+
+  test('NFR-18 the library of 0.5.4 is upgraded and keeps its faces', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion9(old);
+    removeVersion8(old);
+    removeVersion7(old);
+    old
+      ..execute("""
+        INSERT INTO face (photo_id, x1, y1, x2, y2, aspect, quality, vector, version, person, placed)
+        VALUES (1, 0.1, 0.1, 0.3, 0.3, 1, 1, x'00', 1, 5, 1)""")
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final face = await upgraded.get('SELECT person, part FROM face');
+    expect((face['person'], face['part']), (5, null));
+    await upgraded.close();
+  });
+
+  /// Takes away what version 6 added.
+  void removeVersion6(sqlite.Database db) => db
+    ..execute('DROP TABLE person')
+    ..execute('DROP TABLE face')
+    ..execute('DROP TABLE not_person')
+    ..execute('DROP TABLE different_person')
+    ..execute('ALTER TABLE photo DROP COLUMN face_state')
+    ..execute('DELETE FROM _migrations WHERE id = 6');
+
+  test('NFR-18 the library of 0.5.0 is upgraded, keeps its photos and has room for people', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion9(old);
+    removeVersion8(old);
+    removeVersion7(old);
+    removeVersion6(old);
+    old
+      ..execute('''
+        INSERT INTO photo (media_id, volume, path, folder, kind, modified, labels, label_state, seen)
+        VALUES (7, 'primary', 'a.jpg', '', 0, 5, 'dog', 9, 1)''')
+      ..close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final row = await upgraded.get('SELECT * FROM photo');
+    expect((row['labels'], row['label_state'], row['face_state']), ('dog', 9, 0));
+    for (final table in ['person', 'face', 'not_person', 'different_person']) {
+      expect(await upgraded.getAll('SELECT * FROM $table'), isEmpty);
+    }
+    await upgraded.close();
+  });
+
   /// Takes away what version 5 added.
   void removeVersion5(sqlite.Database db) => db
     ..execute('DROP INDEX photo_without_labels')
@@ -113,6 +243,10 @@ void main() {
     final path = p.join(folder.path, 'old.db');
     await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
     final old = sqlite.sqlite3.open(path);
+    removeVersion9(old);
+    removeVersion8(old);
+    removeVersion7(old);
+    removeVersion6(old);
     removeVersion5(old);
     old
       ..execute('''
@@ -138,6 +272,10 @@ void main() {
     final path = p.join(folder.path, 'old.db');
     await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
     final old = sqlite.sqlite3.open(path);
+    removeVersion9(old);
+    removeVersion8(old);
+    removeVersion7(old);
+    removeVersion6(old);
     removeVersion5(old);
     removeVersion4(old);
     old
@@ -158,6 +296,10 @@ void main() {
     final path = p.join(folder.path, 'old.db');
     await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
     final old = sqlite.sqlite3.open(path);
+    removeVersion9(old);
+    removeVersion8(old);
+    removeVersion7(old);
+    removeVersion6(old);
     removeVersion5(old);
     removeVersion4(old);
     // What version 3 added is taken away again.

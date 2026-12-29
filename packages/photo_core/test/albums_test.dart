@@ -48,7 +48,7 @@ void main() {
       content('Pictures/Flowers/Field', 6, time: 2),
       content('Pictures/Flowers/Orchids', 10, time: 1),
     ]);
-    expect(names(found.other), ['fixed:everything 28', 'Friends 3', 'Pets 5', 'Birds 4', 'Field 6', 'Orchids 10']);
+    expect(names(found.other), ['fixed:everything 28', 'Orchids 10', 'Field 6', 'Pets 5', 'Birds 4', 'Friends 3']);
     expect(names(found.frequent), ['fixed:allPhotos 28']);
   });
 
@@ -81,6 +81,84 @@ void main() {
     expect(frequent(0, 0), ['Signal 1', 'fixed:allPhotos 4']);
   });
 
+  test('PEO-6 persons are a part of their own, with a face instead of a collage', () {
+    const face = FacePicture(
+      photo: PhotoEntry(id: PhotoId(9), kind: PhotoKind.image, modified: 0, duration: null),
+      part: (left: 0, top: 0, right: 1, bottom: 1),
+    );
+    PersonContent person(int id, {String? name, int count = 9}) =>
+        PersonContent(person: id, name: name, count: count, bytes: 0, newest: 5, isClear: true, face: face);
+    final found = arrangeAlbums(
+      [content('Pictures/Pets', 5)],
+      options: options,
+      choices: const AlbumChoices(),
+      people: [
+        person(1),
+        person(2, name: 'Ann', count: 10),
+        person(3, count: 4),
+      ],
+    );
+    expect(found.people.map((album) => album.id), const [PersonAlbumId(2), PersonAlbumId(1)]);
+    expect(found.people.map((album) => (album.name, album.count, album.face)), const [
+      ('Ann', 10, face),
+      ('', 9, face),
+    ]);
+    expect(found.all, containsAll(found.people));
+    expect(names(found.other), isNot(contains('Ann 10')));
+  });
+
+  test('PEO-8, COL-19 "Sort" orders the albums of persons too', () {
+    const face = FacePicture(
+      photo: PhotoEntry(id: PhotoId(9), kind: PhotoKind.image, modified: 0, duration: null),
+      part: (left: 0, top: 0, right: 1, bottom: 1),
+    );
+    PersonContent person(int id, String? name, {required int count, required int bytes, required int newest}) =>
+        PersonContent(person: id, name: name, count: count, bytes: bytes, newest: newest, isClear: true, face: face);
+    List<int> by(AlbumOrder order) => [
+      for (final album in arrangeAlbums(
+        const [],
+        options: options,
+        choices: const AlbumChoices().ordered(order),
+        people: [
+          person(1, null, count: 5, bytes: 90, newest: 4),
+          person(2, null, count: 50, bytes: 10, newest: 1),
+          person(3, 'zoe', count: 20, bytes: 30, newest: 3),
+          person(4, 'Émile', count: 7, bytes: 40, newest: 9),
+          person(5, 'Frank', count: 60, bytes: 20, newest: 2),
+        ],
+      ).people)
+        if (album.id case PersonAlbumId(:final person)) person,
+    ];
+    expect(by(AlbumOrder.initial), [5, 2, 3, 4, 1]);
+    expect(by(AlbumOrder.initial.choose(AlbumField.number)), [1, 4, 3, 2, 5]);
+    expect(by(AlbumOrder.initial.choose(AlbumField.date)), [4, 1, 3, 5, 2]);
+    expect(by(AlbumOrder.initial.choose(AlbumField.size)), [1, 4, 3, 5, 2]);
+    final name = AlbumOrder.initial.choose(AlbumField.name);
+    expect(by(name), [4, 5, 3, 2, 1]);
+    expect(by(name.choose(AlbumField.name)), [3, 5, 4, 2, 1]);
+  });
+
+  test('PEO-8 persons with a name come first among equals, in every order', () {
+    const face = FacePicture(
+      photo: PhotoEntry(id: PhotoId(9), kind: PhotoKind.image, modified: 0, duration: null),
+      part: (left: 0, top: 0, right: 1, bottom: 1),
+    );
+    for (final field in AlbumField.values) {
+      for (final descending in [true, false]) {
+        final people = arrangeAlbums(
+          const [],
+          options: options,
+          choices: const AlbumChoices().ordered(AlbumOrder(field, descending: descending)),
+          people: [
+            for (final (id, name) in [(1, null), (2, 'Ann'), (3, null)])
+              PersonContent(person: id, name: name, count: 9, bytes: 9, newest: 9, isClear: true, face: face),
+          ],
+        ).people;
+        expect(people.map((album) => album.name), ['Ann', '', ''], reason: '$field $descending');
+      }
+    }
+  });
+
   test('COL-3 a tile shows the 4 newest photos of all its folders', () {
     final found = board([
       content('Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images', 9, time: 100),
@@ -100,10 +178,10 @@ void main() {
       content('Pictures/Oslo', 1, time: 6),
     ]);
     expect(found.other.skip(1).map((album) => album.name), [
-      'Pictures/Rome',
-      'DCIM/Rome',
       '1234-ABCD/DCIM/Rome',
+      'DCIM/Rome',
       'Oslo',
+      'Pictures/Rome',
     ]);
   });
 
@@ -144,8 +222,9 @@ void main() {
     ];
     String by(AlbumOrder order) =>
         board(contents, choices: const AlbumChoices().ordered(order)).other.skip(1).map((album) => album.name).join();
-    expect(by(AlbumOrder.initial), 'bcA');
-    expect(by(AlbumOrder.initial.choose(AlbumField.date)), 'Acb');
+    expect(by(AlbumOrder.initial), 'Acb');
+    final date = AlbumOrder.initial.choose(AlbumField.date);
+    expect((by(date), by(date.choose(AlbumField.date))), ('bcA', 'Acb'));
     final name = AlbumOrder.initial.choose(AlbumField.name);
     expect((by(name), by(name.choose(AlbumField.name))), ('Abc', 'cbA'));
     expect(by(name.choose(AlbumField.number)), 'Acb');
@@ -159,8 +238,9 @@ void main() {
     expect(names(board(contents, options: without).other), contains('Camera 2'));
   });
 
-  test('COL-22 a created album has a tile while empty, and counts as new', () {
-    final choices = const AlbumChoices().withCreated(folder('Pictures/New'), 50);
+  test('COL-22 a created album has a tile while empty, and counts as new by date', () {
+    const byDate = AlbumOrder(AlbumField.date, descending: true);
+    final choices = const AlbumChoices().ordered(byDate).withCreated(folder('Pictures/New'), 50);
     final contents = [content('Pictures/Pets', 1, time: 9)];
     expect(names(board(contents, choices: choices).other), ['fixed:everything 1', 'New 0', 'Pets 1']);
     contents.add(content('Pictures/New', 2, time: 60));

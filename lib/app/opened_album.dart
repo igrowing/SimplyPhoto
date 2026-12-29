@@ -6,6 +6,7 @@ import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 
 import 'package:simplyphoto/shared/message_view.dart';
+import 'package:simplyphoto/shared/person_question.dart';
 
 /// All albums share their order and size of the cells.
 const albumsSettingsKey = 'albums';
@@ -19,6 +20,7 @@ class OpenedAlbum extends StatefulWidget {
     required this.onShown,
     required this.onGone,
     required this.builder,
+    this.photos,
     super.key,
   });
 
@@ -27,6 +29,9 @@ class OpenedAlbum extends StatefulWidget {
 
   /// Creates the state of its gallery. A saved album has an order of its own (TAB-3).
   final GalleryController Function(PhotoSource source, SortOrder? startOrder) createGallery;
+
+  /// The library, `null` where the user is not asked about persons.
+  final PhotoRepository? photos;
 
   /// Called with the gallery when it is there.
   final ValueChanged<GalleryController> onShown;
@@ -64,7 +69,7 @@ class _OpenedAlbumState extends State<OpenedAlbum> {
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
-    return widget.builder(
+    final gallery = widget.builder(
       context,
       _gallery,
       MessageView(
@@ -72,5 +77,9 @@ class _OpenedAlbumState extends State<OpenedAlbum> {
         text: widget.album.saved == null ? texts.emptyAlbum : texts.emptySavedAlbum,
       ),
     );
+    return switch ((widget.album.id, widget.photos)) {
+      (PersonAlbumId(:final person), final photos?) => PersonAlbum(photos: photos, person: person, child: gallery),
+      _ => gallery,
+    };
   }
 }

@@ -104,6 +104,13 @@ void main() {
       expect(list(collector), ['*dog 3', '*Ape 1', '*Cat 1', 'Pictures 3', 'Rome 3']);
     });
 
+    test('PEO-12 the names of the persons are words as a whole, once per photo', () {
+      final collector = WordCollector()
+        ..add(folder: 'Pictures', name: '1.jpg', tags: const [], persons: ['Ann Lee', 'Bob'])
+        ..add(folder: 'Pictures', name: 'Bob.jpg', tags: const [], persons: ['Bob', 'Bob']);
+      expect({for (final word in collector.words) word.text: word.count}, {'Pictures': 2, 'Bob': 2, 'Ann Lee': 1});
+    });
+
     test('SEA-6, SEA-7 the word being typed is completed', () {
       const words = [
         SearchWord('Grand Rome', count: 9, isTag: true),

@@ -529,6 +529,24 @@ void main() {
     expect(commands.calls.last, 'properties 2 4');
   });
 
+  testWidgets('PEO-11 the album of a person, and no other, has a command for wrong photos', (tester) async {
+    Future<void> openMenu(PhotoSource source) async {
+      await open(tester, source: source);
+      await tester.longPress(find.byKey(const ValueKey(2)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+    }
+
+    await openMenu(const CameraPhotos());
+    expect(find.text('Not this person'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await openMenu(const AlbumPhotos(PersonAlbumId(7)));
+    await tester.tap(find.text('Not this person'));
+    await tester.pumpAndSettle();
+    expect(commands.calls, ['removeFromPerson 7 2']);
+  });
+
   testWidgets('GAL-11 to GAL-14 a tap on the star makes a favourite, a long press opens the tags', (tester) async {
     final handle = tester.ensureSemantics();
     photos.metadata[2] = const PhotoMetadata(tags: [favoriteTag]);

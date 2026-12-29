@@ -47,6 +47,10 @@ class PinnedCommands implements PhotoCommands {
       _unlessPinned(() => _commands.transferAlbums(context, albums, kind));
 
   @override
+  Future<bool> removeFromPerson(BuildContext context, int person, List<PhotoId> ids) =>
+      _unlessPinned(() => _commands.removeFromPerson(context, person, ids));
+
+  @override
   Future<bool> rename(BuildContext context, PhotoId id) => _unlessPinned(() => _commands.rename(context, id));
 
   @override

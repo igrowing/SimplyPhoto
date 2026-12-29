@@ -15,5 +15,6 @@ String fixedAlbumName(FixedAlbum album, AppLocalizations texts) => switch (album
 String albumName(Album album, AppLocalizations texts) => switch (album.id) {
   FixedAlbumId(album: final fixed) => fixedAlbumName(fixed, texts),
   FolderAlbumId(folder: PhotoFolder(path: '', isInternal: true)) => texts.internalStorage,
+  PersonAlbumId() => album.name.isEmpty ? texts.unnamedPerson : album.name,
   MessengerAlbumId() || FolderAlbumId() || SavedAlbumId() => album.name,
 };

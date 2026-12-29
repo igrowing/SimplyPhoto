@@ -25,7 +25,7 @@ class TaggingNotice {
   final String Function(int done, int total) progressOf;
 }
 
-/// Recognizes what is in the photos and stores the words in the library (18).
+/// Recognizes what and who is in the photos and stores it in the library (18, 18.5).
 ///
 /// One photo after another, each saved at once, so an interruption loses nothing (AUT-8).
 class AutoTagger extends ChangeNotifier {
@@ -44,7 +44,7 @@ class AutoTagger extends ChangeNotifier {
     this._notice,
     this._pause = const Duration(seconds: 30),
   }) {
-    _wasOn = _settings.recognizesPhotos;
+    _wasOn = _wanted;
     _settings.addListener(_followSettings);
     _changes = _photos.changes.listen((_) => _wake());
     _cancels = _notice?.service.cancelled.listen(
@@ -55,8 +55,6 @@ class AutoTagger extends ChangeNotifier {
   }
 
   static final _log = Logger('AutoTagger');
-  static const _versionKey = 'labels.version';
-  static const _failuresKey = 'labels.failures';
   static const _cancelledKey = 'labels.cancelled';
   static const _batch = 50;
 
@@ -78,7 +76,21 @@ class AutoTagger extends ChangeNotifier {
 
   late final StreamSubscription<void> _changes;
   late final StreamSubscription<void>? _cancels;
-  late bool _wasOn;
+  late final _labels = _Part(
+    key: 'labels',
+    version: _vocabulary.version,
+    forget: _photos.forgetLabels,
+    recognize: (job) async => _photos.saveLabels(job, _vocabulary.recognize(await _recognizer.look(job.uri))),
+    countFailure: _photos.countLabelFailure,
+  );
+  late final _faces = _Part(
+    key: 'faces',
+    version: '$facesVersion',
+    forget: _photos.people.scanAgain,
+    recognize: (job) async => _photos.people.save(job, await _recognizer.findFaces(job.uri)),
+    countFailure: _photos.people.countFailure,
+  );
+  late Recognition _wasOn;
   Future<void>? _running;
   Timer? _retry;
   bool _isAllowed = false;
@@ -91,12 +103,11 @@ class AutoTagger extends ChangeNotifier {
 
   bool _isPrepared = false;
   bool _isCancelled = false;
-  int _failures = 0;
   bool _isRestricted = false;
 
   /// What it is doing now.
   TaggingState get state {
-    if (!_settings.recognizesPhotos) return TaggingState.off;
+    if (!_isOn) return TaggingState.off;
     final isLong = (_progress?.waiting ?? 0) > silentPhotos;
     final needsBackground = _state == TaggingState.scanning || _state == TaggingState.soon;
     return _isRestricted && isLong && needsBackground ? TaggingState.restricted : _state;
@@ -140,12 +151,21 @@ class AutoTagger extends ChangeNotifier {
     await _store.write(_cancelledKey, 'true');
   }
 
+  /// What the user wants.
+  Recognition get _wanted => (labels: _settings.recognizesPhotos, faces: _settings.groupsFaces);
+
+  bool get _isOn => _wanted.labels || _wanted.faces;
+
+  /// What the user wants and what works on this phone.
+  Recognition get _possible => (labels: _wanted.labels && !_labels.isBroken, faces: _wanted.faces && !_faces.isBroken);
+
+  bool get _isBroken => _possible != _wanted;
+
   void _followSettings() {
-    final isOn = _settings.recognizesPhotos;
-    if (isOn && !_wasOn) {
-      // Switching it on again is another try on a phone where it failed.
-      _failures = 0;
-    }
+    final isOn = _wanted;
+    // Switching it on again is another try on a phone where it failed.
+    if (isOn.labels && !_wasOn.labels) _labels.failures = 0;
+    if (isOn.faces && !_wasOn.faces) _faces.failures = 0;
     _wasOn = isOn;
     notifyListeners();
     _wake();
@@ -185,59 +205,43 @@ class AutoTagger extends ChangeNotifier {
 
   Future<void> _prepare() async {
     if (_isPrepared) return;
-    if (await _store.read(_versionKey) != _vocabulary.version) {
-      await _photos.forgetLabels();
-      await _store.write(_failuresKey, '0');
-      await _store.write(_versionKey, _vocabulary.version);
-    }
-    _failures = int.tryParse(await _store.read(_failuresKey) ?? '') ?? 0;
+    await _labels.prepare(_store);
+    await _faces.prepare(_store);
     if (!_isCancelled) _isCancelled = await _store.read(_cancelledKey) == 'true';
     _isPrepared = true;
   }
 
   Future<void> _recognizeAll() async {
-    if (!_settings.recognizesPhotos) return;
+    if (!_isOn) return;
     // The updater tells when it is done.
-    if (_photos.isReading) return _become(TaggingState.soon);
-    var progress = _progress = await _photos.labelProgress();
-    if (progress.waiting == 0) return _become(TaggingState.complete);
+    if (_photos.isFilling) return _become(TaggingState.soon);
+    var wanted = _possible;
+    if (!wanted.labels && !wanted.faces) return _become(TaggingState.broken);
+    // What an earlier run may have left.
+    if (_wanted.faces) await _photos.people.group();
+    var progress = _progress = await _photos.labelProgress(wanted);
+    if (progress.waiting == 0) return _become(_isBroken ? TaggingState.broken : TaggingState.complete);
     final isLong = progress.waiting > silentPhotos;
     final (sinceTold, sinceChecked) = (Stopwatch()..start(), Stopwatch());
-    var isProven = false;
     while (!_disposed) {
-      final jobs = await _photos.photosToLabel(_batch);
+      final jobs = await _photos.photosToLabel(_batch, wanted);
       if (jobs.isEmpty) break;
       for (final job in jobs) {
         if (!sinceChecked.isRunning || sinceChecked.elapsed > _deviceInterval || _mustPause) {
           final reason = await _reasonToWait(progress.waiting);
-          if (reason != null) return _waitFor(reason);
+          if (reason != null) {
+            if (wanted.faces) await _photos.people.group();
+            return _waitFor(reason);
+          }
           sinceChecked
             ..reset()
             ..start();
           _become(TaggingState.scanning);
           if (isLong) _showNotice(progress);
         }
-        if (!isProven) {
-          // If the model ends the whole app, that has to count as well (NFR-7).
-          await _store.write(_failuresKey, '${_failures + 1}');
-        }
-        try {
-          final labels = _vocabulary.recognize(await _recognizer.look(job.uri));
-          await _photos.saveLabels(job, labels);
-          _failures = 0;
-          if (!isProven) await _store.write(_failuresKey, '0');
-          isProven = true;
-        } on UnreadablePhoto catch (e) {
-          _log.info('A photo could not be read for the recognition: ${e.reason}');
-          if (!isProven) await _store.write(_failuresKey, '$_failures');
-          await _photos.countLabelFailure(job);
-        } on RecognitionFailed catch (e) {
-          _log.warning('The recognition failed: ${e.reason}');
-          _failures++;
-          isProven = false;
-          await _store.write(_failuresKey, '$_failures');
-          await _photos.countLabelFailure(job);
-        }
+        // Faces first: they need a larger picture of the photo, which the recognizer uses again.
+        if (job.wanted.faces && _possible.faces) await _faces.look(job, _store);
+        if (job.wanted.labels && _possible.labels) await _labels.look(job, _store);
         progress = _progress = progress.withOneMore();
         if (sinceTold.elapsed >= _tellInterval) {
           sinceTold.reset();
@@ -245,10 +249,16 @@ class AutoTagger extends ChangeNotifier {
           if (isLong) _showNotice(progress);
         }
       }
-      // Photos may have come, gone or failed meanwhile.
-      progress = _progress = await _photos.labelProgress();
+      if (wanted.faces) await _photos.people.group();
+      // Photos may have come, gone or failed meanwhile, and the user may have switched something on or off.
+      wanted = _possible;
+      progress = _progress = await _photos.labelProgress(wanted);
     }
-    _become(progress.waiting == 0 ? TaggingState.complete : TaggingState.soon);
+    _become(switch (progress.waiting) {
+      0 when _isBroken => TaggingState.broken,
+      0 => TaggingState.complete,
+      _ => TaggingState.soon,
+    });
   }
 
   /// Whether something happened that must not wait until the device is looked at again.
@@ -256,15 +266,14 @@ class AutoTagger extends ChangeNotifier {
       _isStopping ||
       _isCancelled ||
       _isBusy() ||
-      _photos.isReading ||
-      _failures >= mostRecognitionFailures ||
-      _settings.recognizesOnlyCharging ||
-      !_settings.recognizesPhotos;
+      _photos.isFilling ||
+      _possible == (labels: false, faces: false) ||
+      _settings.recognizesOnlyCharging;
 
   Future<TaggingState?> _reasonToWait(int waiting) async {
-    if (_failures >= mostRecognitionFailures) return TaggingState.broken;
-    if (!_settings.recognizesPhotos) return TaggingState.off;
-    if (_isStopping || _isBusy() || _photos.isReading) return TaggingState.soon;
+    if (!_isOn) return TaggingState.off;
+    if (_possible == (labels: false, faces: false)) return TaggingState.broken;
+    if (_isStopping || _isBusy() || _photos.isFilling) return TaggingState.soon;
     final device = await _device.state();
     _isRestricted = device.isBackgroundRestricted;
     return reasonToWait(
@@ -337,5 +346,66 @@ class AutoTagger extends ChangeNotifier {
     unawaited(_changes.cancel());
     unawaited(_cancels?.cancel());
     super.dispose();
+  }
+}
+
+/// One of the things that are looked for in each photo. If it does not work on this phone, the others go on (AUT-15).
+class _Part {
+  _Part({
+    required this.key,
+    required this.version,
+    required this.forget,
+    required this.recognize,
+    required this.countFailure,
+  });
+
+  static final _log = Logger('AutoTagger');
+
+  /// Begins the names of its settings.
+  final String key;
+
+  /// Of the model. All photos are looked at again after a change.
+  final String version;
+  final Future<void> Function() forget;
+  final Future<void> Function(LabelJob job) recognize;
+  final Future<void> Function(LabelJob job) countFailure;
+
+  /// Failures of the model in a row.
+  int failures = 0;
+  bool _isProven = false;
+
+  bool get isBroken => failures >= mostRecognitionFailures;
+
+  String get _versionKey => '$key.version';
+  String get _failuresKey => '$key.failures';
+
+  Future<void> prepare(SettingsStore store) async {
+    if (await store.read(_versionKey) != version) {
+      await forget();
+      await store.write(_failuresKey, '0');
+      await store.write(_versionKey, version);
+    }
+    failures = int.tryParse(await store.read(_failuresKey) ?? '') ?? 0;
+  }
+
+  Future<void> look(LabelJob job, SettingsStore store) async {
+    // If the model ends the whole app, that has to count as well (NFR-7).
+    if (!_isProven) await store.write(_failuresKey, '${failures + 1}');
+    try {
+      await recognize(job);
+      failures = 0;
+      if (!_isProven) await store.write(_failuresKey, '0');
+      _isProven = true;
+    } on UnreadablePhoto catch (e) {
+      _log.info('A photo could not be read for the recognition of $key: ${e.reason}');
+      if (!_isProven) await store.write(_failuresKey, '$failures');
+      await countFailure(job);
+    } on RecognitionFailed catch (e) {
+      _log.warning('The recognition of $key failed: ${e.reason}');
+      failures++;
+      _isProven = false;
+      await store.write(_failuresKey, '$failures');
+      await countFailure(job);
+    }
   }
 }

@@ -145,7 +145,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(menu(tester), isEmpty);
     expect(find.textContaining('selected'), findsNothing);
-    expect(buttons(tester), ['Date', 'More']);
+    expect(buttons(tester), ['Number', 'More']);
     await tap(tester, find.text('More'));
     expect(menu(tester), ['About/How-to', 'How to unpin']);
     await tester.binding.handlePopRoute();

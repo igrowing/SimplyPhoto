@@ -8,6 +8,7 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_language.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/auto_tagger.dart';
+import 'package:simplyphoto/shared/face_image.dart';
 import 'package:simplyphoto/shared/problem_reports.dart';
 
 import '../../fakes.dart';
@@ -60,7 +61,7 @@ void main() {
     expect(settings.slideshowInterval, const Duration(milliseconds: 1500));
     expect(settings.toolbarDelay, const Duration(seconds: 3));
     expect((settings.photoGap, settings.library.showVideos), (5, true));
-    expect((settings.recognizesPhotos, settings.recognizesOnlyCharging), (true, false));
+    expect((settings.recognizesPhotos, settings.groupsFaces, settings.recognizesOnlyCharging), (true, true, false));
   });
 
   test('22 all values are remembered', () async {
@@ -118,11 +119,40 @@ void main() {
     await tester.tap(find.text('Only when charging'));
     await tester.pumpAndSettle();
     expect(settings.recognizesOnlyCharging, isTrue);
+    await tester.ensureVisible(find.text('Recognize photos'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Recognize photos'));
     await tester.pumpAndSettle();
     expect(settings.recognizesPhotos, isFalse);
+    // Faces are still looked for (PEO-1).
+    expect(find.textContaining('photos analyzed'), findsOneWidget);
+    await tester.tap(find.text('Group people by faces'));
+    await tester.pumpAndSettle();
+    expect(settings.groupsFaces, isFalse);
     // Nothing is said about work that is not done.
-    expect(find.textContaining('scanned'), findsNothing);
+    expect(find.textContaining('photos analyzed'), findsNothing);
+    tagger.dispose();
+  });
+
+  testWidgets('PEO-15 face data is deleted only after a question', (tester) async {
+    photos.people.persons = [fakePerson(1)];
+    await open(tester);
+    await tester.scrollUntilVisible(find.text('Look up addresses'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete face data'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(photos.people.calls, isEmpty);
+    await tester.tap(find.text('Delete face data'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(photos.people.calls, ['deleteAll']);
+    // Nothing is left to delete.
+    await tester.tap(find.text('Delete face data'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel'), findsNothing);
     tagger.dispose();
   });
 
@@ -282,6 +312,27 @@ void main() {
     await showAgain('Pets');
     await showAgain('WhatsApp');
     expect(settings.library.hidesAlbums, isFalse);
+    expect(find.text('No album is hidden.'), findsOneWidget);
+  });
+
+  testWidgets('PEO-23 the hidden album of a person is listed with the face, and can be shown again', (tester) async {
+    photos.people.persons = [fakePerson(1, name: 'Ann'), fakePerson(2, count: 7, isHidden: true)];
+    await open(tester);
+    await tester.tap(find.text('Hidden albums'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Their photos still appear'), findsOneWidget);
+    expect(find.textContaining('do not appear'), findsNothing);
+    expect(find.text('Ann'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'Unnamed person'), findsOneWidget);
+    expect(find.byType(FaceView), findsOneWidget);
+    photos.people.hasFailed = true;
+    await tester.tap(find.text('Show again'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Unnamed person'), findsOneWidget);
+    photos.people.hasFailed = false;
+    await tester.tap(find.text('Show again'));
+    await tester.pumpAndSettle();
+    expect(photos.people.calls, [('show', '2')]);
     expect(find.text('No album is hidden.'), findsOneWidget);
   });
 

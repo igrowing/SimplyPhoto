@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/data/metadata_rows.dart';
+import 'package:simplyphoto/data/people_store.dart';
 import 'package:simplyphoto/platform/access_service.dart';
 import 'package:simplyphoto/platform/media_index.dart';
 import 'package:simplyphoto/platform/metadata_files.dart';
@@ -64,6 +65,7 @@ class LibraryUpdater {
 
   final _changes = StreamController<void>.broadcast();
   bool _isReading = true;
+  bool _isFilled = false;
   StreamSubscription<void>? _subscription;
   Timer? _burstTimer;
   Future<void>? _running;
@@ -81,6 +83,9 @@ class LibraryUpdater {
 
   /// Whether photos are being read. True from the beginning until the first update is complete.
   bool get isReading => _isReading;
+
+  /// Whether the photos of the phone are being read for the first time. Later updates find only what has changed.
+  bool get isFilling => _isReading && !_isFilled;
 
   /// Begins to follow the system media index.
   void start() {
@@ -166,16 +171,50 @@ class LibraryUpdater {
     // The version is read first: a change during the reading is then noticed next time.
     final version = await _index.version();
     // Which photos the user selected is not part of the version, so a partial index is always read (PRM-5).
-    final state = version == null || access == AccessLevel.partial ? null : '${access.name} $version $_rules';
+    final content = access == AccessLevel.partial ? null : version ?? await _index.fingerprint();
+    final state = content == null ? null : '${access.name} $content $_rules';
     final known = await _db.getOptional("SELECT value FROM setting WHERE key = 'index.state'");
-    if (state == null || known == null || known['value'] != state) {
+    await _findFilled(wasRead: known != null);
+    if (state == null || known?['value'] != state || version == null && await _hasDiskChanged()) {
       _isReading = true;
       if (!await _readIndex()) return false;
       await _db.execute("INSERT OR REPLACE INTO setting (key, value) VALUES ('index.state', ?)", [state ?? '']);
     }
     await _readMetadata();
     await _findTowns();
+    if (!_mustStop) _isFilled = true;
     return true;
+  }
+
+  /// Notices at the start that an earlier run of the app has read all photos.
+  Future<void> _findFilled({required bool wasRead}) async {
+    if (_isFilled || !wasRead) return;
+    final unread = await _db.getOptional(
+      'SELECT 1 FROM photo WHERE metadata_read = 0 AND missing_since IS NULL LIMIT 1',
+    );
+    if (unread != null) return;
+    _isFilled = true;
+    _changed(now: true);
+  }
+
+  /// Whether files came or went that an unchanged index does not tell about. Android 10 keeps entries of files that are
+  /// gone (LIB-9), and has no recycle bin, so the app looks after its own.
+  Future<bool> _hasDiskChanged() async {
+    final (roots, rows) = await (
+      _index.volumes(),
+      _db.getAll('SELECT volume, path FROM photo WHERE missing_since IS NULL'),
+    ).wait;
+    for (final MapEntry(key: volume, value: root) in roots.entries) {
+      final known = {
+        for (final row in rows)
+          if (row['volume'] == volume) row['path'] as String,
+      };
+      if ((await _findMissing(root, known.toList())).isNotEmpty) return true;
+      for (final (:path, size: _, modified: _) in await _bin.unlisted(root)) {
+        if (!known.contains(path) && binnedFileOf(path) != null && kindOfFile(path) != null) return true;
+      }
+    }
+    return false;
   }
 
   /// Raised when other files of the same index belong into the library. The index is then read again.
@@ -277,9 +316,16 @@ class LibraryUpdater {
       run,
     ]);
     // A photo that comes back later is recognized again (AUT-17).
-    await _db.execute('UPDATE photo SET labels = NULL, label_state = 0 WHERE label_state > 0 AND missing_since < ?', [
-      _now().subtract(_labelMemory).millisecondsSinceEpoch ~/ 1000,
-    ]);
+    final forgotten = [_now().subtract(_labelMemory).millisecondsSinceEpoch ~/ 1000];
+    await _db.writeTransaction((tx) async {
+      await tx.execute(
+        'UPDATE photo SET labels = NULL, label_state = 0 WHERE label_state > 0 AND missing_since < ?',
+        forgotten,
+      );
+      await tx.execute('UPDATE photo SET face_state = 0 WHERE face_state > 0 AND missing_since < ?', forgotten);
+      await tx.execute('DELETE FROM face WHERE photo_id IN (SELECT id FROM photo WHERE missing_since < ?)', forgotten);
+      await deleteLostFaces(tx);
+    });
     _changed(now: true);
     return true;
   }
@@ -355,7 +401,8 @@ class LibraryUpdater {
       duration = ?10, index_taken = ?12, seen = ?13, missing_since = NULL,
       origin = CASE WHEN ?14 IS NULL THEN NULL ELSE coalesce(origin, ?14) END, expires = ?15,
       metadata_read = CASE WHEN modified = ?11 AND size IS ?7 THEN metadata_read ELSE 0 END,
-      label_state = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN label_state ELSE 0 END, modified = ?11''';
+      label_state = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN label_state ELSE 0 END,
+      face_state = CASE WHEN modified IN (0, ?11) AND size IS ?7 THEN face_state ELSE 0 END, modified = ?11''';
 
   static const _upsertUnlisted = '''
     INSERT INTO photo (media_id, volume, path, folder, kind, size, modified, origin, expires, seen)

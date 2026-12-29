@@ -32,6 +32,7 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
   PhotoGroup _tagged = PhotoGroup.empty;
   PhotoGroup _bin = PhotoGroup.empty;
   List<(SavedAlbum, PhotoGroup)> _saved = const [];
+  List<PersonContent> _people = const [];
   Set<String> _vanished = const {};
   int _request = 0;
   bool _disposed = false;
@@ -159,12 +160,14 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
     var tags = (favourites: PhotoGroup.empty, tagged: PhotoGroup.empty);
     var saved = const <(SavedAlbum, PhotoGroup)>[];
     var bin = PhotoGroup.empty;
+    var people = const <PersonContent>[];
     try {
-      (contents, tags, saved, bin) = await (
+      (contents, tags, saved, bin, people) = await (
         _photos.folderContents(),
         _photos.tagContents(),
         _photos.savedAlbums(),
         _photos.binContent(),
+        _photos.people.contents(),
       ).wait;
       vanished = await _findVanished(contents);
     } on Exception catch (e, s) {
@@ -182,6 +185,7 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
     _tagged = tags.tagged;
     _bin = bin;
     _saved = saved;
+    _people = people;
     _vanished = vanished;
     _arrange();
   }
@@ -215,6 +219,7 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
       tagged: _tagged,
       bin: isPicking ? PhotoGroup.empty : _bin,
       saved: _saved,
+      people: _people,
     );
     _board = board;
     if (_opened case final opened?) {
@@ -286,10 +291,21 @@ class AlbumsController extends ChangeNotifier implements HeadedContent {
     );
   }
 
-  /// Hides [albums] in this app only, or shows them again (COL-13).
-  Future<void> setHidden(List<Album> albums, {required bool isHidden}) => _settings.setLibrary(
-    albums.fold(_settings.library, (options, album) => options.withHidden(album.id, isHidden: isHidden)),
-  );
+  /// Hides [albums] in this app only, or shows them again (COL-13). Of a person only the album is
+  /// hidden (PEO-23).
+  Future<void> setHidden(List<Album> albums, {required bool isHidden}) async {
+    final persons = <int>[];
+    var options = _settings.library;
+    for (final Album(:id) in albums) {
+      if (id case PersonAlbumId(:final person)) {
+        persons.add(person);
+      } else {
+        options = options.withHidden(id, isHidden: isHidden);
+      }
+    }
+    if (persons.isNotEmpty) await _photos.people.setHidden(persons, isHidden: isHidden);
+    if (persons.length < albums.length) await _settings.setLibrary(options);
+  }
 
   /// The other albums that vanish with [folders] if these are hidden from all apps (COL-23).
   List<Album> albumsBelow(List<PhotoFolder> folders) => [

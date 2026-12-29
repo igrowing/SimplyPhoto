@@ -9,6 +9,8 @@ abstract final class AboutLinks {
   static final Uri mapLibre = Uri.parse('https://github.com/maplibre/maplibre-native');
   static final Uri geoNames = Uri.parse('https://www.geonames.org');
   static final Uri tinyClip = Uri.parse('https://github.com/microsoft/Cream/tree/main/TinyCLIP');
+  static final Uri yuNet = Uri.parse('https://github.com/ShiqiYu/libfacedetection');
+  static final Uri sFace = Uri.parse('https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface');
   static final Uri liteRt = Uri.parse('https://github.com/google-ai-edge/LiteRT');
   static final Uri openImages = Uri.parse('https://storage.googleapis.com/openimages/web/index.html');
   static final Uri media3 = Uri.parse('https://github.com/androidx/media');

@@ -43,6 +43,8 @@ android {
         }
     }
 
+    sourceSets.getByName("profile").res.srcDir("src/debug/res")
+
     signingConfigs {
         if (keyFile.exists()) {
             create("release") {
@@ -56,6 +58,10 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix = ".debug"
+        }
+        // A test build too, so that it stands beside the released app and leaves its library alone.
+        getByName("profile") {
             applicationIdSuffix = ".debug"
         }
         release {

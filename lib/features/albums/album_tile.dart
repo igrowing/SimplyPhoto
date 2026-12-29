@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
+import 'package:simplyphoto/shared/face_image.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/selected_mark.dart';
 
@@ -129,7 +130,10 @@ class AlbumTile extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          _Collage(cover: album.cover, photos: photos, side: side, emptyIcon: emptyIcon),
+          if (album.face case final face?)
+            FaceView(photos: photos, face: face, side: side)
+          else
+            _Collage(cover: album.cover, photos: photos, side: side, emptyIcon: emptyIcon),
           Column(
             mainAxisAlignment: MainAxisAlignment.end,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -153,7 +157,12 @@ class AlbumTile extends StatelessWidget {
                 color: _shade,
                 child: Padding(
                   padding: _labelPadding,
-                  child: _Label(name: name, number: number, room: _labelPadding.deflateSize(Size.square(side))),
+                  child: _Label(
+                    // A person without a name has only a number (PEO-6).
+                    name: album.face != null && album.name.isEmpty ? null : name,
+                    number: number,
+                    room: _labelPadding.deflateSize(Size.square(side)),
+                  ),
                 ),
               ),
             ],
@@ -173,7 +182,7 @@ class AlbumTile extends StatelessWidget {
 class _Label extends StatelessWidget {
   const _Label({required this.name, required this.number, required this.room});
 
-  final String name;
+  final String? name;
   final String number;
 
   /// The most it can take up.
@@ -202,6 +211,8 @@ class _Label extends StatelessWidget {
     TextStyle styleOf(TextStyle? style) =>
         DefaultTextStyle.of(context).style.merge(style).copyWith(color: Colors.white, fontWeight: weight);
     final (large, numberStyle) = (styleOf(theme.titleLarge), styleOf(theme.titleMedium));
+    final name = this.name;
+    if (name == null) return Text(number, style: numberStyle, maxLines: 1, overflow: TextOverflow.ellipsis);
     // Lines end after a sign such as "_" or "/" if there is one, otherwise where the tile ends.
     final text = breakable(name);
     final height = room.height - _measure(context, '0', numberStyle).height;

@@ -45,6 +45,7 @@ void main() {
       _channel,
       (call) => switch (call.method) {
         'version' => '5',
+        'fingerprint' => 'abc',
         'volumes' => {'primary': '/storage'},
         'preview' || 'screenImage' || 'imagePart' || 'animation' => picture,
         'files' => [
@@ -83,6 +84,7 @@ void main() {
     mockChannel(_channel, (_) => null);
     final index = AndroidMediaIndex();
     await expectLater(index.volumes(), throwsFormatException);
+    await expectLater(index.fingerprint(), throwsFormatException);
     await expectLater(index.preview('u', isVideo: false, size: 9), throwsA(isA<PlatformException>()));
     await expectLater(index.screenImage('u', maxWidth: 2, maxHeight: 3), throwsA(isA<PlatformException>()));
     await expectLater(index.hasRecycleBin(), throwsFormatException);

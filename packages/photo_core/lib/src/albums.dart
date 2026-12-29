@@ -1,11 +1,13 @@
 import 'dart:convert';
 
 import 'package:path/path.dart' as p;
+import 'package:photo_core/src/faces/people.dart';
 import 'package:photo_core/src/folder_rules.dart';
 import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/messengers.dart';
 import 'package:photo_core/src/photo.dart';
 import 'package:photo_core/src/photo_filter.dart';
+import 'package:photo_core/src/places/fold_text.dart';
 
 /// How many photos the picture of an album shows (`COL-3`).
 const coverSize = 4;
@@ -105,6 +107,18 @@ final class SavedAlbumId extends AlbumId {
   String get key => 'saved:$volume:$path'.toLowerCase();
 }
 
+/// The photos of a person (18.5).
+final class PersonAlbumId extends AlbumId {
+  /// Creates the id.
+  const PersonAlbumId(this.person);
+
+  /// The internal number (`PEO-4`).
+  final int person;
+
+  @override
+  String get key => 'person:$person';
+}
+
 /// A photo for the picture of an album.
 class CoverPhoto {
   /// Creates it.
@@ -164,12 +178,14 @@ class Album {
     required this.newest,
     required this.cover,
     this.saved,
+    this.face,
   });
 
   /// Identity.
   final AlbumId id;
 
-  /// Name of a folder or messenger. Empty for a [FixedAlbum], whose name is a text of the app.
+  /// Name of a folder, messenger or person. Empty for a [FixedAlbum], whose name is a text of the app, and for a person
+  /// without a name.
   final String name;
 
   /// Number of photos and videos.
@@ -186,9 +202,12 @@ class Album {
 
   /// The filter behind it, `null` if it is not a saved album.
   final SavedAlbum? saved;
+
+  /// The picture of the tile if it is the album of a person (`PEO-6`).
+  final FacePicture? face;
 }
 
-/// What "Other albums" is ordered by (`COL-19`).
+/// What "Other albums" and "People" are ordered by (`COL-19`, `PEO-8`).
 enum AlbumField {
   /// Date of the newest photo.
   date(descendsFirst: true),
@@ -208,13 +227,13 @@ enum AlbumField {
   final bool descendsFirst;
 }
 
-/// The order of "Other albums".
+/// The order of "Other albums" and "People".
 class AlbumOrder {
   /// Creates an order.
   const AlbumOrder(this.field, {required this.descending});
 
-  /// Newest first.
-  static const initial = AlbumOrder(AlbumField.date, descending: true);
+  /// Most photos first.
+  static const initial = AlbumOrder(AlbumField.number, descending: true);
 
   /// What is sorted by.
   final AlbumField field;
@@ -227,7 +246,10 @@ class AlbumOrder {
       AlbumOrder(chosen, descending: chosen == field ? !descending : chosen.descendsFirst);
 
   int _compare(Album a, Album b) {
-    final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    // Persons without a name come last among equals, and by name in both directions (PEO-8).
+    final byHavingName = (a.name.isEmpty ? 1 : 0) - (b.name.isEmpty ? 1 : 0);
+    if (field == AlbumField.name && byHavingName != 0) return byHavingName;
+    final byName = foldText(a.name).compareTo(foldText(b.name));
     final order = switch (field) {
       AlbumField.date => a.newest.compareTo(b.newest),
       AlbumField.name => byName,
@@ -235,7 +257,10 @@ class AlbumOrder {
       AlbumField.size => a.bytes.compareTo(b.bytes),
     };
     if (order != 0) return descending ? -order : order;
-    return byName != 0 ? byName : a.id.key.compareTo(b.id.key);
+    if (byHavingName != 0) return byHavingName;
+    if (byName != 0) return byName;
+    final byCount = b.count.compareTo(a.count);
+    return byCount != 0 ? byCount : a.id.key.compareTo(b.id.key);
   }
 }
 
@@ -296,7 +321,7 @@ class AlbumChoices {
     refuse();
   }
 
-  /// Order of "Other albums".
+  /// Order of "Other albums" and "People".
   final AlbumOrder order;
 
   /// Keys of the folders the user moved to "Frequently used", in that order.
@@ -328,10 +353,10 @@ class AlbumChoices {
   /// Choices with another [order].
   AlbumChoices ordered(AlbumOrder order) => _with(order: order);
 
-  /// Choices with the album in "Frequently used" or in "Other albums" (`COL-10`). A [FixedAlbum] stays.
+  /// Choices with the album in "Frequently used" or in "Other albums" (`COL-10`). A [FixedAlbum] or a person stays.
   AlbumChoices withFrequent(AlbumId id, {required bool isFrequent}) {
     switch (id) {
-      case FixedAlbumId():
+      case FixedAlbumId() || PersonAlbumId():
         return this;
       case MessengerAlbumId(:final key):
         return _with(excluded: isFrequent ? ({...excluded}..remove(key)) : {...excluded, key});
@@ -401,10 +426,10 @@ class AlbumChoices {
   });
 }
 
-/// The two parts of the Albums tab (`COL-1`).
+/// The three parts of the Albums tab (`COL-1`).
 class AlbumBoard {
   /// Creates the parts.
-  const AlbumBoard({required this.frequent, required this.other});
+  const AlbumBoard({required this.frequent, required this.other, this.people = const []});
 
   /// "Frequently used" (`COL-5`).
   final List<Album> frequent;
@@ -412,15 +437,21 @@ class AlbumBoard {
   /// "Other albums" (`COL-8`).
   final List<Album> other;
 
+  /// "People" (`PEO-6`).
+  final List<Album> people;
+
   /// All albums in the order shown.
-  List<Album> get all => [...frequent, ...other];
+  List<Album> get all => [...frequent, ...other, ...people];
 
   /// The album [id], or `null` if it has no tile.
   Album? find(AlbumId id) => all.where((album) => album.id == id).firstOrNull;
 
   /// Only the albums that fit [test].
-  AlbumBoard where(bool Function(Album album) test) =>
-      AlbumBoard(frequent: frequent.where(test).toList(), other: other.where(test).toList());
+  AlbumBoard where(bool Function(Album album) test) => AlbumBoard(
+    frequent: frequent.where(test).toList(),
+    other: other.where(test).toList(),
+    people: people.where(test).toList(),
+  );
 }
 
 /// Puts the folders of the library into albums (3.4). [contents] holds no hidden folder.
@@ -432,6 +463,7 @@ AlbumBoard arrangeAlbums(
   PhotoGroup tagged = PhotoGroup.empty,
   PhotoGroup bin = PhotoGroup.empty,
   List<(SavedAlbum, PhotoGroup)> saved = const [],
+  List<PersonContent> people = const [],
 }) {
   final messengers = <Messenger, List<FolderContent>>{};
   final folders = <String, Album>{};
@@ -481,6 +513,18 @@ AlbumBoard arrangeAlbums(
     ],
     // The bin is last in every order (COL-19).
     other: [if (everything.count > 0) everything, ...others, if (deleted.count > 0) deleted],
+    people: [
+      for (final PersonContent(:person, :name, :count, :bytes, :newest, :face) in personsWithAlbum(people))
+        Album(
+          id: PersonAlbumId(person),
+          name: name ?? '',
+          count: count,
+          bytes: bytes,
+          newest: newest,
+          cover: [face.photo],
+          face: face,
+        ),
+    ]..sort(choices.order._compare),
   );
 }
 

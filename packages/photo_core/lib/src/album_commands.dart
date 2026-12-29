@@ -19,6 +19,12 @@ enum AlbumCommand {
   /// Give it another name.
   rename,
 
+  /// Make one album of several of the same person (`PEO-20`).
+  merge,
+
+  /// Say that the faces of a person do not belong together (`PEO-22`).
+  scatter,
+
   /// Delete it.
   delete,
 
@@ -36,7 +42,7 @@ enum AlbumCommand {
 Set<AlbumCommand> commandsFor(Iterable<AlbumId> albums) {
   if (albums.isEmpty) return const {};
   final common = albums.map(_commandsOf).reduce((all, some) => all.intersection(some));
-  return albums.length == 1 ? common : (common..remove(AlbumCommand.rename));
+  return common..remove(albums.length == 1 ? AlbumCommand.merge : AlbumCommand.rename);
 }
 
 Set<AlbumCommand> _commandsOf(AlbumId id) => switch (id) {
@@ -44,6 +50,15 @@ Set<AlbumCommand> _commandsOf(AlbumId id) => switch (id) {
   FixedAlbumId(album: FixedAlbum.recycleBin) => {},
   FixedAlbumId() => {AlbumCommand.slideshow, AlbumCommand.showInMap},
   MessengerAlbumId() => {AlbumCommand.hide, AlbumCommand.setFrequent, AlbumCommand.slideshow, AlbumCommand.showInMap},
+  // The name of a person is no file (`PEO-9`).
+  PersonAlbumId() => {
+    AlbumCommand.hide,
+    AlbumCommand.rename,
+    AlbumCommand.merge,
+    AlbumCommand.scatter,
+    AlbumCommand.slideshow,
+    AlbumCommand.showInMap,
+  },
   SavedAlbumId() => {
     AlbumCommand.rename,
     AlbumCommand.delete,

@@ -110,6 +110,8 @@ void main() {
       'GeoNames (CC BY 4.0)',
       'Microsoft (MIT)',
       'LiteRT, which runs it: Google (Apache 2.0)',
+      'Shiqi Yu (MIT)',
+      'Yaoyao Zhong, Weihong Deng (Apache 2.0)',
       'Google (CC BY 4.0)',
       'Dominic Szablewski (MIT)',
     ]) {

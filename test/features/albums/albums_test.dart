@@ -8,6 +8,7 @@ import 'package:simplyphoto/features/albums/albums_view.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/album_name.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/face_image.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
 import 'package:simplyphoto/shared/selected_mark.dart';
 
@@ -177,7 +178,7 @@ void main() {
     await open(tester);
     expect(find.text('Frequently used'), findsOneWidget);
     expect(find.text('Other albums'), findsOneWidget);
-    expect(tiles(tester), ['Viber', '', '', '', 'Pets', 'Birds', 'Friends', 'Pictures']);
+    expect(tiles(tester), ['Viber', '', '', '', 'Pets', 'Friends', 'Birds', 'Pictures']);
     expect(find.text('Everything'), findsOneWidget);
     expect(find.text('5'), findsOneWidget);
     expect(tester.getRect(find.byType(AlbumTile).at(0)).left, 0);
@@ -194,7 +195,7 @@ void main() {
       await tap(tester, find.widgetWithText(ListTile, field));
     }
 
-    expect(find.bySemanticsLabel('Sorted by Date, descending'), findsOneWidget);
+    expect(find.bySemanticsLabel('Sorted by Number, descending'), findsOneWidget);
     await sort('Name');
     expect(tiles(tester).skip(4), ['Birds', 'Friends', 'Pets', 'Pictures']);
     await sort('Name');
@@ -204,10 +205,10 @@ void main() {
   testWidgets('COL-10 an album moves to the other part and back', (tester) async {
     await open(tester);
     await choose(tester, 'Pets', 'Move to Frequently used');
-    expect(tiles(tester), ['Viber', '', '', 'Pets', '', 'Birds', 'Friends', 'Pictures']);
+    expect(tiles(tester), ['Viber', '', '', 'Pets', '', 'Friends', 'Birds', 'Pictures']);
     await choose(tester, 'Pets', 'Exclude from Frequently used');
     await choose(tester, 'Viber', 'Exclude from Frequently used');
-    expect(tiles(tester), ['', '', '', 'Pets', 'Birds', 'Friends', 'Viber', 'Pictures']);
+    expect(tiles(tester), ['', '', '', 'Pets', 'Friends', 'Birds', 'Pictures', 'Viber']);
   });
 
   testWidgets('COL-24 a long press starts selecting albums, as with photos', (tester) async {
@@ -219,14 +220,14 @@ void main() {
     expect(find.descendant(of: tileOf('Pets'), matching: find.byType(SelectedMark)), findsOneWidget);
     expect((isActive(tester, 'Copy/Move'), isActive(tester, 'Hide')), (true, true));
     // All between, then one is taken away.
-    await tester.longPress(tileOf('Friends'));
+    await tester.longPress(tileOf('Birds'));
     await tester.pumpAndSettle();
-    expect([for (final album in controller.selectedAlbums) album.name], ['Pets', 'Birds', 'Friends']);
-    await tap(tester, tileOf('Birds'));
-    expect([for (final album in controller.selectedAlbums) album.name], ['Pets', 'Friends']);
+    expect([for (final album in controller.selectedAlbums) album.name], ['Pets', 'Friends', 'Birds']);
+    await tap(tester, tileOf('Friends'));
+    expect([for (final album in controller.selectedAlbums) album.name], ['Pets', 'Birds']);
     expect(controller.opened, isNull);
     await tap(tester, tileOf('Pets'));
-    await tap(tester, tileOf('Friends'));
+    await tap(tester, tileOf('Birds'));
     expect(controller.isSelecting, isFalse);
     await run(tester, 'Select all');
     expect(controller.selectedCount, 8);
@@ -302,7 +303,7 @@ void main() {
     expect(tiles(tester).skip(3), ['Birds', 'Pictures']);
     expect((hidden, controller.isSelecting), (1, false));
     await tap(tester, find.text('Undo'));
-    expect(tiles(tester).skip(4), ['Pets', 'Birds', 'Friends', 'Pictures']);
+    expect(tiles(tester).skip(4), ['Pets', 'Friends', 'Birds', 'Pictures']);
     await choose(tester, 'Pets', 'Hide');
     expect(find.textContaining('“Pets” is hidden'), findsOneWidget);
     expect(photos.commands, isEmpty);
@@ -345,7 +346,7 @@ void main() {
     await tester.tap(find.text('Create'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
-    expect(tiles(tester).skip(4).first, 'Holiday');
+    expect(tiles(tester).last, 'Holiday');
     photos.changed.add(null);
     await tester.pumpAndSettle();
     expect(tiles(tester), contains('Holiday'));
@@ -375,6 +376,258 @@ void main() {
     await tester.pumpAndSettle();
     expect(photos.commands, ['rename Pictures/Pets to Animals']);
     expect(tiles(tester), ['', 'Animals', '', 'Friends']);
+  });
+
+  group('18.5 people', () {
+    final question = PersonQuestion(person: 2, other: 1, faces: [fakeFace(1)], otherFaces: [fakeFace(2), fakeFace(3)]);
+
+    Future<void> give(WidgetTester tester, String name) async {
+      await choose(tester, tiles(tester).last, 'Rename');
+      await tester.enterText(find.byType(TextField), name);
+      await tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    }
+
+    testWidgets('PEO-6, PEO-8 one tile each, without a name only the number is there', (tester) async {
+      photos.people.persons = [
+        fakePerson(1, count: 12),
+        fakePerson(2, name: 'Ann', count: 13),
+        fakePerson(3, count: 4),
+      ];
+      await open(tester, size: const Size(400, 2400));
+      expect(find.text('People'), findsOneWidget);
+      expect(tiles(tester).skip(tiles(tester).length - 2), ['Ann', '']);
+      final unnamed = find.byType(AlbumTile).last;
+      expect(find.descendant(of: unnamed, matching: find.byType(Text)), findsOneWidget);
+      expect(find.descendant(of: unnamed, matching: find.text('12')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Unnamed person, 12')), findsOneWidget);
+    });
+
+    testWidgets('PEO-6 the part is not there while it is empty', (tester) async {
+      await open(tester);
+      expect(find.text('People'), findsNothing);
+    });
+
+    testWidgets('PEO-9, PEO-23 of the commands only Hide, Rename, Slideshow and Show in map are active', (
+      tester,
+    ) async {
+      photos.people.persons = [fakePerson(2, name: 'Ann')];
+      await open(tester, size: const Size(400, 2400));
+      await select(tester, 'Ann');
+      expect([isActive(tester, 'Hide'), isActive(tester, 'Copy/Move')], [true, false]);
+      await tap(tester, button('More'));
+      bool isOn(String command) => tester.widget<ListTile>(find.widgetWithText(ListTile, command)).enabled;
+      expect([isOn('Rename'), isOn('Slideshow'), isOn('Show in map')], everyElement(isTrue));
+      expect([isOn('Delete'), isOn('Move to Frequently used')], everyElement(isFalse));
+    });
+
+    testWidgets('PEO-9 a person gets a name without access to files', (tester) async {
+      photos.people.persons = [fakePerson(1)];
+      mayChangeFiles = false;
+      await open(tester, size: const Size(400, 2400));
+      await tester.longPress(find.byType(AlbumTile).last);
+      await tester.pumpAndSettle();
+      await run(tester, 'Rename');
+      await tester.enterText(find.byType(TextField), 'Ann');
+      await tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+      expect(photos.people.calls, [('setName', 1, 'Ann')]);
+      expect(photos.commands, isEmpty);
+      expect(controller.isSelecting, isFalse);
+    });
+
+    testWidgets('PEO-10 the same name twice brings a question: No keeps both, Yes joins them', (tester) async {
+      photos.people
+        ..persons = [fakePerson(1, name: 'Bob'), fakePerson(2, name: 'Ann')]
+        ..same = question;
+      await open(tester, size: const Size(400, 2400));
+      await give(tester, 'Ann');
+      expect(find.text('Is this the same person?'), findsOneWidget);
+      await tap(tester, find.text('No'));
+      expect(photos.people.calls, [('setName', 1, 'Ann')]);
+      await give(tester, 'Ann');
+      await tap(tester, find.text('Yes'));
+      expect(photos.people.calls.last, ('merge', '2 1'));
+      expect(photos.people.calls, hasLength(2));
+    });
+
+    Future<void> selectPeople(WidgetTester tester, int count) async {
+      final all = find.byType(AlbumTile);
+      final first = all.evaluate().length - count;
+      await tester.longPress(all.at(first));
+      await tester.pumpAndSettle();
+      for (var i = 1; i < count; i++) {
+        await tap(tester, all.at(first + i));
+      }
+    }
+
+    testWidgets('PEO-20 selected albums of a person are merged after one question', (tester) async {
+      photos.people.persons = [fakePerson(1, count: 12), fakePerson(2, name: 'Ann'), fakePerson(3, count: 7)];
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 3);
+      await run(tester, 'Merge');
+      expect(find.text('Is this the same person?'), findsOneWidget);
+      expect(find.byType(ActionChip), findsNothing);
+      expect(find.widgetWithText(TextField, 'Ann'), findsOneWidget);
+      final faces = find.descendant(of: find.byType(AlertDialog), matching: find.byType(FaceView));
+      expect(faces, findsNWidgets(3));
+      await tap(tester, find.text('Cancel'));
+      expect(photos.people.calls, isEmpty);
+      expect(controller.selectedCount, 3);
+      await run(tester, 'Merge');
+      await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+      expect(photos.people.calls, [('merge', '2 1 3')]);
+      expect(controller.isSelecting, isFalse);
+    });
+
+    testWidgets('PEO-20 the merged album gets the name the user enters', (tester) async {
+      photos.people.persons = [fakePerson(1, count: 12), fakePerson(2, count: 7)];
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 2);
+      await run(tester, 'Merge');
+      await tester.enterText(find.byType(TextField), ' Ann ');
+      await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+      expect(photos.people.calls, [('merge', '1 2'), ('setName', 1, 'Ann')]);
+    });
+
+    testWidgets('PEO-20, PEO-10 the name of somebody else brings the question about both', (tester) async {
+      photos.people
+        ..persons = [fakePerson(1, count: 12), fakePerson(3, count: 7)]
+        ..same = question;
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 2);
+      await run(tester, 'Merge');
+      await tester.enterText(find.byType(TextField), 'Ann');
+      await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+      expect(find.textContaining('Someone is called Ann already'), findsOneWidget);
+      await tap(tester, find.text('Yes'));
+      expect(photos.people.calls, [('merge', '1 3'), ('merge', '2 1')]);
+    });
+
+    testWidgets('PEO-20 the user chooses between different names', (tester) async {
+      photos.people.persons = [
+        fakePerson(1, name: 'Bob', count: 12),
+        fakePerson(2, name: 'Ann', count: 11),
+        fakePerson(3),
+      ];
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 3);
+      await run(tester, 'Merge');
+      await tap(tester, find.widgetWithText(ActionChip, 'Bob'));
+      await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+      expect(photos.people.calls, [('merge', '1 2 3')]);
+    });
+
+    testWidgets('PEO-20 a name the user empties is gone', (tester) async {
+      photos.people.persons = [fakePerson(1, count: 12), fakePerson(2, name: 'Ann')];
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 2);
+      await run(tester, 'Merge');
+      await tester.enterText(find.byType(TextField), '');
+      await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+      expect(photos.people.calls, [('merge', '1 2'), ('setName', 1, '')]);
+    });
+
+    testWidgets('PEO-20 a failure is said, and the albums stay selected', (tester) async {
+      photos.people
+        ..persons = [fakePerson(1), fakePerson(2)]
+        ..hasFailed = true;
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 2);
+      await run(tester, 'Merge');
+      await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(controller.selectedCount, 2);
+    });
+
+    testWidgets('PEO-20 Merge is inactive for one album, and with other albums', (tester) async {
+      photos.people.persons = [fakePerson(1, name: 'Ann')];
+      await open(tester, size: const Size(400, 2400));
+      await select(tester, 'Ann');
+      expect(await active(tester, 'More', ['Merge']), isEmpty);
+      await select(tester, 'Pets');
+      expect(await active(tester, 'More', ['Merge']), isEmpty);
+    });
+
+    testWidgets('PEO-22 what is wrongly grouped goes at once, the photos stay, and Undo brings it back', (
+      tester,
+    ) async {
+      photos.people.persons = [fakePerson(1, count: 12), fakePerson(3, count: 7)];
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 2);
+      await run(tester, 'Wrongly grouped');
+      expect(photos.people.calls, [('scatter', '1 3')]);
+      expect(controller.isSelecting, isFalse);
+      expect(find.text('2 albums removed from People. Your photos stay.'), findsOneWidget);
+      await tap(tester, find.text('Undo'));
+      expect(photos.people.calls.last, 'gather');
+      expect(photos.commands, isEmpty);
+    });
+
+    testWidgets('PEO-23 Hide works for persons, also together with a folder, and can be undone', (tester) async {
+      photos.people.persons = [fakePerson(1, count: 12), fakePerson(3, count: 7)];
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 2);
+      await run(tester, 'Hide');
+      expect(photos.people.calls, [('hide', '1 3')]);
+      expect(settings.library.hidesAlbums, isFalse);
+      expect(controller.isSelecting, isFalse);
+      expect(find.textContaining('2 albums are hidden'), findsOneWidget);
+      await tap(tester, find.text('Undo'));
+      expect(photos.people.calls.last, ('show', '1 3'));
+      await select(tester, 'Pets');
+      await tap(tester, find.byType(AlbumTile).last);
+      await run(tester, 'Hide');
+      expect(photos.people.calls.last, ('hide', '3'));
+      expect(settings.library.hiddenFolders.single.path, 'Pictures/Pets');
+    });
+
+    testWidgets('PEO-23 a failure is said, and the album stays selected', (tester) async {
+      photos.people
+        ..persons = [fakePerson(1)]
+        ..hasFailed = true;
+      await open(tester, size: const Size(400, 2400));
+      await selectPeople(tester, 1);
+      await run(tester, 'Hide');
+      expect(find.textContaining('hidden in SimplyPhoto'), findsNothing);
+      expect(controller.selectedCount, 1);
+    });
+
+    testWidgets('PEO-22 the app asks before a name goes', (tester) async {
+      photos.people.persons = [fakePerson(2, name: 'Ann')];
+      await open(tester, size: const Size(400, 2400));
+      await choose(tester, 'Ann', 'Wrongly grouped');
+      expect(find.text('Remove Ann from People?'), findsOneWidget);
+      await tap(tester, find.text('Cancel'));
+      expect(photos.people.calls, isEmpty);
+      await run(tester, 'Wrongly grouped');
+      await tap(tester, find.widgetWithText(FilledButton, 'Wrongly grouped'));
+      expect(photos.people.calls, [('scatter', '2')]);
+    });
+
+    testWidgets('PEO-22 Wrongly grouped is inactive with other albums, and a failure is said', (tester) async {
+      photos.people
+        ..persons = [fakePerson(1)]
+        ..hasFailed = true;
+      await open(tester, size: const Size(400, 2400));
+      await select(tester, 'Pets');
+      expect(await active(tester, 'More', ['Wrongly grouped']), isEmpty);
+      await tap(tester, find.byType(AlbumTile).last);
+      expect(await active(tester, 'More', ['Wrongly grouped']), isEmpty);
+      await select(tester, 'Pets');
+      await tap(tester, tileOf('Pets'));
+      await run(tester, 'Wrongly grouped');
+      expect(find.text('2 albums removed from People. Your photos stay.'), findsNothing);
+      expect(controller.selectedCount, 1);
+    });
+
+    testWidgets('PEO-9 what went wrong is said', (tester) async {
+      photos.people
+        ..persons = [fakePerson(1, name: 'Bob')]
+        ..hasFailed = true;
+      await open(tester, size: const Size(400, 2400));
+      await give(tester, 'Ann');
+      expect(find.byType(TextField), findsOneWidget);
+      expect(photos.people.calls, isEmpty);
+    });
   });
 
   testWidgets('LOK-2, COL-11 an album grows out of its tile, and the tiles keep their place', (tester) async {
@@ -425,7 +678,7 @@ void main() {
     expect((bar().left, bar().right, bar().bottom), (0, 400, 500));
     expect(
       [for (final button in tester.widgetList<ToolbarButton>(find.byType(ToolbarButton))) button.label],
-      ['New album', 'Search', 'Date', 'Copy/Move', 'Hide', 'More'],
+      ['New album', 'Search', 'Number', 'Copy/Move', 'Hide', 'More'],
     );
     final place = bar();
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -5000));

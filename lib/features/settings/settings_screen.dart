@@ -58,11 +58,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   bool _isRebuilding = false;
   bool _hasAddresses = false;
+  bool _hasFaces = false;
+  bool _hidesPeople = false;
+  late final StreamSubscription<void> _changes;
 
   @override
   void initState() {
     super.initState();
     unawaited(_findAddresses());
+    unawaited(_findFaces());
+    // Faces may be found while the screen is open.
+    _changes = widget.photos.changes.listen((_) => unawaited(_findFaces()));
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes.cancel());
+    super.dispose();
   }
 
   AppSettings get _settings => widget.settings;
@@ -119,6 +131,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await widget.photos.deleteAddresses();
     messenger.showSnackBar(SnackBar(content: Text(texts.addressesDeleted)));
     await _findAddresses();
+  }
+
+  Future<void> _findFaces() async {
+    try {
+      final (hasFaces, people) = await (widget.photos.people.hasData(), widget.photos.people.contents()).wait;
+      if (!mounted) return;
+      setState(() {
+        _hasFaces = hasFaces;
+        _hidesPeople = people.any((person) => person.isHidden);
+      });
+    } on Exception catch (e, s) {
+      _log.severe('It is not known whether there is face data', e, s);
+    }
+  }
+
+  /// Deletes all faces, persons and names (PEO-15).
+  Future<void> _deleteFaces() async {
+    final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    final agreed = await askWhether(
+      context,
+      title: texts.deleteFacesQuestion,
+      action: texts.delete,
+      text: texts.deleteFacesText,
+    );
+    if (!agreed) return;
+    var message = texts.facesDeleted;
+    try {
+      await widget.photos.people.deleteAll();
+    } on Exception catch (e, s) {
+      _log.severe('The face data could not be deleted', e, s);
+      message = texts.actionFailed;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+    await _findFaces();
   }
 
   Future<void> _rebuild() async {
@@ -245,7 +291,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
-              if (_settings.library.hidesAlbums || _settings.albums.hiddenFromAll.isNotEmpty)
+              if (_settings.library.hidesAlbums || _settings.albums.hiddenFromAll.isNotEmpty || _hidesPeople)
                 ListTile(
                   title: Text(texts.hiddenAlbums),
                   onTap: () => unawaited(
@@ -265,9 +311,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onChanged: (value) => unawaited(_settings.setRecognizesPhotos(value: value)),
               ),
               SwitchListTile(
+                title: Text(texts.groupFaces),
+                subtitle: Text(texts.groupFacesHint),
+                value: _settings.groupsFaces,
+                onChanged: (value) => unawaited(_settings.setGroupsFaces(value: value)),
+              ),
+              ListTile(title: Text(texts.deleteFaces), enabled: _hasFaces, onTap: () => unawaited(_deleteFaces())),
+              SwitchListTile(
                 title: Text(texts.onlyCharging),
                 value: _settings.recognizesOnlyCharging,
-                onChanged: _settings.recognizesPhotos
+                onChanged: _settings.recognizesPhotos || _settings.groupsFaces
                     ? (value) => unawaited(_settings.setRecognizesOnlyCharging(value: value))
                     : null,
               ),

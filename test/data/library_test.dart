@@ -249,6 +249,75 @@ void main() {
     expect(index.reads, 2);
   });
 
+  test('LIB-6 an index without a version is not read again while its content is the same', () async {
+    index
+      ..rows = [mediaRow(1, 'DCIM/Camera/a.jpg')]
+      ..currentFingerprint = 'a';
+    await updater.update();
+    await updater.update();
+    expect(index.reads, 1);
+    index
+      ..rows = [mediaRow(1, 'DCIM/Camera/a.jpg'), mediaRow(2, 'DCIM/Camera/b.jpg')]
+      ..currentFingerprint = 'b';
+    await updater.update();
+    expect(index.reads, 2);
+    expect(await shown(), hasLength(2));
+  });
+
+  test('LIB-9 a file that is gone is noticed although the index stays the same, and read once for it', () async {
+    index
+      ..rows = [mediaRow(1, 'DCIM/Camera/a.jpg'), mediaRow(2, 'DCIM/Camera/b.jpg')]
+      ..currentFingerprint = 'a';
+    final gone = <String>{};
+    final other = LibraryUpdater(
+      db: db,
+      index: index,
+      access: access,
+      readFiles: readFiles,
+      findMissing: (_, paths) async => gone.intersection(paths.toSet()),
+      bin: const OwnRecycleBin(),
+    );
+    addTearDown(other.dispose);
+    await other.update();
+    gone.add('DCIM/Camera/a.jpg');
+    await other.update();
+    expect(await shown(), ['b.jpg']);
+    await other.update();
+    expect(index.reads, 2);
+  });
+
+  test('AUT-8 only the first reading fills the library, also after a new start of the app', () async {
+    index.rows = [mediaRow(1, 'DCIM/Camera/a.jpg')];
+    LibraryUpdater start() {
+      final other = LibraryUpdater(
+        db: db,
+        index: index,
+        access: access,
+        readFiles: readFiles,
+        findMissing: nothingMissing,
+        bin: const OwnRecycleBin(),
+      );
+      addTearDown(other.dispose);
+      return other;
+    }
+
+    Future<List<bool>> fillings(LibraryUpdater updater) async {
+      final seen = <bool>[];
+      final subscription = updater.changes.listen((_) => seen.add(updater.isFilling));
+      await updater.update();
+      await pumpEventQueue();
+      await subscription.cancel();
+      return seen;
+    }
+
+    final first = start();
+    expect(first.isFilling, isTrue);
+    final during = await fillings(first);
+    expect((during.first, during.last), (true, false));
+    expect(await fillings(first), everyElement(isFalse));
+    expect(await fillings(start()), everyElement(isFalse));
+  });
+
   test('PRM-5 photos the user takes back from the selection are no longer shown', () async {
     access.now = const AccessState(sdk: 36, selectedOnly: true);
     index

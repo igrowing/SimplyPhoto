@@ -98,6 +98,10 @@ abstract interface class MediaIndex {
   /// Changes whenever the content of the index does. `null` if the system cannot tell.
   Future<String?> version();
 
+  /// Changes whenever the content of the index does, on every system. Takes longer than [version], as all entries are
+  /// looked at, but far less than [read].
+  Future<String> fingerprint();
+
   /// Root folder of each storage volume.
   Future<Map<String, String>> volumes();
 
@@ -148,6 +152,10 @@ class AndroidMediaIndex implements MediaIndex {
 
   @override
   Future<String?> version() => _channel.invokeMethod<String>('version');
+
+  @override
+  Future<String> fingerprint() async =>
+      await _channel.invokeMethod<String>('fingerprint') ?? (throw const FormatException('No fingerprint'));
 
   @override
   Future<Map<String, String>> volumes() async =>

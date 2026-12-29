@@ -137,7 +137,12 @@ class LibraryServices {
       photos.labelTexts = labelTexts(vocabulary, own: texts, english: lookupAppLocalizations(englishLocale));
     }
 
-    void useLibraryOptions() => photos.options = settings.library;
+    void useLibraryOptions() {
+      photos
+        ..options = settings.library
+        ..people.isShown = settings.groupsFaces;
+    }
+
     settings
       ..addListener(useLanguage)
       ..addListener(useLibraryOptions);

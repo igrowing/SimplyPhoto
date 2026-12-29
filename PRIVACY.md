@@ -4,6 +4,10 @@
 
 Your photos and videos stay on your phone. The app also recognizes what is in them on the phone. Nobody else gets them, unless you share them yourself.
 
+## Faces
+
+The app compares faces to group the photos of the same person. This happens on the phone. The face data and the names you give stay in the app and are never sent. You can switch it off and delete the face data in the settings.
+
 ## Map images
 
 While a map is open, its images are loaded from OpenFreeMap. OpenFreeMap receives the IP address of your phone, the name of the app and which part of the map you look at. It has a privacy policy of its own.

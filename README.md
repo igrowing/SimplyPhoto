@@ -33,6 +33,8 @@ edit them.
 - 🔎 **One search for everything.** Type "dog beach italy" and get just that. Tags, places, folders, titles and what is
   in the picture all count.
 - ✨ **Tags itself.** The app recognizes what your photos show, right on the phone and even in flight mode.
+- 👪 **Knows who is who.** Photos of the same person come together in an album by themselves. Give it a name, and search
+  for that name. Faces are compared on the phone only.
 - 🎯 **Filters that become albums.** Combine dates, places, tags and ratings, and save the result as an album. New photos
   that fit join by themselves.
 
@@ -82,12 +84,13 @@ edit them.
 | **Find what the app did not recognize** | ⋮ *More* > 🔽 *Filter* and tick *Nothing detected* |
 | **Create an album** | On the *Albums* tab tap ➕ *New album*. It is a real folder in `Pictures` of the internal storage, which file managers often show as `0/Pictures`. To fill it, select photos and tap 📂 *Copy/Move* |
 | **Arrange albums** | Long-press 👇 an album to select it, then tap others. Now tap 📂 *Copy/Move* or 🙈 *Hide*. ⋮ *More* renames or deletes them, or moves them to *Frequently used* |
+| **See all photos of a person** | Open the person's album under *People* at the end of the *Albums* tab. Long-press 👇 it and choose ⋮ *More* > *Rename* to give the person a name, which 🔍 *Search* then finds too. If a photo does not belong there, select it and choose ⋮ *More* > *Not this person*. If a person has several albums, select them and choose ⋮ *More* > *Merge*. If an album mixes different people or shows none, select it and choose ⋮ *More* > *Wrongly grouped*; the photos stay |
 | **See a trip on the map** | Open the *Map* tab. Or open an album and tap 📍 *Map*. Or select photos, or albums, and choose ⋮ *More* > 📍 *Show in map*. ⬅️ leads back |
 | **Use the map** | Tap a pin to see its photos, long-press 👇 it for more. Type a town in the top line 🔍 to go there. The round button moves the map to where you are |
 | **Bring back a hidden album** | ⋮ *More* > *Settings* > *Hidden albums* |
-| **Change how the app looks and works** | ⋮ *More* > *Settings*: light or dark theme, slideshow, videos, camera folders, recognition of photos, addresses |
+| **Change how the app looks and works** | ⋮ *More* > *Settings*: light or dark theme, slideshow, videos, camera folders, recognition of photos and faces, addresses |
 | **Delete** | Tap 🗑️ *Delete*. The app asks first, and *Undo* is there for 6 seconds |
-| **Get a deleted photo back** | Open *Recycle bin*, the last album, select the photo and tap *Restore*. It waits there for 30 days |
+| **Get a deleted photo back** | Open *Recycle bin*, the last of the *Other albums*, select the photo and tap *Restore*. It waits there for 30 days |
 | **Make a backup** | Select what you want to keep: one photo, several, or a whole album with ⋮ *More* > ☑️ *Select all*. Tap 📤 *Share* and choose the app of your cloud drive or of the NAS in your home network, or an app that packs everything into a ZIP file |
 | **Lend your phone** | Pin the app in Android's list of recent apps. Others can then look, but change, share or delete nothing |
 
@@ -135,8 +138,9 @@ use the editor you love. SimplyPhoto opens it for you.
 - **Titles, tags and dates of other formats,** such as HEIC and videos, stay in SimplyPhoto. Other apps do not see them,
   and they are lost when you remove the app. The app tells you when that is the case.
 - **Recognition** starts by itself and works on the newest photos first. With many photos it takes a while, and it waits
-  when the battery is low. *Settings* show how far it is, and can limit it to charging time. It recognizes things, not who
-  is in a photo.
+  when the battery is low. *Settings* show how far it is, and can limit it to charging time. To group people it compares
+  faces. The same person may first appear in more than one album: give both the same name to join them. *Settings* can
+  switch this off and delete the face data.
 - **Hiding is not locking.** Hidden albums do not appear in the gallery, but file managers still show their files.
 - **Languages:** Arabic, Chinese (simplified and traditional), Czech, Dutch, English, French, German, Hebrew, Hindi,
   Italian, Japanese, Polish, Portuguese (Brazil), Russian, Spanish, Turkish and Ukrainian. The translations were made
@@ -144,7 +148,7 @@ use the editor you love. SimplyPhoto opens it for you.
 
 ## Miscellaneous
 
-- **Private by design** - Your photos are recognized, searched and sorted on your phone. The app goes online for two things only: loading maps while a map is open, and looking up the street address of a photo whose details you open, **which you can switch off**. There is nothing else: no analytics, no tracking, no crash reports sent behind your back.
+- **Private by design** - Your photos are recognized, searched and sorted on your phone, and so are the faces in them. The app goes online for two things only: loading maps while a map is open, and looking up the street address of a photo whose details you open, **which you can switch off**. There is nothing else: no analytics, no tracking, no crash reports sent behind your back.
 
   Read it in plain words in the [privacy statement](PRIVACY.md).
 - **Open source** - SimplyPhoto is free, under the [MIT license](LICENSE). Look inside, learn from it, improve it. Ideas and bug reports are

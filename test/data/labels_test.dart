@@ -13,6 +13,7 @@ import 'package:sqlite_async/sqlite_async.dart';
 import '../fakes.dart';
 
 void main() {
+  const onlyLabels = (labels: true, faces: false);
   late Directory folder;
   late SqliteDatabase db;
   late FakeIndex index;
@@ -60,16 +61,16 @@ void main() {
     await folder.delete(recursive: true);
   });
 
-  Future<List<int>> waiting() async => [for (final job in await photos.photosToLabel(10)) job.id.value];
+  Future<List<int>> waiting() async => [for (final job in await photos.photosToLabel(10, onlyLabels)) job.id.value];
 
   Future<void> label(Map<int, List<String>> labels) async {
-    for (final job in await photos.photosToLabel(100)) {
+    for (final job in await photos.photosToLabel(100, onlyLabels)) {
       if (labels[job.id.value] case final found?) await photos.saveLabels(job, found);
     }
   }
 
   Future<(int, int)> progress() async {
-    final progress = await photos.labelProgress();
+    final progress = await photos.labelProgress(onlyLabels);
     return (progress.done, progress.total);
   }
 
@@ -95,7 +96,7 @@ void main() {
   test('AUT-15 a photo that failed comes last, and is skipped after 3 attempts', () async {
     fill();
     await updater.update();
-    final job = (await photos.photosToLabel(1)).single;
+    final job = (await photos.photosToLabel(1, onlyLabels)).single;
     await photos.countLabelFailure(job);
     expect(await waiting(), [4, 1, 2]);
     await photos.countLabelFailure(job);
@@ -121,7 +122,7 @@ void main() {
     // The only one left cannot be read.
     for (var i = 0; i < labelAttempts; i++) {
       expect(await found(), [1]);
-      await photos.countLabelFailure((await photos.photosToLabel(1)).single);
+      await photos.countLabelFailure((await photos.photosToLabel(1, onlyLabels)).single);
     }
     expect(await found(), [1, 4]);
     // A new list of words: the old result counts until a photo was looked at again.
@@ -137,7 +138,7 @@ void main() {
   test('AUT-16 a photo whose file changed is recognized again, and keeps its labels until then', () async {
     fill();
     await updater.update();
-    final old = await photos.photosToLabel(3);
+    final old = await photos.photosToLabel(3, onlyLabels);
     await label({
       1: [],
       2: ['dog'],

@@ -55,13 +55,15 @@ class WordCollector {
 
   /// Adds a photo in [folder]. Each word counts once per photo, whatever its case (`SEA-9`).
   ///
-  /// [labels] are the texts of what was recognized in it. [places] are the names of the place where it was taken. Spellings that differ only in accents count as one.
+  /// [labels] are the texts of what was recognized in it, [persons] the names of those in it (`PEO-12`). [places] are
+  /// the names of the place where it was taken. Spellings that differ only in accents count as one.
   void add({
     required String folder,
     required String name,
     Iterable<String> tags = const [],
     Iterable<String> places = const [],
     Iterable<String> labels = const [],
+    Iterable<String> persons = const [],
   }) {
     final seen = <String>{};
     void count(String word, {required bool isTag, String? as}) {
@@ -75,8 +77,8 @@ class WordCollector {
       // The album Favourites is the way to them.
       if (!isSameTag(tag, favoriteTag)) count(tag, isTag: true);
     }
-    for (final label in labels) {
-      count(label, isTag: false);
+    for (final text in labels.followedBy(persons)) {
+      count(text, isTag: false);
     }
     for (final word in _folders.putIfAbsent(folder, () => wordsOfFolder(folder).toList())) {
       count(word, isTag: false);

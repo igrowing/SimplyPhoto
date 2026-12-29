@@ -747,8 +747,8 @@ void main() {
       expect(
         [for (final tile in tester.widgetList<AlbumTile>(find.byType(AlbumTile))) tile.album.id.key],
         [
-          'folder:primary:pictures/rome',
           'folder:primary:pictures/pets',
+          'folder:primary:pictures/rome',
           'folder:primary:dcim',
           'folder:primary:movies',
           'folder:primary:pictures',
@@ -809,7 +809,7 @@ void main() {
         await openDestinations(tester, 'Flowers', 'Move');
         expect(find.text('Move to'), findsOneWidget);
         // FOL-16: also folders without photos of their own, but not the album itself.
-        expect(offered(tester), ['Birds', 'Pets', 'DCIM', 'Movies', 'Pictures']);
+        expect(offered(tester), ['Pets', 'Birds', 'DCIM', 'Movies', 'Pictures']);
         await choose(tester, 'Pets');
         expect(photos.commands, ['move folder Pictures/Flowers into Pictures/Pets']);
         expect(find.text('1 album moved to “Pets”'), findsOneWidget);

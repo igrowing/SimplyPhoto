@@ -16,6 +16,7 @@ import 'package:simplyphoto/shared/folder_changes.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
 import 'package:simplyphoto/shared/message_view.dart';
 import 'package:simplyphoto/shared/name_dialog.dart';
+import 'package:simplyphoto/shared/person_question.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
 import 'package:simplyphoto/shared/pinned_mode.dart';
@@ -181,6 +182,8 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
             texts.rename,
             only(AlbumCommand.rename, () => _rename(selected.single)),
           ),
+          _item(Icons.merge, texts.merge, only(AlbumCommand.merge, () => _merge(selected))),
+          _item(Icons.group_off_outlined, texts.wronglyGrouped, only(AlbumCommand.scatter, () => _scatter(selected))),
           _item(Icons.delete_outline, texts.delete, only(AlbumCommand.delete, () => _delete(selected))),
           _item(
             isFrequent ? Icons.vertical_align_bottom : Icons.vertical_align_top,
@@ -309,7 +312,112 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
     return showNameDialog(context, title: texts.newAlbum, action: texts.create, submit: _controller.create);
   }
 
+  /// Gives a person a name, or takes it away. No file is renamed (PEO-9).
+  Future<void> _renamePerson(int person, String name) {
+    final texts = AppLocalizations.of(context);
+    return showNameDialog(
+      context,
+      title: texts.rename,
+      action: texts.rename,
+      initial: name,
+      hint: texts.personNameHint,
+      submit: (name) async {
+        try {
+          if (await _giveName(person, name)) _controller.clearSelection();
+        } on Exception catch (e, s) {
+          _log.severe('A person could not be renamed', e, s);
+          throw const FolderException(FolderProblem.failed);
+        }
+      },
+    );
+  }
+
+  /// Calls [person] [name], after a question if somebody is called so already (PEO-10). Returns whether the user did
+  /// not give up.
+  Future<bool> _giveName(int person, String name) async {
+    final people = widget.photos.people;
+    final question = await people.sameName(person, name);
+    if (question == null) {
+      await people.setName(person, name);
+      return true;
+    }
+    if (!mounted) return false;
+    final isSame = await askSamePerson(context, photos: widget.photos, question: question, name: name.trim());
+    if (isSame == null) return false;
+    await (isSame ? people.merge([question.person, question.other]) : people.setName(person, name));
+    return true;
+  }
+
+  /// Makes one album of [albums], which show the same person (PEO-20).
+  Future<void> _merge(List<Album> albums) async {
+    final name = await askToMerge(context, photos: widget.photos, albums: albums);
+    if (name == null) return;
+    // Whoever is called so already is no other person.
+    final first = albums.firstWhere((album) => album.name == name, orElse: () => albums.first);
+    final persons = [
+      for (final album in {first, ...albums})
+        if (album.id case PersonAlbumId(:final person)) person,
+    ];
+    try {
+      await widget.photos.people.merge(persons);
+      _controller.clearSelection();
+      // Without a name of its own, the first one got that of another.
+      final hasOtherName = name != first.name || name.isEmpty && albums.any((album) => album.name.isNotEmpty);
+      if (mounted && hasOtherName) await _giveName(persons.first, name);
+    } on Exception catch (e, s) {
+      _log.severe('The albums could not be merged', e, s);
+      if (mounted) _tell(AppLocalizations.of(context).actionFailed);
+    }
+  }
+
+  /// Takes [albums] away, as each mixes different people or shows none (PEO-22).
+  Future<void> _scatter(List<Album> albums) async {
+    final (texts, messenger) = (AppLocalizations.of(context), ScaffoldMessenger.of(context));
+    final names = {
+      for (final album in albums)
+        if (album.name.isNotEmpty) album.name,
+    };
+    if (names.isNotEmpty) {
+      final agreed = await askWhether(
+        context,
+        title: texts.removePerson(names.join(', ')),
+        action: texts.wronglyGrouped,
+        text: texts.photosStay,
+      );
+      if (!agreed) return;
+    }
+    Future<void> run(Future<void> Function() change) async {
+      try {
+        await change();
+      } on Exception catch (e, s) {
+        _log.severe('What was wrongly grouped could not be saved', e, s);
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(texts.actionFailed)));
+      }
+    }
+
+    await run(() async {
+      final undo = await widget.photos.people.scatter([
+        for (final album in albums)
+          if (album.id case PersonAlbumId(:final person)) person,
+      ]);
+      _controller.clearSelection();
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('${texts.personsRemoved(albums.length)} ${texts.photosStay}'),
+            duration: const Duration(seconds: 6),
+            persist: false,
+            action: SnackBarAction(label: texts.undo, onPressed: () => unawaited(run(undo))),
+          ),
+        );
+    });
+  }
+
   Future<void> _rename(Album album) async {
+    if (album.id case PersonAlbumId(:final person)) return _renamePerson(person, album.name);
     if (!await _mayChangeFiles() || !mounted) return;
     final texts = AppLocalizations.of(context);
     final FolderChanges(:rename, :renameSaved) = _controller.changes;
@@ -325,7 +433,9 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
         await switch (album.id) {
           FolderAlbumId(:final folder) => rename(folder, name),
           final SavedAlbumId id => renameSaved(id, name),
-          MessengerAlbumId() || FixedAlbumId() => throw StateError('This album has no name of its own'),
+          MessengerAlbumId() ||
+          FixedAlbumId() ||
+          PersonAlbumId() => throw StateError('This album has no name of its own'),
         };
         _controller.clearSelection();
       },
@@ -336,7 +446,18 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   Future<void> _hide(List<Album> albums) async {
     final (texts, messenger) = (AppLocalizations.of(context), ScaffoldMessenger.of(context));
-    await _controller.setHidden(albums, isHidden: true);
+    Future<bool> set({required bool isHidden}) async {
+      try {
+        await _controller.setHidden(albums, isHidden: isHidden);
+        return true;
+      } on Exception catch (e, s) {
+        _log.severe('Albums could not be hidden or shown', e, s);
+        messenger.showSnackBar(SnackBar(content: Text(texts.actionFailed)));
+        return false;
+      }
+    }
+
+    if (!await set(isHidden: true)) return;
     _controller.clearSelection();
     widget.onHidden();
     messenger
@@ -346,10 +467,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
           content: Text(texts.albumsHidden(albums.length, albumName(albums.first, texts))),
           duration: const Duration(seconds: 6),
           persist: false,
-          action: SnackBarAction(
-            label: texts.undo,
-            onPressed: () => unawaited(_controller.setHidden(albums, isHidden: false)),
-          ),
+          action: SnackBarAction(label: texts.undo, onPressed: () => unawaited(set(isHidden: false))),
         ),
       );
   }
@@ -462,7 +580,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
 
   Widget _buildTiles(AlbumBoard board) {
     final texts = AppLocalizations.of(context);
-    final isEmpty = board.frequent.isEmpty && board.other.isEmpty;
+    final isEmpty = board.all.isEmpty;
     return ToolbarLayout(
       toolbar: (context, {required isVertical}) => PhotoToolbar(isVertical: isVertical, buttons: _buildButtons(texts)),
       builder: (context, bottomPadding) => isEmpty
@@ -484,6 +602,7 @@ class _AlbumsViewState extends State<AlbumsView> with SingleTickerProviderStateM
                 slivers: [
                   if (board.frequent.isNotEmpty) ..._buildPart(texts.frequentlyUsed, board.frequent, box.maxWidth),
                   if (board.other.isNotEmpty) ..._buildPart(texts.otherAlbums, board.other, box.maxWidth),
+                  if (board.people.isNotEmpty) ..._buildPart(texts.people, board.people, box.maxWidth),
                   SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
                 ],
               ),
