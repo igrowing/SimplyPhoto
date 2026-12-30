@@ -393,7 +393,7 @@ void main() {
 
     testWidgets('COL-14 is not possible for the albums of the app, and follows a swipe', (tester) async {
       await open(tester);
-      await tap(tester, find.text('Everything'));
+      await tap(tester, tileOf('Everything'));
       expect(hideOpened, isNull);
       await tester.fling(find.byType(AlbumPager), const Offset(-200, 0), 1000);
       await tester.pumpAndSettle();
@@ -513,6 +513,12 @@ void main() {
         await choose(tester, 'Ann', 'Choose face');
       }
 
+      // The layer that takes the tap, above what the cell shows.
+      Finder cellOf(Finder content) => find.descendant(
+        of: find.ancestor(of: content, matching: find.byType(Stack)).first,
+        matching: find.byType(InkWell),
+      );
+
       List<int> faces(WidgetTester tester) => [
         for (final view in tester.widgetList<FaceView>(find.byType(FaceView))) view.face.photo.id.value,
       ];
@@ -526,7 +532,7 @@ void main() {
           tester.getSemantics(find.bySemanticsLabel('Photo 1 of 4')),
           isSemantics(isSelected: true, isButton: true),
         );
-        await tap(tester, find.byType(FaceView).last);
+        await tap(tester, cellOf(find.byType(FaceView).last));
         expect(photos.people.calls, [('setMainFace', 7, 4)]);
         expect(find.text('Automatic'), findsNothing);
         expect(controller.isSelecting, isFalse);
@@ -535,7 +541,7 @@ void main() {
       testWidgets('Automatic is marked without a choice, and takes a choice back', (tester) async {
         await start(tester, choice());
         expect(tester.getSemantics(find.bySemanticsLabel('Automatic')), isSemantics(isSelected: true));
-        await tap(tester, find.text('Automatic'));
+        await tap(tester, cellOf(find.text('Automatic')));
         expect(photos.people.calls, [('setMainFace', 7, null)]);
       });
 
@@ -546,7 +552,7 @@ void main() {
         expect(photos.people.calls, isEmpty);
         await run(tester, 'Choose face');
         photos.people.hasFailed = true;
-        await tap(tester, find.byType(FaceView).last);
+        await tap(tester, cellOf(find.byType(FaceView).last));
         expect(find.byType(SnackBar), findsOneWidget);
         expect(controller.isSelecting, isTrue);
       });
@@ -904,7 +910,7 @@ void main() {
         ..close()
         ..openSection(AlbumSection.other);
       await tester.pumpAndSettle();
-      await tap(tester, find.text('Everything'));
+      await tap(tester, tileOf('Everything'));
       await swipe(tester, 200);
       expect(photosOf('Everything'), findsOneWidget);
       controller
