@@ -22,7 +22,7 @@ void main() {
 
   test('NFR-12 only the map has the address of a server, and "About" links for the browser', () {
     // The names of XML formats look like addresses.
-    final servers = RegExp(r'https?://(?!ns\.adobe\.com|www\.w3\.org|purl\.org)');
+    final servers = RegExp(r'https?://(?!ns\.adobe\.com|ns\.google\.com/photos/|www\.w3\.org|purl\.org)');
     expect(
       filesWith(dart, servers),
       unorderedEquals(['lib/platform/map_surface.dart', 'lib/features/about/about_links.dart']),

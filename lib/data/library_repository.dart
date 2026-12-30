@@ -43,6 +43,7 @@ class LibraryRepository implements PhotoRepository {
     required this._recycleBin,
     this._places,
     this._readCameraData = readCameraDataFile,
+    this._findClip = findMotionClipFile,
     this._writeFile = writeMetadataFile,
     this._checkFiles = checkWritableFiles,
     this._now = DateTime.now,
@@ -64,6 +65,7 @@ class LibraryRepository implements PhotoRepository {
   final DateTime Function() _now;
   late final _transfers = PhotoTransfers(_db, _recycleBin);
   final Future<CameraData> Function(String path) _readCameraData;
+  final Future<MotionClip?> Function(String path) _findClip;
   final MetadataFileWriter _writeFile;
   final Future<Map<int, FailureReason>> Function(List<String> paths) _checkFiles;
   final _changes = StreamController<void>.broadcast();
@@ -117,15 +119,21 @@ class LibraryRepository implements PhotoRepository {
     final (where, chosen) = isBin ? ('1', const <Object?>[]) : await _condition(source);
     final parameters = [...hidden, ...chosen];
     final sql =
-        'SELECT id, kind, modified, duration FROM photo WHERE $shown AND $where '
+        'SELECT id, kind, modified, duration, motion FROM photo WHERE $shown AND $where '
         // The last deleted photo comes first (ALB-8).
         'ORDER BY ${isBin ? 'expires DESC, id DESC' : _orderBy(order)}';
     // Packed on the database's isolate, so that a large collection does not hold up the UI.
     final columns = await _db.readLock((tx) => tx.computeWithDatabase(_pack(sql, parameters)));
-    return PhotoList(ids: columns.$1, kinds: columns.$2, modified: columns.$3, durations: columns.$4);
+    return PhotoList(
+      ids: columns.$1,
+      kinds: columns.$2,
+      modified: columns.$3,
+      durations: columns.$4,
+      motions: columns.$5,
+    );
   }
 
-  static Future<(Int64List, Uint8List, Int64List, Int64List)> Function(CommonDatabase) _pack(
+  static Future<(Int64List, Uint8List, Int64List, Int64List, Uint8List)> Function(CommonDatabase) _pack(
     String sql,
     List<Object?> parameters,
   ) => (db) async {
@@ -136,6 +144,7 @@ class LibraryRepository implements PhotoRepository {
       Uint8List.fromList([for (final row in rows) number(row, 1)]),
       Int64List.fromList([for (final row in rows) number(row, 2)]),
       Int64List.fromList([for (final row in rows) number(row, 3)]),
+      Uint8List.fromList([for (final row in rows) number(row, 4)]),
     );
   };
 
@@ -1315,6 +1324,31 @@ class LibraryRepository implements PhotoRepository {
     (photo) async =>
         const {'image/gif', 'image/webp'}.contains(photo.mimeType) ? await _index.animation(photo.uri) : null,
   );
+
+  @override
+  Future<int> countVideos(List<PhotoId> ids) async {
+    final row = await _db.get(
+      'SELECT count(*) AS videos FROM photo '
+      'WHERE kind = ${PhotoKind.video.index} AND id IN (SELECT value FROM json_each(?))',
+      [_idList(ids)],
+    );
+    return row['videos'] as int;
+  }
+
+  @override
+  Future<MotionClip?> motionClip(PhotoId id) async {
+    final row = await _db.getOptional('SELECT volume, path FROM photo WHERE id = ?', [id.value]);
+    if (row == null) throw const PhotoUnavailable('not in the library');
+    final root = (await _index.volumes())[row['volume']];
+    if (root == null) throw const PhotoUnavailable('its storage is not there');
+    try {
+      return await _findClip(p.posix.join(root, row['path'] as String));
+    } on FormatException catch (e) {
+      throw PhotoUnavailable(e.message);
+    } on FileSystemException catch (e) {
+      throw PhotoUnavailable(e.osError?.message ?? e.message);
+    }
+  }
 
   @override
   Future<PhotoDetails?> details(PhotoId id) async {

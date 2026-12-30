@@ -7,6 +7,7 @@ import 'package:photo_core/src/labels/tagging_rules.dart';
 import 'package:photo_core/src/library_options.dart';
 import 'package:photo_core/src/map/map_camera.dart';
 import 'package:photo_core/src/metadata/metadata_change.dart';
+import 'package:photo_core/src/metadata/motion_clip.dart';
 import 'package:photo_core/src/photo.dart';
 import 'package:photo_core/src/photo_details.dart';
 import 'package:photo_core/src/photo_filter.dart';
@@ -159,6 +160,14 @@ abstract interface class PhotoRepository {
 
   /// The content of the file if it can be an animation, otherwise `null` (`VIE-5`).
   Future<Uint8List?> animation(PhotoId id);
+
+  /// How many of [ids] are videos, also in the recycle bin.
+  Future<int> countVideos(List<PhotoId> ids);
+
+  /// Where the clip of the photo [id] lies in its file, `null` if there is none (`VIE-35`).
+  ///
+  /// Throws [PhotoUnavailable] if the file cannot be read.
+  Future<MotionClip?> motionClip(PhotoId id);
 
   /// What the details show, `null` if the photo is not in the library.
   Future<PhotoDetails?> details(PhotoId id);

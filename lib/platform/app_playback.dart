@@ -10,19 +10,31 @@ const _channel = MethodChannel('simplyphoto/video');
 /// The opened videos by their number.
 final _opened = <int, _AppPlayback>{};
 
-/// Opens [video] with the players of the app, for what the player of the system cannot play: MPEG-1 and AVI. Returns
-/// `null` if it is neither.
+/// Opens [video] with the players of the app, for what the player of the system cannot play: MPEG-1, AVI and a [clip]
+/// inside a photo. Returns `null` if it is none of them.
 ///
 /// Throws a [PlatformException] if the file cannot be read or played.
-Future<VideoPlayback?> openAppVideo(PhotoAddress video) async {
-  final answer = await _channel.invokeMapMethod<String, Object?>('open', video.uri);
-  if (answer == null) return null;
-  if (answer case {'id': final int id, 'length': final int length, 'aspect': final double aspect}) {
+Future<VideoPlayback?> openAppVideo(PhotoAddress video, {MotionClip? clip}) async {
+  final answer = await _channel.invokeMapMethod<String, Object?>('open', {
+    'uri': video.uri,
+    if (clip != null) ...{'offset': clip.offset, 'length': clip.length},
+  });
+  if (answer == null) {
+    if (clip != null) throw const FormatException('The clip was not opened');
+    return null;
+  }
+  if (answer case {
+    'id': final int id,
+    'length': final int length,
+    'aspect': final double aspect,
+    'turns': final int turns,
+  }) {
     _channel.setMethodCallHandler(_onCall);
     return _opened[id] = _AppPlayback(
       id,
       length: Duration(milliseconds: length),
       aspect: aspect,
+      turns: turns,
     );
   }
   throw const FormatException('Unexpected values of a video');
@@ -48,9 +60,12 @@ Future<void> _onCall(MethodCall call) async {
 }
 
 class _AppPlayback extends ChangeNotifier implements VideoPlayback {
-  _AppPlayback(this._id, {required this.length, required this.aspect});
+  _AppPlayback(this._id, {required this.length, required this.aspect, required this._turns});
 
   final int _id;
+
+  /// Quarter turns clockwise that the picture still needs.
+  final int _turns;
 
   @override
   final Duration length;
@@ -83,7 +98,10 @@ class _AppPlayback extends ChangeNotifier implements VideoPlayback {
   }
 
   @override
-  Widget buildPicture() => Texture(textureId: _id);
+  Widget buildPicture() {
+    final picture = Texture(textureId: _id);
+    return _turns == 0 ? picture : RotatedBox(quarterTurns: _turns, child: picture);
+  }
 
   Future<void> _call(String method) => _channel.invokeMethod(method, {'id': _id});
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/gallery/gallery_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
+import 'package:simplyphoto/shared/motion_badge.dart';
 import 'package:simplyphoto/shared/photo_hero.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
@@ -235,6 +236,8 @@ class _PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMix
                       side: grid.cell,
                       description: list[index].kind == PhotoKind.video
                           ? texts.videoNumber(index + 1, list.length)
+                          : list[index].isMotion
+                          ? '${texts.photoNumber(index + 1, list.length)}, ${texts.motionPhoto}'
                           : texts.photoNumber(index + 1, list.length),
                     ),
                   ),
@@ -312,6 +315,8 @@ class _Cell extends StatelessWidget {
                   ),
                   if (entry.kind == PhotoKind.video)
                     PositionedDirectional(top: 6, end: 6, child: VideoBadge(duration: isSmall ? null : entry.duration)),
+                  if (entry.isMotion)
+                    PositionedDirectional(top: 6, end: 6, child: MotionBadge(size: isSmall ? 12 : 16)),
                   if (time != null) PositionedDirectional(start: 4, bottom: 4, child: _TimeLeft(time)),
                   if (isSelected) SelectedMark(isSmall: isSmall),
                 ],

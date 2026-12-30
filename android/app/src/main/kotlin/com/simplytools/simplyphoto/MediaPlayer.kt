@@ -12,9 +12,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import io.flutter.view.TextureRegistry.SurfaceProducer
 import java.io.IOException
 
@@ -22,21 +21,21 @@ import java.io.IOException
 private const val REPORT_STEP = 100L
 
 /**
- * Plays an AVI file on [producer], with the decoders of the phone. Lives on the main thread. [onOpen] is called once,
+ * Plays the video [uri] on [producer], with the decoders of the phone. [sources] says how the file is read. Lives on the
+ * main thread. [onOpen] is called once,
  * with the player when it is ready or with the reason why it cannot be. [report] is called from then on.
  */
 @OptIn(UnstableApi::class)
-class AviPlayer(
+class MediaPlayer(
     context: Context,
     uri: Uri,
+    sources: MediaSource.Factory,
     private val producer: SurfaceProducer,
-    private val onOpen: (Result<AviPlayer>) -> Unit,
+    private val onOpen: (Result<MediaPlayer>) -> Unit,
     private val report: (PlayerState) -> Unit,
 ) : VideoPlayer, Player.Listener, SurfaceProducer.Callback {
     private val main = Handler(Looper.getMainLooper())
-    private val player =
-        ExoPlayer.Builder(context, ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), aviExtractors))
-            .build()
+    private val player = ExoPlayer.Builder(context, sources).build()
     private var isOpen = false
     private var isClosed = false
     private val ticker = object : Runnable {
@@ -51,6 +50,10 @@ class AviPlayer(
 
     /** Width divided by height as it is meant to be seen. */
     var aspect = 1.0
+        private set
+
+    /** Quarter turns clockwise that Flutter has to make, as phones store upright videos lying on their side. */
+    var turns = 0
         private set
 
     init {
@@ -74,6 +77,8 @@ class AviPlayer(
                 return onOpen(Result.failure(IOException("The video has no picture")))
             }
             aspect = format.width * format.pixelWidthHeightRatio.toDouble() / format.height
+            if (format.rotationDegrees % 180 != 0) aspect = 1 / aspect
+            if (!producer.handlesCropAndRotation()) turns = format.rotationDegrees / 90
             onOpen(Result.success(this))
         } else if (state == Player.STATE_ENDED && isOpen) {
             player.pause()
@@ -83,7 +88,7 @@ class AviPlayer(
 
     override fun onPlayerError(error: PlaybackException) {
         if (isClosed) return
-        Log.w("AviPlayer", "The video broke off", error)
+        Log.w("MediaPlayer", "The video broke off", error)
         main.removeCallbacks(ticker)
         if (isOpen) return tell(hasFailed = true)
         isOpen = true

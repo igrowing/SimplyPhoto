@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:photo_core/photo_core.dart';
+import 'package:simplyphoto/features/viewer/motion_controller.dart';
 import 'package:simplyphoto/features/viewer/video_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
@@ -24,6 +25,32 @@ class VideoPicture extends StatelessWidget {
     builder: (context, _) {
       final playback = controller.video == id ? controller.playback : null;
       return playback == null ? const SizedBox.shrink() : playback.buildPicture();
+    },
+  );
+}
+
+/// The clip over the photo it belongs to. It fills the place of the photo, also if its shape is a little different.
+class MotionPicture extends StatelessWidget {
+  /// Creates the picture of [id].
+  const MotionPicture({required this.controller, required this.id, super.key});
+
+  /// Plays the clip.
+  final MotionController controller;
+
+  /// The photo of this page.
+  final PhotoId id;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) {
+      final playback = controller.photo == id ? controller.playback : null;
+      if (playback == null) return const SizedBox.shrink();
+      return FittedBox(
+        fit: BoxFit.cover,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(width: 1000 * playback.aspect, height: 1000, child: playback.buildPicture()),
+      );
     },
   );
 }

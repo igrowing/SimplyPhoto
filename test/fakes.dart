@@ -290,6 +290,21 @@ class FakePhotos implements PhotoRepository {
   @override
   Future<Uint8List?> animation(PhotoId id) async => animated.contains(id.value) ? _twoFrames : null;
 
+  /// Photos with a clip inside.
+  Set<int> motions = {};
+
+  /// What [motionClip] finds.
+  MotionClip? clip = const MotionClip(offset: 100, length: 50);
+
+  @override
+  Future<int> countVideos(List<PhotoId> ids) async => ids.where((id) => videos.contains(id.value)).length;
+
+  @override
+  Future<MotionClip?> motionClip(PhotoId id) async => finding ?? clip;
+
+  /// Answers later instead of [clip].
+  Future<MotionClip?>? finding;
+
   /// Photos that are animated GIFs.
   Set<int> animated = {};
 
@@ -870,6 +885,7 @@ class FakePhotos implements PhotoRepository {
       kinds: Uint8List.fromList([for (final id in ids) videos.contains(id) ? 1 : 0]),
       modified: Int64List(ids.length),
       durations: Int64List(ids.length)..fillRange(0, ids.length > 1 ? 1 : 0, 65000),
+      motions: Uint8List.fromList([for (final id in ids) motions.contains(id) ? 1 : 0]),
     );
   }
 
@@ -1582,6 +1598,7 @@ class FakeVideo extends ChangeNotifier implements VideoPlayback {
   Future<void> seek(Duration position) async {
     this.position = position;
     notifyListeners();
+    isEnded = false;
   }
 
   @override

@@ -16,6 +16,7 @@ import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/motion_badge.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
@@ -33,6 +34,7 @@ void main() {
   late FakeVideo video;
   late bool isPlayable;
   final shown = <int>[];
+  final clips = <MotionClip?>[];
 
   setUp(() async {
     // Photos have the same numbers in every test.
@@ -49,10 +51,13 @@ void main() {
     video = FakeVideo();
     isPlayable = true;
     shown.clear();
+    clips.clear();
   });
 
-  Future<VideoPlayback> openVideo(PhotoAddress address) async =>
-      isPlayable ? video : throw PlatformException(code: 'VideoError');
+  Future<VideoPlayback> openVideo(PhotoAddress address, {MotionClip? clip}) async {
+    clips.add(clip);
+    return isPlayable ? video : throw PlatformException(code: 'VideoError');
+  }
 
   Future<void> open(
     WidgetTester tester, {
@@ -461,6 +466,125 @@ void main() {
     }
     expect(shown.take(9), [2, 3, 4, 5, 1, 2, 3, 4, 5]);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  group('9.7 motion photos', () {
+    final moving = find.byKey(const ValueKey('moving picture'));
+    const middle = Offset(200, 420);
+
+    setUp(
+      () => photos
+        ..videos = {3}
+        ..motions = {1, 2},
+    );
+
+    double badge(WidgetTester tester) => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(of: find.byType(MotionBadge), matching: find.byType(AnimatedOpacity)).first,
+        )
+        .opacity;
+
+    testWidgets('VIE-31 the badge comes and goes with the toolbar, and only on a motion photo', (tester) async {
+      await open(tester, index: 1);
+      expect(badge(tester), 1);
+      await tester.tapAt(middle);
+      await settle(tester);
+      expect(badge(tester), 0);
+      await tester.tapAt(middle);
+      await settle(tester);
+      await drag(tester, const Offset(-250, 0));
+      expect(shown, [2, 3]);
+      expect(badge(tester), 0);
+    });
+
+    testWidgets('VIE-32 holding plays the clip again and again, letting go shows the photo', (tester) async {
+      await open(tester);
+      final finger = await tester.startGesture(middle);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(moving, findsOneWidget);
+      expect(clips, [photos.clip]);
+      expect(video.calls, ['play']);
+      video.end();
+      await tester.pump();
+      expect(video.calls, ['play', 'play']);
+      expect(moving, findsOneWidget);
+      await finger.up();
+      await settle(tester);
+      expect(moving, findsNothing);
+      expect(video.calls.last, 'close');
+      expect(isToolbarShown(tester), isTrue, reason: 'it was no tap');
+    });
+
+    testWidgets('VIE-32 it plays while zoomed, and a second finger ends it', (tester) async {
+      await open(tester);
+      await twoFingers(tester, from: 100, to: 250);
+      await settle(tester);
+      final finger = await tester.startGesture(middle);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(moving, findsOneWidget);
+      final second = await tester.startGesture(const Offset(100, 300), pointer: 9);
+      await tester.pump();
+      expect(moving, findsNothing);
+      await second.up();
+      await finger.up();
+      await settle(tester);
+    });
+
+    testWidgets('VIE-32 a finger that moves first is a swipe, and one that leaves early plays nothing', (tester) async {
+      await open(tester);
+      await drag(tester, const Offset(-250, 0));
+      expect(shown, [1, 2]);
+      expect(clips, isEmpty);
+      final opening = Completer<MotionClip?>();
+      photos.finding = opening.future;
+      final finger = await tester.startGesture(middle);
+      await tester.pump(const Duration(milliseconds: 600));
+      await finger.up();
+      opening.complete(photos.clip);
+      await settle(tester);
+      expect(clips, isEmpty);
+      expect(moving, findsNothing);
+    });
+
+    testWidgets('VIE-33 "Play motion" plays the clip once, and is there only for a motion photo', (tester) async {
+      await open(tester, index: 1);
+      await tester.tap(find.text('More'));
+      await settle(tester);
+      await tester.tap(find.text('Play motion'));
+      await settle(tester);
+      expect(moving, findsOneWidget);
+      video.end();
+      await settle(tester);
+      expect(moving, findsNothing);
+      expect(video.calls, ['play', 'close']);
+      await drag(tester, const Offset(-250, 0));
+      await tester.tap(find.text('More'));
+      await settle(tester);
+      expect(find.text('Play motion'), findsNothing);
+    });
+
+    testWidgets('VIE-34 it stands still in a slideshow, where a touch only stops the slideshow', (tester) async {
+      await open(tester, isSlideshow: true);
+      final finger = await tester.startGesture(middle);
+      await tester.pump(const Duration(milliseconds: 700));
+      await finger.up();
+      await settle(tester);
+      expect(clips, isEmpty);
+    });
+
+    testWidgets('VIE-35 a clip that cannot be played is told, and the photo stays', (tester) async {
+      isPlayable = false;
+      await open(tester);
+      final finger = await tester.startGesture(middle);
+      await tester.pump(const Duration(milliseconds: 600));
+      await finger.up();
+      await settle(tester);
+      expect(find.text('This clip cannot be played.'), findsOneWidget);
+      expect(moving, findsNothing);
+      expect(shown, [1]);
+    });
   });
 
   group('VIE-36 pan and zoom', () {

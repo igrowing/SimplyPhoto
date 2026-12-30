@@ -6,6 +6,9 @@ const _dc = 'http://purl.org/dc/elements/1.1/';
 const _exif = 'http://ns.adobe.com/exif/1.0/';
 const _photoshop = 'http://ns.adobe.com/photoshop/1.0/';
 const _xmp = 'http://ns.adobe.com/xap/1.0/';
+const _camera = 'http://ns.google.com/photos/1.0/camera/';
+const _container = 'http://ns.google.com/photos/1.0/container/';
+const _item = 'http://ns.google.com/photos/1.0/container/item/';
 const _rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 
 /// Reads the XMP packet [text] (`requirements.md`, 26.2).
@@ -79,6 +82,33 @@ class XmpPacket {
       rating: rating != null && rating >= 0 && rating <= 5 ? rating : null,
       tags: _tags,
     );
+  }
+
+  /// What the packet says about a clip in the file: whether there is one, `null` if it does not say, and how far before
+  /// the end of the file it may begin.
+  ({bool? isMotion, List<int> distances}) get motion {
+    final said = _value(_camera, 'MotionPhoto');
+    final distances = <int>[];
+    var isClip = false;
+    var distance = 0;
+    // The items lie in the file in this order, and the first one is the photo itself.
+    for (final item in _document.descendantElements.where(
+      (e) => e.name.local == 'Item' && e.name.namespaceUri == _container,
+    )) {
+      String? value(String name) =>
+          item.getAttribute(name, namespaceUri: _item) ??
+          item.descendantElements
+              .where((e) => e.name.local == name && e.name.namespaceUri == _item)
+              .firstOrNull
+              ?.innerText;
+      isClip = isClip || value('Semantic')?.trim() == 'MotionPhoto';
+      if (isClip) distance += int.tryParse(value('Length')?.trim() ?? '') ?? 0;
+    }
+    if (distance > 0) distances.add(distance);
+    // Before there was a common format.
+    final old = int.tryParse(_value(_camera, 'MicroVideoOffset') ?? '') ?? 0;
+    if (old > 0) distances.add(old);
+    return (isMotion: said == null ? null : said == '1', distances: distances);
   }
 
   String? _value(String namespace, String name) {

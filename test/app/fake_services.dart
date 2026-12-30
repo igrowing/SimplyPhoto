@@ -36,7 +36,7 @@ Future<AppServices> fakeServices(
     updateLibrary: () async {},
     appSettings: settings,
     actions: actions ?? FakeActions(),
-    openVideo: (_) async => FakeVideo(),
+    openVideo: (_, {clip}) async => FakeVideo(),
     stars: PhotoStars(photos),
     tasks: TaskQueue(notice),
     notice: notice,

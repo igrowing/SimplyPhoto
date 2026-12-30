@@ -30,6 +30,7 @@ export 'package:photo_core/src/metadata/metadata_change.dart';
 export 'package:photo_core/src/metadata/metadata_reader.dart'
     show PhotoFormat, photoFormatOf, readCameraData, readMetadata;
 export 'package:photo_core/src/metadata/metadata_writer.dart';
+export 'package:photo_core/src/metadata/motion_clip.dart';
 export 'package:photo_core/src/metadata/photo_metadata.dart';
 export 'package:photo_core/src/photo.dart';
 export 'package:photo_core/src/photo_details.dart';

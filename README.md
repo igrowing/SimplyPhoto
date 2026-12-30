@@ -44,6 +44,7 @@ edit them.
   years with fast scroll.
 - 🗺️ **Your trips on a map.** Every pin tells how many memories wait there. Look up towns worldwide, even offline.
 - 🎬 **Photos, videos and slideshows** on the whole screen, in light or dark, on phones and tablets.
+- ✨ **Motion photos** of Google and Samsung phones come alive while you hold them.
 - 📼 **Old videos too.** AVI and MPEG-1 films from old cameras play with sound, without another app.
 - 📊 **All the details** for the curious: camera, exposure, place and a live histogram.
 - 🌄 **Wallpaper and screen saver** from your own photos.
@@ -70,6 +71,7 @@ edit them.
 | **Look at a photo** | Tap it. Swipe sideways ↔️ for the next one, down ⬇️ for details. Swipe up ⬆️ to close the details, and once more to leave, or tap ⬅️. Double-tap 👆👆 to zoom, **twist two fingers 🔄 to turn** |
 | **Play a video** | Tap ▶️. Tap the picture to pause, and again to go on. While paused you can move the position bar, change the speed (up to 3x), jump 10 seconds back or forward, or close the video |
 | **Play a video faster for a moment** | Hold your finger on the playing video |
+| **See a motion photo move** | Photos with the sign of a circle in dots hold a short clip. Open one and hold your finger on it, or choose ⋮ *More* > *Play motion* |
 | **Change the volume** | Swipe ⬆️ or ⬇️ on the playing video |
 | **Go on with a video later** | Just play it again: it starts where you stopped |
 | **Start a slideshow** | Tap ▶️ *Slideshow*. On the *Albums* tab select one or more albums and choose ⋮ *More* > ▶️ *Slideshow*. Any touch stops it. How long each photo stays, and whether it moves slowly (*Pan and zoom*), is in the *Settings* |

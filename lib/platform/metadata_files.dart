@@ -8,13 +8,16 @@ import 'package:photo_core/photo_core.dart';
 
 /// Metadata of one file, or why there is none.
 sealed class MetadataResult {
-  const MetadataResult();
+  const MetadataResult({this.hasClip = false});
+
+  /// Whether the file is a motion photo (VIE-35).
+  final bool hasClip;
 }
 
 /// The file was read.
 final class MetadataFound extends MetadataResult {
   /// Creates the result.
-  const MetadataFound(this.metadata);
+  const MetadataFound(this.metadata, {super.hasClip});
 
   /// `null` if the app cannot read metadata of this format.
   final PhotoMetadata? metadata;
@@ -23,7 +26,7 @@ final class MetadataFound extends MetadataResult {
 /// The content of the file is damaged.
 final class MetadataDamaged extends MetadataResult {
   /// Creates the result.
-  const MetadataDamaged(this.reason);
+  const MetadataDamaged(this.reason, {super.hasClip});
 
   /// Technical reason. Holds no path.
   final String reason;
@@ -49,6 +52,18 @@ Future<CameraData> readCameraDataFile(String path) => Isolate.run(() {
   final file = File(path).openSync();
   try {
     return readCameraData(_FileByteSource(file));
+  } finally {
+    file.closeSync();
+  }
+});
+
+/// Finds the clip in the motion photo [path], away from the UI isolate.
+///
+/// Throws a [FormatException] if the file is damaged and a [FileSystemException] if it cannot be read.
+Future<MotionClip?> findMotionClipFile(String path) => Isolate.run(() {
+  final file = File(path).openSync();
+  try {
+    return findMotionClip(_FileByteSource(file));
   } finally {
     file.closeSync();
   }
@@ -217,10 +232,22 @@ MetadataResult _read(String path) {
   } on FileSystemException catch (e) {
     return MetadataUnreadable(e.osError?.message ?? e.message);
   }
+  final source = _FileByteSource(file);
+  bool hasClip() {
+    try {
+      return findMotionClip(source) != null;
+    } on FormatException {
+      // The metadata is damaged too, which is told there, or the photo names a clip that is cut off.
+      return false;
+    }
+  }
+
   try {
-    return MetadataFound(readMetadata(_FileByteSource(file)));
-  } on FormatException catch (e) {
-    return MetadataDamaged(e.message);
+    try {
+      return MetadataFound(readMetadata(source), hasClip: hasClip());
+    } on FormatException catch (e) {
+      return MetadataDamaged(e.message, hasClip: hasClip());
+    }
   } on FileSystemException catch (e) {
     return MetadataUnreadable(e.osError?.message ?? e.message);
   } finally {

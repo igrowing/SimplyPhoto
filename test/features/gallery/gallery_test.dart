@@ -8,6 +8,7 @@ import 'package:simplyphoto/features/gallery/gallery_view.dart';
 import 'package:simplyphoto/features/gallery/photo_grid.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
+import 'package:simplyphoto/shared/motion_badge.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
 import 'package:simplyphoto/shared/photo_toolbar.dart';
@@ -599,6 +600,13 @@ void main() {
       await tester.pumpAndSettle();
       expect((commands.calls.last, controller.isSelecting), (call, false));
     }
+  });
+
+  testWidgets('VIE-31 a motion photo has a badge of its own and says so', (tester) async {
+    photos.motions = {2};
+    await open(tester);
+    expect(find.byType(MotionBadge), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Photo 2 of .*, motion photo')), findsOneWidget);
   });
 
   testWidgets('ALB-8 the recycle bin shows the days left and has its own commands only', (tester) async {

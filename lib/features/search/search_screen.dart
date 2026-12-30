@@ -7,6 +7,7 @@ import 'package:simplyphoto/features/search/photo_search_controller.dart';
 import 'package:simplyphoto/l10n/app_localizations.dart';
 import 'package:simplyphoto/shared/history_field.dart';
 import 'package:simplyphoto/shared/input_histories.dart';
+import 'package:simplyphoto/shared/motion_badge.dart';
 import 'package:simplyphoto/shared/photo_hero.dart';
 import 'package:simplyphoto/shared/photo_preview.dart';
 import 'package:simplyphoto/shared/video_badge.dart';
@@ -284,6 +285,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 button: true,
                 label: isVideo
                     ? texts.videoNumber(index + 1, found.length)
+                    : entry.isMotion
+                    ? '${texts.photoNumber(index + 1, found.length)}, ${texts.motionPhoto}'
                     : texts.photoNumber(index + 1, found.length),
                 child: GestureDetector(
                   onTap: () => _openPhoto(index),
@@ -298,6 +301,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         child: PhotoPreview(photos: widget.photos, entry: entry, side: side),
                       ),
                       if (isVideo) PositionedDirectional(top: 4, end: 4, child: VideoBadge(duration: entry.duration)),
+                      if (entry.isMotion) const PositionedDirectional(top: 4, end: 4, child: MotionBadge()),
                     ],
                   ),
                 ),

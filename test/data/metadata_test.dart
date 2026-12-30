@@ -120,10 +120,88 @@ void main() {
     expect(await photos.stoppedAt(const PhotoId(-1)), isNull);
   });
 
+  /// A JPEG that holds a small clip, as an older phone stores it.
+  Uint8List motionJpeg() {
+    List<int> box(String type, int size) => [0, 0, 0, size + 8, ...latin1.encode(type), ...List.filled(size, 1)];
+    final clip = [...box('ftyp', 8), ...box('moov', 20), ...box('mdat', 50)];
+    final xmp = utf8.encode(
+      'http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+      '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description '
+      'xmlns:c="http://ns.google.com/photos/1.0/camera/" c:MicroVideoOffset="${clip.length}"/></rdf:RDF></x:xmpmeta>',
+    );
+    final head = [0xFF, 0xD8, 0xFF, 0xE1, xmp.length + 2 >> 8, xmp.length + 2 & 0xFF, ...xmp];
+    return Uint8List.fromList([...head, ..._jpeg.sublist(2), ...clip]);
+  }
+
+  Future<Map<String, bool>> motions() async {
+    final list = await photos.photos(const CameraPhotos(), SortOrder.initial);
+    return {for (var i = 0; i < list.length; i++) (await photos.details(list[i].id))?.name ?? '?': list[i].isMotion};
+  }
+
+  test('VIE-31 VIE-35 motion photos are known, also as a copy, after an edit, and until the clip is gone', () async {
+    await addFiles({'a.jpg': motionJpeg(), 'b.jpg': _jpeg});
+    expect(await motions(), {'a.jpg': true, 'b.jpg': false});
+    final id = await idOf('a.jpg');
+    final before = await photos.motionClip(id);
+    expect(before, isNotNull);
+    expect((await photos.changeMetadata([id], const MetadataChange(title: TextChange('Longer than before')))).done, 1);
+    fillIndex();
+    await updater.update();
+    expect(await motions(), {'a.jpg': true, 'b.jpg': false});
+    final after = await photos.motionClip(id);
+    expect(after?.length, before?.length);
+    expect(after?.offset, greaterThan(before?.offset ?? 0));
+    await addFiles({'a.jpg': _jpeg});
+    expect(await motions(), {'a.jpg': false, 'b.jpg': false});
+    expect(await photos.motionClip(id), isNull);
+    await file('a.jpg').delete();
+    await expectLater(photos.motionClip(id), throwsA(isA<PhotoUnavailable>()));
+  });
+
+  /// Takes away what version 13 added.
+  void removeVersion13(sqlite.Database db) => db
+    ..execute('ALTER TABLE photo DROP COLUMN motion')
+    ..execute('DELETE FROM _migrations WHERE id = 13');
+
+  test('VIE-35 photos of 0.5.21 are read again, as they may hold a clip', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path);
+    removeVersion13(old);
+    for (final (i, (name, type, kind)) in const [
+      ('a.jpg', 'image/jpeg', 0),
+      ('b.heic', 'image/heic', 0),
+      ('c.png', 'image/png', 0),
+      ('d.mp4', 'video/mp4', 1),
+    ].indexed) {
+      old.execute(
+        'INSERT INTO photo (media_id, volume, path, folder, kind, mime_type, modified, seen, metadata_read, title) '
+        "VALUES (?, 'primary', ?, 'DCIM', ?, ?, 5, 1, 1, 'kept')",
+        [i + 1, 'DCIM/$name', kind, type],
+      );
+    }
+    old.close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final rows = await upgraded.getAll('SELECT metadata_read, motion, title FROM photo ORDER BY path');
+    expect(
+      [for (final row in rows) row.values],
+      [
+        [0, 0, 'kept'],
+        [0, 0, 'kept'],
+        [1, 0, 'kept'],
+        [1, 0, 'kept'],
+      ],
+    );
+    await upgraded.close();
+  });
+
   /// Takes away what version 12 added.
-  void removeVersion12(sqlite.Database db) => db
-    ..execute('ALTER TABLE photo DROP COLUMN stopped_at')
-    ..execute('DELETE FROM _migrations WHERE id = 12');
+  void removeVersion12(sqlite.Database db) {
+    removeVersion13(db);
+    db
+      ..execute('ALTER TABLE photo DROP COLUMN stopped_at')
+      ..execute('DELETE FROM _migrations WHERE id = 12');
+  }
 
   test('VID-13 videos of 0.5.18 stay, and begin at their beginning', () async {
     final path = p.join(folder.path, 'old.db');
@@ -381,7 +459,8 @@ void main() {
     final row = await upgraded.get('SELECT * FROM photo');
     expect(
       (row['title'], row['marks'], row['metadata_read'], row['origin'], row['expires']),
-      ('Rome', 1, 1, null, null),
+      // Read again, as it may be a motion photo (VIE-35).
+      ('Rome', 1, 0, null, null),
     );
     expect((await upgraded.getAll('SELECT key FROM setting')).map((row) => row['key']), ['sort']);
     await upgraded.close();

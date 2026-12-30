@@ -224,4 +224,15 @@ final _migrations = SqliteMigrations()
       // stopped_at: where a video goes on, in milliseconds, NULL for its beginning.
       await tx.execute('ALTER TABLE photo ADD COLUMN stopped_at INTEGER');
     }),
+  )
+  ..add(
+    SqliteMigration(13, (tx) async {
+      // motion: 1 if a clip is inside the photo.
+      await tx.execute('ALTER TABLE photo ADD COLUMN motion INTEGER NOT NULL DEFAULT 0');
+      // Nobody looked for clips before, so photos that may have one are read again.
+      await tx.execute(
+        'UPDATE photo SET metadata_read = 0 '
+        "WHERE kind = 0 AND (mime_type IS NULL OR mime_type IN ('image/jpeg', 'image/jpg', 'image/heic', 'image/heif'))",
+      );
+    }),
   );

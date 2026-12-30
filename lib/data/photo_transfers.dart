@@ -44,7 +44,7 @@ class PhotoTransfers {
   static const _copied =
       'kind, mime_type, size, width, height, duration, modified, index_taken, taken, latitude, longitude, rating, '
       'metadata_read, seen, title, description, known, taken_entered, marks, town, address, '
-      'labels, label_state, face_state';
+      'labels, label_state, face_state, motion';
 
   final SqliteDatabase _db;
   final RecycleBin _bin;

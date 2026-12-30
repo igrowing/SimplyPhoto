@@ -18,7 +18,13 @@ enum PhotoKind {
 /// What a gallery needs to know about one photo.
 class PhotoEntry {
   /// Creates an entry.
-  const PhotoEntry({required this.id, required this.kind, required this.modified, required this.duration});
+  const PhotoEntry({
+    required this.id,
+    required this.kind,
+    required this.modified,
+    required this.duration,
+    this.isMotion = false,
+  });
 
   /// Identity of the photo.
   final PhotoId id;
@@ -31,13 +37,22 @@ class PhotoEntry {
 
   /// Length of a video, `null` if unknown or an image.
   final Duration? duration;
+
+  /// Whether a clip is inside the photo (`VIE-31`).
+  final bool isMotion;
 }
 
 /// The photos of a gallery in the order shown. Compact, as it may hold tens of thousands.
 class PhotoList {
-  /// Creates a list from columns of equal length. A duration of 0 means unknown.
-  PhotoList({required this.ids, required this.kinds, required this.modified, required this.durations}) {
-    if (kinds.length != ids.length || modified.length != ids.length || durations.length != ids.length) {
+  /// Creates a list from columns of equal length. A duration of 0 means unknown. Without [motions] no photo has a clip.
+  PhotoList({
+    required this.ids,
+    required this.kinds,
+    required this.modified,
+    required this.durations,
+    Uint8List? motions,
+  }) : motions = motions ?? Uint8List(ids.length) {
+    if ([kinds, modified, durations, this.motions].any((column) => column.length != ids.length)) {
       throw ArgumentError('The columns must have the same length');
     }
   }
@@ -57,6 +72,9 @@ class PhotoList {
   /// Milliseconds.
   final Int64List durations;
 
+  /// 1 for photos with a clip inside.
+  final Uint8List motions;
+
   /// This list with [entry] at [at], or at the end if it is shorter.
   PhotoList withEntry(PhotoEntry entry, {required int at}) {
     final place = at.clamp(0, length);
@@ -66,6 +84,7 @@ class PhotoList {
       kinds: Uint8List.fromList(column(kinds, entry.kind.index)),
       modified: Int64List.fromList(column(modified, entry.modified)),
       durations: Int64List.fromList(column(durations, entry.duration?.inMilliseconds ?? 0)),
+      motions: Uint8List.fromList(column(motions, entry.isMotion ? 1 : 0)),
     );
   }
 
@@ -81,5 +100,6 @@ class PhotoList {
     kind: PhotoKind.values[kinds[index]],
     modified: modified[index],
     duration: durations[index] == 0 ? null : Duration(milliseconds: durations[index]),
+    isMotion: motions[index] == 1,
   );
 }

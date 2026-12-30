@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:photo_core/photo_core.dart';
 import 'package:simplyphoto/features/viewer/details_panel.dart';
+import 'package:simplyphoto/features/viewer/motion_controller.dart';
 import 'package:simplyphoto/features/viewer/photo_page.dart';
 import 'package:simplyphoto/features/viewer/twist_hint.dart';
 import 'package:simplyphoto/features/viewer/video_controller.dart';
@@ -20,6 +21,7 @@ import 'package:simplyphoto/platform/video_playback.dart';
 import 'package:simplyphoto/shared/address_lookup.dart';
 import 'package:simplyphoto/shared/app_settings.dart';
 import 'package:simplyphoto/shared/menu_sheet.dart';
+import 'package:simplyphoto/shared/motion_badge.dart';
 import 'package:simplyphoto/shared/photo_commands.dart';
 import 'package:simplyphoto/shared/photo_hero.dart';
 import 'package:simplyphoto/shared/photo_stars.dart';
@@ -145,6 +147,13 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
     onEnded: _controller.videoFinished,
     onFailed: _onVideoFailed,
   );
+  late final MotionController _motion = MotionController(
+    photos: widget.photos,
+    open: widget.openVideo,
+    onFailed: () {
+      if (mounted) _say(AppLocalizations.of(context).motionFailed);
+    },
+  );
   late final VolumeController _volume = VolumeController(widget.actions);
   late final AppLifecycleListener _lifecycle;
   late final AnimationController _animation = AnimationController(vsync: this, duration: _movement);
@@ -220,7 +229,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
     _lifecycle = AppLifecycleListener(
       onHide: () {
         _controller.stopSlideshow();
-        unawaited(_video.stop());
+        _stopPlaying();
       },
     );
     unawaited(_controller.start());
@@ -255,6 +264,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
     _video
       ..removeListener(_onVideo)
       ..dispose();
+    _motion.dispose();
     _volume.dispose();
     _animation.dispose();
     _slider.dispose();
@@ -282,7 +292,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
       _hideHint();
       _view.value = const PhotoView();
       _lift.value = 0;
-      unawaited(_video.stop());
+      _stopPlaying();
       // A slideshow or a button turned the page, not a finger.
       if (!_isTurning && step.abs() == 1 && _size.width > 0) {
         final from = step * _direction * (_size.width + _pageGap);
@@ -309,6 +319,11 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
       _updateSystemBars();
     }
     _updateScreenOn();
+  }
+
+  void _stopPlaying() {
+    unawaited(_video.stop());
+    unawaited(_motion.stop());
   }
 
   void _onVideo() => _updateScreenOn();
@@ -503,7 +518,10 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
       _swallowsTap = false;
     }
     _pointers.add(event.pointer);
-    if (_pointers.length > 1) _hadTwoFingers = true;
+    if (_pointers.length > 1) {
+      _hadTwoFingers = true;
+      unawaited(_motion.stop());
+    }
     _hideHint();
     if (_controller.isSlideshow) {
       // Any touch stops it (VIE-21), and does nothing else.
@@ -515,6 +533,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
   void _onPointerUp(PointerEvent event) {
     _pointers.remove(event.pointer);
     _upTime = event.timeStamp;
+    _motion.release();
     if (_pointers.isEmpty) _waitForHint();
   }
 
@@ -642,6 +661,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
 
   void _onTap() {
     if (_swallowsTap) return;
+    if (_motion.photo != null) return unawaited(_motion.stop());
     final current = _controller.current;
     if (current != null && _video.video == current.id && _video.toggle()) return _controller.hideToolbar();
     _controller.toggleToolbar();
@@ -650,6 +670,15 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
   void _onHold({required bool isHeld}) {
     if (isHeld && _swallowsTap) return;
     unawaited(_video.hold(isHeld: isHeld));
+  }
+
+  /// Plays the clip of the photo shown, in a loop while it is held (VIE-32), otherwise once (VIE-33).
+  void _playMotion({required bool isHeld}) {
+    final current = _controller.current;
+    if (current == null || !current.isMotion) return;
+    // The finger that stopped a slideshow does nothing else, and with two fingers it is a pinch.
+    if (isHeld && (_swallowsTap || _pointers.length != 1)) return;
+    unawaited(_motion.play(current.id, isHeld: isHeld));
   }
 
   void _onDoubleTap() {
@@ -671,7 +700,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
   void _command(Future<bool> Function(BuildContext context, List<PhotoId> ids) command) {
     final current = _controller.current;
     if (current == null) return;
-    unawaited(_video.stop());
+    _stopPlaying();
     unawaited(command(context, [current.id]));
   }
 
@@ -695,7 +724,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
     final current = _controller.current;
     if (current == null) return;
     final texts = AppLocalizations.of(context);
-    unawaited(_video.stop());
+    _stopPlaying();
     try {
       await action(await widget.photos.address(current.id));
     } on Exception catch (e, s) {
@@ -720,6 +749,7 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
         _menuItem(Icons.play_arrow, texts.slideshow, () => _controller.startSlideshow(isAtNext: true)),
         _detailsItem(texts),
         _menuItem(Icons.rotate_90_degrees_cw_outlined, texts.turn, () => _turnView(1), isEnabled: isImage),
+        ..._motionItems(texts),
         _menuItem(
           Icons.drive_file_rename_outline,
           texts.rename,
@@ -749,6 +779,12 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
     if (mounted) chosen?.call();
   }
 
+  /// The way to play the clip without holding (VIE-33).
+  List<Widget> _motionItems(AppLocalizations texts) => [
+    if (_controller.current?.isMotion ?? false)
+      _menuItem(Icons.motion_photos_on_outlined, texts.playMotion, () => _playMotion(isHeld: false)),
+  ];
+
   Widget _detailsItem(AppLocalizations texts) => _menuItem(
     Icons.info_outline,
     texts.details,
@@ -758,7 +794,8 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
 
   Future<void> _openPinnedMenu() {
     _controller.menuOpened();
-    return showPinnedMenu(context, onAbout: widget.onAbout, items: [_detailsItem(AppLocalizations.of(context))]);
+    final texts = AppLocalizations.of(context);
+    return showPinnedMenu(context, onAbout: widget.onAbout, items: [_detailsItem(texts), ..._motionItems(texts)]);
   }
 
   Widget _menuItem(IconData icon, String title, VoidCallback action, {bool isEnabled = true, bool isChecked = false}) =>
@@ -903,6 +940,10 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
           alignment: AlignmentDirectional.topStart,
           child: FadeTransition(opacity: route, child: _buildBack()),
         ),
+        Align(
+          alignment: AlignmentDirectional.topEnd,
+          child: FadeTransition(opacity: route, child: _buildMotionBadge()),
+        ),
         if (_isHintShown)
           TwistHint(
             onDone: () {
@@ -926,8 +967,10 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
     final texts = AppLocalizations.of(context);
     final (list, index) = (_controller.photos, _controller.index);
     final isVideo = _controller.current?.kind == PhotoKind.video;
+    final isMotion = _controller.current?.isMotion ?? false;
+    final number = isVideo ? texts.videoNumber(index + 1, list.length) : texts.photoNumber(index + 1, list.length);
     return Semantics(
-      label: isVideo ? texts.videoNumber(index + 1, list.length) : texts.photoNumber(index + 1, list.length),
+      label: isMotion ? '$number, ${texts.motionPhoto}' : number,
       image: true,
       customSemanticsActions: {
         if (_controller.canMove(1)) CustomSemanticsAction(label: texts.nextPhoto): () => _controller.move(1),
@@ -940,8 +983,12 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
           onTap: _onTap,
           onDoubleTapDown: (details) => _doubleTap = details.localPosition,
           onDoubleTap: _onDoubleTap,
-          // Only while a video plays, as a finger that rests on a photo may still become a swipe.
-          onLongPressStart: _isPlaying ? (_) => _onHold(isHeld: true) : null,
+          // Only where it does something, as a finger that rests on a photo may still become a swipe.
+          onLongPressStart: isMotion
+              ? (_) => _playMotion(isHeld: true)
+              : _isPlaying
+              ? (_) => _onHold(isHeld: true)
+              : null,
           onLongPressEnd: _isPlaying ? (_) => _onHold(isHeld: false) : null,
           onLongPressCancel: _isPlaying ? () => _onHold(isHeld: false) : null,
           child: pages,
@@ -987,15 +1034,12 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
           playedAspect: _video.video == entry.id ? _video.playback?.aspect : null,
           onAspect: (aspect) => _aspects[entry.id.value] = aspect,
           wrap: (picture) {
-            final whole = entry.kind == PhotoKind.image
-                ? picture
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      picture,
-                      VideoPicture(controller: _video, id: entry.id),
-                    ],
-                  );
+            final moving = entry.kind == PhotoKind.video
+                ? VideoPicture(controller: _video, id: entry.id)
+                : entry.isMotion
+                ? MotionPicture(controller: _motion, id: entry.id)
+                : null;
+            final whole = moving == null ? picture : Stack(fit: StackFit.expand, children: [picture, moving]);
             // The same widgets on every page, so that a page keeps its state when it becomes the current one.
             return HeroMode(
               enabled: isCurrent,
@@ -1087,6 +1131,21 @@ class _ViewerScreenState extends State<ViewerScreen> with TickerProviderStateMix
           ),
           onPressed: _close,
           icon: const Icon(Icons.arrow_back),
+        ),
+      ),
+    ),
+  );
+
+  /// In the corner opposite to the way back (VIE-31). Touches go through it to the photo.
+  Widget _buildMotionBadge() => IgnorePointer(
+    child: ExcludeSemantics(
+      child: AnimatedOpacity(
+        opacity: _controller.isToolbarShown && !_controller.isDetailsOpen && (_controller.current?.isMotion ?? false)
+            ? 1
+            : 0,
+        duration: _movement,
+        child: const SafeArea(
+          child: Padding(padding: EdgeInsets.all(12), child: MotionBadge(size: 24)),
         ),
       ),
     ),

@@ -12,8 +12,8 @@ bool playsAviOn(TargetPlatform platform) => platform != TargetPlatform.iOS;
 /// Whether this phone plays AVI videos.
 bool get playsAvi => playsAviOn(defaultTargetPlatform);
 
-/// Opens a video. Throws an [Exception] if it cannot be played (VID-6).
-typedef VideoOpener = Future<VideoPlayback> Function(PhotoAddress video);
+/// Opens a video, or the [MotionClip] inside a photo. Throws an [Exception] if it cannot be played (VID-6, VIE-35).
+typedef VideoOpener = Future<VideoPlayback> Function(PhotoAddress file, {MotionClip? clip});
 
 /// One opened video. Tells its listeners when something changes.
 abstract interface class VideoPlayback implements Listenable {
@@ -54,9 +54,10 @@ abstract interface class VideoPlayback implements Listenable {
   Future<void> close();
 }
 
-/// Opens [video] with a player of the app if it is an MPEG-1 or AVI video, otherwise with the player of the system.
-Future<VideoPlayback> openAnyVideo(PhotoAddress video) async =>
-    await openAppVideo(video) ?? await openSystemVideo(video);
+/// Opens [file] with a player of the app if it is an MPEG-1 or AVI video or if a [clip] in it is wanted, otherwise with
+/// the player of the system.
+Future<VideoPlayback> openAnyVideo(PhotoAddress file, {MotionClip? clip}) async =>
+    await openAppVideo(file, clip: clip) ?? await openSystemVideo(file);
 
 /// Opens [video] with the player of the system.
 Future<VideoPlayback> openSystemVideo(PhotoAddress video) async {

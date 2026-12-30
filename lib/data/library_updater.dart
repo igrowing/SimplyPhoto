@@ -468,7 +468,7 @@ class LibraryUpdater {
     while (!_mustStop) {
       final (modified, id) = after ?? (1 << 62, 0);
       final rows = await _db.getAll(
-        'SELECT id, volume, path, kind, index_taken, modified, known, taken_entered, $metadataColumns FROM photo '
+        'SELECT id, volume, path, kind, index_taken, modified, known, taken_entered, motion, $metadataColumns FROM photo '
         'WHERE metadata_read = 0 AND missing_since IS NULL AND (modified, id) < (?, ?) '
         'ORDER BY modified DESC, id DESC LIMIT $_metadataBatch',
         [modified, id],
@@ -486,6 +486,7 @@ class LibraryUpdater {
       ]);
       final next = results.iterator;
       final updates = <(int, PhotoMetadata)>[];
+      final motions = <List<Object?>>[];
       for (final row in readable) {
         final indexTaken = row['index_taken'] as int?;
         // What the file does not say any more is kept (LIB-16). Before the first reading there is only the index.
@@ -502,6 +503,8 @@ class LibraryUpdater {
                   );
         if (row['kind'] == PhotoKind.image.index) {
           next.moveNext();
+          final hasClip = next.current.hasClip ? 1 : 0;
+          if (hasClip != row['motion']) motions.add([hasClip, row['id']]);
           switch (next.current) {
             case MetadataUnreadable(:final reason):
               _log.warning('A photo could not be opened: $reason');
@@ -518,7 +521,10 @@ class LibraryUpdater {
         }
         updates.add((row['id'] as int, metadata));
       }
-      await _db.writeTransaction((tx) => saveMetadata(tx, updates));
+      await _db.writeTransaction((tx) async {
+        await saveMetadata(tx, updates);
+        await tx.executeBatch('UPDATE photo SET motion = ? WHERE id = ?', motions);
+      });
       _changed(now: rows.length < _metadataBatch);
     }
   }

@@ -575,13 +575,15 @@ class AppPhotoCommands implements PhotoCommands {
   Future<bool> delete(BuildContext context, List<PhotoId> ids, {AlbumRemoval? album}) async {
     if (ids.isEmpty) return false;
     final (messenger, texts) = (ScaffoldMessenger.of(context), AppLocalizations.of(context));
+    final what = await _videosAmong(ids, texts);
+    if (!context.mounted) return false;
     // Whoever deletes an album was asked about that (COL-12, ALB-10).
     if (album == null) {
       final agreed = await askWhether(
         context,
-        title: texts.deletePhotosQuestion(ids.length),
+        title: what == null ? texts.deletePhotosQuestion(ids.length) : texts.deleteWhat(what),
         action: texts.delete,
-        text: texts.deletePhotosText(ids.length),
+        text: what == null ? texts.deletePhotosText(ids.length) : texts.deleteWhatText,
       );
       if (!agreed || !context.mounted) return false;
     }
@@ -591,7 +593,12 @@ class AppPhotoCommands implements PhotoCommands {
       title: texts.deletingPhotos,
       work: ({required onProgress, required isCancelled}) =>
           _photos.deletePhotos(ids, onProgress: onProgress, isCancelled: isCancelled),
-      message: (report) => _messageOf(report, texts, all: texts.photosDeleted, some: texts.photosDeletedOf),
+      message: (report) => _messageOf(
+        report,
+        texts,
+        all: what == null ? texts.photosDeleted : (_) => texts.movedToBin(what),
+        some: texts.photosDeletedOf,
+      ),
       // An album whose photos are still there is still needed.
       after: (report) async {
         await onHidden();
@@ -610,10 +617,20 @@ class AppPhotoCommands implements PhotoCommands {
     );
   }
 
+  /// Names what [ids] are, such as "5 photos and 2 videos", so that videos are not called photos. `null` if all of them
+  /// are photos (OPS-9).
+  Future<String?> _videosAmong(List<PhotoId> ids, AppLocalizations texts) async {
+    final videos = await _photos.countVideos(ids);
+    if (videos == 0) return null;
+    final names = texts.countVideos(videos);
+    return videos == ids.length ? names : texts.photosAndVideos(texts.countPhotos(ids.length - videos), names);
+  }
+
   Future<void> _restore(ScaffoldMessengerState messenger, AppLocalizations texts, List<PhotoId> ids) async {
     // Photos that could not be deleted are where they were.
     final binned = await _photos.binExpiries();
     final deleted = ids.where(binned.containsKey).toList();
+    final what = await _videosAmong(deleted, texts);
     await _tasks.repeat(
       messenger,
       texts,
@@ -621,7 +638,12 @@ class AppPhotoCommands implements PhotoCommands {
       title: texts.restoringPhotos,
       work: ({required onProgress, required isCancelled}) =>
           _photos.restorePhotos(deleted, onProgress: onProgress, isCancelled: isCancelled),
-      message: (report) => _messageOf(report, texts, all: texts.photosRestored, some: texts.photosRestoredOf),
+      message: (report) => _messageOf(
+        report,
+        texts,
+        all: what == null ? texts.photosRestored : (_) => texts.restoredWhat(what),
+        some: texts.photosRestoredOf,
+      ),
     );
   }
 
@@ -629,6 +651,8 @@ class AppPhotoCommands implements PhotoCommands {
   Future<bool> restore(BuildContext context, List<PhotoId> ids) async {
     if (ids.isEmpty) return false;
     final texts = AppLocalizations.of(context);
+    final what = await _videosAmong(ids, texts);
+    if (!context.mounted) return false;
     return _tasks.begin(
       context,
       ids,
@@ -637,7 +661,12 @@ class AppPhotoCommands implements PhotoCommands {
       everyFormat: false,
       work: ({required onProgress, required isCancelled}) =>
           _photos.restorePhotos(ids, onProgress: onProgress, isCancelled: isCancelled),
-      message: (report) => _messageOf(report, texts, all: texts.photosRestored, some: texts.photosRestoredOf),
+      message: (report) => _messageOf(
+        report,
+        texts,
+        all: what == null ? texts.photosRestored : (_) => texts.restoredWhat(what),
+        some: texts.photosRestoredOf,
+      ),
     );
   }
 
@@ -645,10 +674,12 @@ class AppPhotoCommands implements PhotoCommands {
   Future<bool> erase(BuildContext context, List<PhotoId> ids) async {
     if (ids.isEmpty) return false;
     final texts = AppLocalizations.of(context);
+    final what = await _videosAmong(ids, texts);
+    if (!context.mounted) return false;
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(texts.eraseQuestion(ids.length)),
+        title: Text(what == null ? texts.eraseQuestion(ids.length) : texts.eraseWhat(what)),
         content: Text(texts.eraseText),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(texts.cancel)),
@@ -664,7 +695,12 @@ class AppPhotoCommands implements PhotoCommands {
       everyFormat: false,
       work: ({required onProgress, required isCancelled}) =>
           _photos.erasePhotos(ids, onProgress: onProgress, isCancelled: isCancelled),
-      message: (report) => _messageOf(report, texts, all: texts.photosErased, some: texts.photosErasedOf),
+      message: (report) => _messageOf(
+        report,
+        texts,
+        all: what == null ? texts.photosErased : (_) => texts.erasedWhat(what),
+        some: texts.photosErasedOf,
+      ),
     );
   }
 }

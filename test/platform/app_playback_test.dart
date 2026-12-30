@@ -16,7 +16,7 @@ void main() {
   Future<(VideoPlayback, List<(String, Object?)>)> open() async {
     final calls = mockChannel(
       _channel,
-      (call) => call.method == 'open' ? {'id': 7, 'length': 192000, 'aspect': 4 / 3} : null,
+      (call) => call.method == 'open' ? {'id': 7, 'length': 192000, 'aspect': 4 / 3, 'turns': 0} : null,
     );
     final playback = await openAnyVideo(_video);
     addTearDown(playback.close);
@@ -35,7 +35,21 @@ void main() {
     expect(playback.buildPicture(), isA<Texture>().having((texture) => texture.textureId, 'number', 7));
     await playback.play();
     await playback.pause();
-    expect('$calls', '[(open, content://old.mpeg), (play, {id: 7}), (pause, {id: 7})]');
+    expect('$calls', '[(open, {uri: content://old.mpeg}), (play, {id: 7}), (pause, {id: 7})]');
+  });
+
+  test('VIE-32 a clip inside a photo is opened by its place, and turned if the phone stored it on its side', () async {
+    const photo = PhotoAddress(uri: 'content://photo', mimeType: 'image/jpeg');
+    const clip = MotionClip(offset: 1000, length: 200);
+    Map<String, Object>? answer = {'id': 8, 'length': 2000, 'aspect': 3 / 4, 'turns': 1};
+    final calls = mockChannel(_channel, (call) => call.method == 'open' ? answer : null);
+    final playback = await openAnyVideo(photo, clip: clip);
+    addTearDown(playback.close);
+    expect('$calls', '[(open, {uri: content://photo, offset: 1000, length: 200})]');
+    expect(playback.buildPicture(), isA<RotatedBox>().having((box) => box.quarterTurns, 'turns', 1));
+    // The photo itself is never given to the player of the system.
+    answer = null;
+    await expectLater(openAnyVideo(photo, clip: clip), throwsFormatException);
   });
 
   test('LIB-24 AVI videos are played everywhere but on the iPhone', () {

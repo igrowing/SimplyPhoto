@@ -679,11 +679,51 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.descendant(of: find.byType(ViewerScreen), matching: find.text('Delete')));
       await tester.pumpAndSettle();
-      expect(find.text('Delete 1 photo?'), findsOneWidget);
+      expect(find.text('Delete 1 video?'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(photos.commands, isEmpty);
       expect(find.byType(ViewerScreen), findsOneWidget);
+    });
+
+    testWidgets('OPS-8 the question and the message do not call videos photos', (tester) async {
+      final photos = FakePhotos(9)..videos = {2, 3};
+      await start(tester, photos: photos);
+      await select(tester, [2, 3]);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 2 videos?'), findsOneWidget);
+      expect(find.text('You can restore everything from the recycle bin for 30 days.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(photo(4));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 1 photo and 2 videos?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Moved to the recycle bin: 1 photo and 2 videos'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Restored: 1 photo and 2 videos'), findsOneWidget);
+    });
+
+    testWidgets('OPS-20 videos in the bin are called videos', (tester) async {
+      final photos = FakePhotos(40)
+        ..bin.addAll({50: 1900000000})
+        ..videos = {50};
+      await start(tester, photos: photos);
+      await tester.tap(tabNamed('Albums'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AlbumTile, 'Recycle bin'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Empty recycle bin'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 1 video for good?'), findsOneWidget);
+      await tester.tap(find.text('Delete for good'));
+      await tester.pumpAndSettle();
+      expect(find.text('Deleted for good: 1 video'), findsOneWidget);
     });
 
     testWidgets('OPS-8 Undo brings deleted photos back within 6 seconds', (tester) async {
@@ -752,7 +792,7 @@ void main() {
       await tester.tap(find.text('Delete'));
       await confirmDelete(tester);
       await tester.pumpAndSettle();
-      expect(find.text('3 photos moved to the recycle bin'), findsOneWidget);
+      expect(find.text('Moved to the recycle bin: 2 photos and 1 video'), findsOneWidget);
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
       expect(photos.commands, ['bin 1 2 3', 'restore 1 2 3']);

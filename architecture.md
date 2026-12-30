@@ -222,6 +222,7 @@ erDiagram
         INTEGER label_state "failed attempts, 9 is done"
         INTEGER face_state "the same for faces"
         INTEGER stopped_at "where a video goes on, in ms"
+        INTEGER motion "1 if a clip is inside the photo"
     }
     face {
         INTEGER id PK
@@ -269,7 +270,7 @@ erDiagram
 The picture leaves out some columns, such as size, width and duration. The relations are kept by the code. The database
 declares no foreign keys.
 
-* **Schema versions:** the schema has version 12. A released version is never changed. A new one is added to the list of
+* **Schema versions:** the schema has version 13. A released version is never changed. A new one is added to the list of
   migrations.
 * **Damaged database:** the file is renamed to `library.db.damaged`, an empty database takes its place, and the updater
   fills it again. The user is told.
@@ -641,7 +642,7 @@ Only `lib/platform/map_surface.dart` knows MapLibre. The rest of the app works w
 flowchart LR
     open[openAnyVideo] --> test{What is it?<br/>The first bytes tell}
     test -->|MPEG-1| mpeg[pl_mpeg in C<br/>MpegPlayer in Kotlin]
-    test -->|AVI| avi[AviPlayer in Kotlin<br/>Media3 with our AviExtractor]
+    test -->|AVI| avi[MediaPlayer in Kotlin<br/>Media3 with our AviExtractor]
     test -->|anything else| system[video_player<br/>decoders of the phone]
     mpeg --> playback[VideoPlayback]
     avi --> playback
@@ -662,6 +663,13 @@ changes the phone's volume (`VolumeController`). Speeds and what counts as the e
 
 **Going on where a video stopped:** `VideoController` stores the place in the library when the video is stopped, however
 that happens. The updater forgets it when the file changes. A slideshow neither uses nor changes it.
+
+**Motion photos:** a clip of a few seconds is inside the photo's own file. `findMotionClip` in
+[motion_clip.dart](packages/photo_core/lib/src/metadata/motion_clip.dart) looks where the XMP of Google, the trailer of
+Samsung or the `mpvd` box of a HEIC say it is, and believes them only if a whole MP4 lies there. The updater does this
+while it reads the metadata, and the library stores only yes or no (`photo.motion`). The place is found anew each time
+the clip is played, as editing the metadata moves it. `MediaPlayer` then reads that part of the file through `ClipSource`,
+without a copy, and `MotionController` plays it again and again while a finger holds the photo.
 
 **Pan and zoom in a slideshow:** [slide_motion.dart](packages/photo_core/lib/src/slide_motion.dart) says how each photo
 moves. Poses are shares of the photo's own size, so the place where it rests stays covered on every screen. The
