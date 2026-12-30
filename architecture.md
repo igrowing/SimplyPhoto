@@ -666,7 +666,7 @@ that happens. The updater forgets it when the file changes. A slideshow neither 
 
 **Motion photos:** a clip of a few seconds is inside the photo's own file. `findMotionClip` in
 [motion_clip.dart](packages/photo_core/lib/src/metadata/motion_clip.dart) looks where the XMP of Google, the trailer of
-Samsung or the `mpvd` box of a HEIC say it is, and believes them only if a whole MP4 lies there. The updater does this
+Samsung or Huawei, or the `mpvd` box of a HEIC say it is, and believes them only if a whole MP4 lies there. The updater does this
 while it reads the metadata, and the library stores only yes or no (`photo.motion`). The place is found anew each time
 the clip is played, as editing the metadata moves it. `MediaPlayer` then reads that part of the file through `ClipSource`,
 without a copy, and `MotionController` plays it again and again while a finger holds the photo.

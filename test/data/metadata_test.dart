@@ -158,10 +158,10 @@ void main() {
     await expectLater(photos.motionClip(id), throwsA(isA<PhotoUnavailable>()));
   });
 
-  /// Takes away what version 13 added.
+  /// Takes away what version 14 did and what version 13 added.
   void removeVersion13(sqlite.Database db) => db
     ..execute('ALTER TABLE photo DROP COLUMN motion')
-    ..execute('DELETE FROM _migrations WHERE id = 13');
+    ..execute('DELETE FROM _migrations WHERE id >= 13');
 
   test('VIE-35 photos of 0.5.21 are read again, as they may hold a clip', () async {
     final path = p.join(folder.path, 'old.db');
@@ -192,6 +192,28 @@ void main() {
         [1, 0, 'kept'],
       ],
     );
+    await upgraded.close();
+  });
+
+  test('VIE-35 photos of 0.5.25 without a clip are read again, as Huawei clips were not found', () async {
+    final path = p.join(folder.path, 'old.db');
+    await (await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'))).close();
+    final old = sqlite.sqlite3.open(path)..execute('DELETE FROM _migrations WHERE id = 14');
+    for (final (i, (name, type, motion)) in const [
+      ('a.jpg', 'image/jpeg', 0),
+      ('b.jpg', 'image/jpeg', 1),
+      ('c.png', 'image/png', 0),
+    ].indexed) {
+      old.execute(
+        'INSERT INTO photo (media_id, volume, path, folder, kind, mime_type, modified, seen, metadata_read, motion) '
+        "VALUES (?, 'primary', ?, 'DCIM', 0, ?, 5, 1, 1, ?)",
+        [i + 1, 'DCIM/$name', type, motion],
+      );
+    }
+    old.close();
+    final upgraded = await openLibraryDatabase(path, onRebuilt: () => fail('not damaged'));
+    final rows = await upgraded.getAll('SELECT metadata_read FROM photo ORDER BY path');
+    expect([for (final row in rows) row['metadata_read']], [0, 1, 1]);
     await upgraded.close();
   });
 

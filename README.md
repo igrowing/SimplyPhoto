@@ -44,7 +44,7 @@ edit them.
   years with fast scroll.
 - 🗺️ **Your trips on a map.** Every pin tells how many memories wait there. Look up towns worldwide, even offline.
 - 🎬 **Photos, videos and slideshows** on the whole screen, in light or dark, on phones and tablets.
-- ✨ **Motion photos** of Google and Samsung phones come alive while you hold them.
+- ✨ **Motion photos** of Google, Samsung and Huawei/Honor phones come alive while you hold them.
 - 📼 **Old videos too.** AVI and MPEG-1 films from old cameras play with sound, without another app.
 - 📊 **All the details** for the curious: camera, exposure, place and a live histogram.
 - 🌄 **Wallpaper and screen saver** from your own photos.

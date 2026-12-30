@@ -34,16 +34,21 @@ const _samsungClip = 0x0A30;
 final Uint8List _trailerStart = latin1.encode('SEFH');
 final Uint8List _trailerEnd = latin1.encode('SEFT');
 
+/// Huawei and Honor end their files with two text fields of 20 bytes. The last one is `LIVE_` and a number.
+const _huaweiTrailer = 40;
+final _huaweiNumber = RegExp(r'LIVE_(\d{1,10})');
+
 /// Words in the XMP of motion photos, to leave all others alone.
 final _motionWords = RegExp('MotionPhoto|MicroVideo');
 
-/// Finds the clip inside a JPEG or HEIC (`VIE-35`), as Google and Samsung phones store it. `null` if there is none.
+/// Finds the clip inside a JPEG or HEIC (`VIE-35`), as Google, Samsung and Huawei phones store it.
+/// `null` if there is none.
 ///
 /// What a photo says about its clip may be out of date, so only a video that is really there counts. Throws a
 /// [FormatException] if the file is damaged.
 MotionClip? findMotionClip(ByteSource source) {
   if (source.length < 16) return null;
-  if (_typeAt(source, 4) == 'ftyp') return _inBoxes(source) ?? _inTrailer(source);
+  if (_typeAt(source, 4) == 'ftyp') return _inBoxes(source) ?? _inTrailers(source);
   if (photoFormatOf(source) != PhotoFormat.jpeg) return null;
   final xmp = switch (readMetadataBlocks(source)?.xmp) {
     final block? => utf8.decode(block, allowMalformed: true),
@@ -58,11 +63,13 @@ MotionClip? findMotionClip(ByteSource source) {
         if (_clipAt(source, source.length - distance, source.length) case final clip?) return clip;
       }
     } on FormatException {
-      // Damaged XMP says nothing. The trailer may.
+      // Damaged XMP says nothing. A trailer may.
     }
   }
-  return _inTrailer(source);
+  return _inTrailers(source);
 }
+
+MotionClip? _inTrailers(ByteSource source) => _inSamsungTrailer(source) ?? _inHuaweiTrailer(source);
 
 String _typeAt(ByteSource source, int offset) => latin1.decode(source.read(offset, 4));
 
@@ -113,7 +120,7 @@ MotionClip? _inBoxes(ByteSource source) {
 }
 
 /// Samsung ends its files with a list of named blocks. It tells how far each lies before the list.
-MotionClip? _inTrailer(ByteSource source) {
+MotionClip? _inSamsungTrailer(ByteSource source) {
   final end = ByteData.sublistView(source.read(source.length - 8, 8));
   if (!startsWith(Uint8List.sublistView(end, 4), _trailerEnd)) return null;
   final size = end.getUint32(0, Endian.little);
@@ -130,6 +137,19 @@ MotionClip? _inTrailer(ByteSource source) {
     // Two empty bytes, the type, the length of the name, the name, and then the clip.
     final name = ByteData.sublistView(source.read(block, 8)).getUint32(4, Endian.little);
     if (_clipAt(source, block + 8 + name, start) case final clip?) return clip;
+  }
+  return null;
+}
+
+/// The number of Huawei says how far before the trailer the clip begins. Some count from the end of the file, so that
+/// is tried too. Huawei does not publish the format, so only a video that is really there counts.
+MotionClip? _inHuaweiTrailer(ByteSource source) {
+  if (source.length < _huaweiTrailer) return null;
+  final text = latin1.decode(source.read(source.length - _huaweiTrailer, _huaweiTrailer));
+  final distance = int.tryParse(_huaweiNumber.firstMatch(text)?.group(1) ?? '');
+  if (distance == null) return null;
+  for (final end in [source.length - _huaweiTrailer, source.length]) {
+    if (_clipAt(source, end - distance, end) case final clip?) return clip;
   }
   return null;
 }

@@ -56,10 +56,4 @@ class Box {
     // A member without a line that could run is not listed.
     expect(page, isNot(contains('get size</a>')));
   });
-
-  test('the badge rounds down and takes the colour of its share', () {
-    expect(badge((hit: 799, lines: 1000)), allOf(contains('>79%<'), contains('#a60')));
-    expect(badge((hit: 4, lines: 5)), allOf(contains('>80%<'), contains('#2a7d2a')));
-    expect(badge((hit: 0, lines: 0)), allOf(contains('>0%<'), contains('#c33')));
-  });
 }

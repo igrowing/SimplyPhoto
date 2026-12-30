@@ -59,6 +59,10 @@ List<int> _samsungTrailer(List<int> clip) {
   ];
 }
 
+/// The end of a Huawei or Honor file: 40 bytes of text. The number counts from the clip to them, or in older files
+/// perhaps to the end.
+List<int> _huaweiTrailer(int length) => latin1.encode('${'v6_f33'.padRight(20)}${'LIVE_$length'.padRight(20)}');
+
 void main() {
   MotionClip? find(List<int> file) => findMotionClip(MemoryByteSource(Uint8List.fromList(file)));
 
@@ -98,6 +102,18 @@ void main() {
   test('VIE-35 the clip of a Samsung photo is found, without XMP and with a wrong length in it', () {
     expect(contentOf([...jpeg(), ..._samsungTrailer(_mp4)]), _mp4);
     expect(contentOf([...jpeg(xmp: _motionXmp(length: 77)), ..._samsungTrailer(_mp4)]), _mp4);
+  });
+
+  test('VIE-35 the clip of a Huawei photo is found, which has no XMP', () {
+    expect(contentOf([...jpeg(), ..._mp4, ..._huaweiTrailer(_mp4.length)]), _mp4);
+    expect(contentOf([...jpeg(), ..._mp4, ..._huaweiTrailer(_mp4.length + 40)]), _mp4);
+  });
+
+  test('VIE-35 a Huawei trailer without its clip counts for nothing', () {
+    expect(find([...jpeg(), ..._huaweiTrailer(500)]), isNull);
+    expect(find([...jpeg(), ..._huaweiTrailer(1 << 40)]), isNull);
+    expect(find([...jpeg(), ...List.filled(200, 5), ..._huaweiTrailer(200)]), isNull);
+    expect(find([...jpeg(), ...latin1.encode('LIVE_')]), isNull);
   });
 
   test('VIE-35 the clip of a HEIC photo is found', () {
@@ -140,6 +156,7 @@ void main() {
       [...jpeg(xmp: _motionXmp()), ..._mp4],
       [...jpeg(exif: exif(rating: 1), xmp: _motionXmp()), ..._samsungTrailer(_mp4)],
       [...jpeg(), ..._samsungTrailer(_mp4)],
+      [...jpeg(), ..._mp4, ..._huaweiTrailer(_mp4.length)],
     ]) {
       final parts = rewriteMetadata(
         MemoryByteSource(Uint8List.fromList(file)),

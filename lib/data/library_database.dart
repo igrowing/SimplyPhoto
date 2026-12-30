@@ -235,4 +235,13 @@ final _migrations = SqliteMigrations()
         "WHERE kind = 0 AND (mime_type IS NULL OR mime_type IN ('image/jpeg', 'image/jpg', 'image/heic', 'image/heif'))",
       );
     }),
+  )
+  ..add(
+    SqliteMigration(14, (tx) async {
+      // The clips of Huawei and Honor were not found before.
+      await tx.execute(
+        'UPDATE photo SET metadata_read = 0 WHERE kind = 0 AND motion = 0 '
+        "AND (mime_type IS NULL OR mime_type IN ('image/jpeg', 'image/jpg', 'image/heic', 'image/heif'))",
+      );
+    }),
   );
